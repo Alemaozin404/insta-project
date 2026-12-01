@@ -18,7 +18,23 @@ export default function Home() {
   const selectedPackage =
     featuredPackages.find((p) => p.id === selected) ?? featuredPackages[Math.floor(featuredPackages.length / 3)] ?? featuredPackages[0];
 
-  if (loading || !boot) return <HomeSkeleton />;
+  if (loading) return <HomeSkeleton />;
+  if (!boot) {
+    return (
+      <section className="relative overflow-hidden pb-16 pt-10 sm:pb-24 sm:pt-16">
+        <div className="container-x relative">
+          <h1 className="display hero-title-gradient text-[2.6rem] leading-[0.92] sm:text-6xl">CINEFLUX</h1>
+          <p className="mt-6 max-w-xl text-[0.95rem] leading-relaxed text-white/70 sm:text-base">
+            Serviços para Instagram com entrega rápida e segura. A plataforma completa está disponível quando o backend estiver conectado.
+          </p>
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <Link to="/catalogo" className="btn btn-primary btn-lg">EXPLORAR CATÁLOGO</Link>
+            <Link to="/planos" className="btn btn-ghost btn-lg">CONHECER PLANOS</Link>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   const settings = boot.settings;
   const allPackages = categories.flatMap((c) => c.products.flatMap((p) => p.packages));
