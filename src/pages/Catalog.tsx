@@ -3,9 +3,16 @@ import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { useApp, useCart, useToast } from "@/lib/store";
 import type { Category, PackageItem } from "@/lib/types";
 import { Icon } from "@/components/icons";
-import { Alert, Button, EmptyState, Input, Select, Skeleton } from "@/components/ui";
+import { Alert, Button, EmptyState, Skeleton } from "@/components/ui";
 
 type Sort = "recommended" | "price-asc" | "price-desc" | "popular";
+
+const SORT_OPTIONS: { value: Sort; label: string }[] = [
+  { value: "recommended", label: "Recomendado" },
+  { value: "price-asc", label: "Menor preço" },
+  { value: "price-desc", label: "Maior preço" },
+  { value: "popular", label: "Mais populares" },
+];
 
 export default function Catalog() {
   const { boot, loading } = useApp();
@@ -20,7 +27,7 @@ export default function Catalog() {
   const [newOnly, setNewOnly] = useState(false);
 
   const activeCat = params.get("cat") ?? "all";
-  const categories = boot?.catalog ?? [];
+  const categories: Category[] = boot?.catalog ?? [];
 
   useEffect(() => {
     if (boot) document.title = `Catálogo · ${boot.settings.platformName}`;
@@ -30,7 +37,7 @@ export default function Catalog() {
 
   const visible = useMemo(() => {
     return categories
-      .filter((c: Category) => activeCat === "all" || c.slug === activeCat || c.id === activeCat)
+      .filter((c) => activeCat === "all" || c.slug === activeCat || c.id === activeCat)
       .map((c) => ({
         ...c,
         products: c.products
@@ -52,29 +59,60 @@ export default function Catalog() {
       .filter((c) => c.products.length > 0);
   }, [categories, activeCat, term, offersOnly, newOnly]);
 
+  const categoryCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of categories) {
+      map.set(
+        c.id,
+        c.products.reduce((acc, p) => acc + p.packages.length, 0),
+      );
+    }
+    return map;
+  }, [categories]);
+
   const sortPackages = (packages: PackageItem[]) => {
     const list = [...packages];
     if (sort === "price-asc") list.sort((a, b) => a.priceCents - b.priceCents);
     if (sort === "price-desc") list.sort((a, b) => b.priceCents - a.priceCents);
-    if (sort === "popular") list.sort((a, b) => Number(b.popular) - Number(a.popular) || b.quantity - a.quantity);
+    if (sort === "popular")
+      list.sort((a, b) => Number(b.popular) - Number(a.popular) || b.quantity - a.quantity);
     return list;
+  };
+
+  const setCategory = (value: string | null) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set("cat", value);
+    else next.delete("cat");
+    setParams(next, { replace: true });
+  };
+
+  const clearFilters = () => {
+    setSearch("");
+    setOffersOnly(false);
+    setNewOnly(false);
+    const next = new URLSearchParams(params);
+    next.delete("cat");
+    setParams(next, { replace: true });
   };
 
   if (loading) {
     return (
-      <div className="relative min-h-screen overflow-hidden">
+      <div className="cine-root">
         <div className="container-x py-12">
-          <Skeleton className="h-16 w-72" />
-          <Skeleton className="mt-4 h-6 w-96" />
-          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-              <Skeleton key={i} className="h-72 rounded-3xl" />
+          <Skeleton className="h-4 w-32" />
+          <Skeleton className="mt-6 h-14 w-72" />
+          <Skeleton className="mt-4 h-5 w-80" />
+          <Skeleton className="mt-10 h-24 w-full rounded-3xl" />
+          <div className="cine-cards mt-8">
+            {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => (
+              <Skeleton key={i} className="h-36 rounded-2xl" />
             ))}
           </div>
         </div>
       </div>
     );
   }
+
   if (!boot) {
     return (
       <div className="container-x py-24">
@@ -99,109 +137,118 @@ export default function Catalog() {
     0,
   );
   const planDiscount = boot.subscription?.discountPercent ?? 0;
-
-  const clearFilters = () => {
-    setSearch("");
-    setOffersOnly(false);
-    setNewOnly(false);
-    params.delete("cat");
-    setParams(params, { replace: true });
-  };
+  const filtersActive = Boolean(term) || offersOnly || newOnly || activeCat !== "all";
 
   return (
-    <div className="relative min-h-screen overflow-hidden">
-      {/* cinematic backdrop */}
-      <div className="pointer-events-none absolute inset-0 -z-10">
-        <div className="cinema-orb cinema-orb-violet" />
-        <div className="cinema-orb cinema-orb-pink" />
-        <div className="cinema-orb cinema-orb-flame" />
-        <div className="cinema-grid" />
+    <div className="cine-root">
+      {/* fundo cinematográfico */}
+      <div className="cine-backdrop" aria-hidden="true">
+        <div className="cine-beam" />
+        <div className="cine-orb cine-orb-violet" />
+        <div className="cine-orb cine-orb-pink" />
+        <div className="cine-orb cine-orb-flame" />
+        <div className="cine-grid" />
       </div>
 
-      <div className="container-x py-10 sm:py-16">
+      <div className="container-x py-8 sm:py-12">
         {/* HERO */}
-        <header className="relative mb-10 sm:mb-14">
-          <div className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
-            <div className="max-w-2xl">
-              <p className="eyebrow mb-4 flex items-center gap-2">
-                <span className="h-px w-8 bg-gradient-to-r from-violet to-transparent" />
+        <header className="cine-hero mb-8 sm:mb-10">
+          <div className="flex flex-col gap-7 lg:flex-row lg:items-end lg:justify-between">
+            <div className="min-w-0 max-w-2xl">
+              <p className="cine-eyebrow">
+                <span className="cine-eyebrow-line" />
+                <span className="cine-eyebrow-dot" />
                 Catálogo oficial
               </p>
-              <h1 className="display text-5xl leading-[0.9] sm:text-7xl lg:text-8xl">
+              <h1 className="cine-title">
                 <span className="block text-white">ESCOLHA</span>
-                <span className="block grad-text">O PODER.</span>
+                <span className="cine-title-soft block">O PODER.</span>
               </h1>
-              <p className="mt-5 max-w-xl text-sm leading-relaxed text-mist sm:text-base">
+              <p className="cine-lead">
                 Pacotes para Instagram com preços calculados no servidor. Descontos de assinatura
                 aplicados automaticamente no valor final.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="cinema-stat">
-                <span className="cinema-stat-value">{totalResults}</span>
-                <span className="cinema-stat-label">pacotes</span>
+            <div className="cine-stats">
+              <div className="cine-stat">
+                <span className="cine-stat-value">{totalResults}</span>
+                <span className="cine-stat-label">pacotes</span>
               </div>
               {planDiscount > 0 && (
-                <div className="cinema-stat cinema-stat-green">
-                  <span className="cinema-stat-value">−{planDiscount}%</span>
-                  <span className="cinema-stat-label">assinante</span>
+                <div className="cine-stat cine-stat-accent">
+                  <span className="cine-stat-value">−{planDiscount}%</span>
+                  <span className="cine-stat-label">assinante</span>
                 </div>
               )}
             </div>
           </div>
 
-          <div className="mt-8 h-px w-full bg-gradient-to-r from-transparent via-white/20 to-transparent" />
+          <div className="cine-hairline" />
         </header>
 
         {!boot.settings.whatsappConfigured && (
-          <div className="mb-6">
+          <div className="mb-5">
             <Alert tone="warning">
-              O WhatsApp comercial ainda não foi configurado. Seus pedidos serão registrados normalmente, mas o
-              redirecionamento automático ficará indisponível até a configuração no painel.
+              O WhatsApp comercial ainda não foi configurado. Seus pedidos serão registrados
+              normalmente, mas o redirecionamento automático ficará indisponível até a configuração no
+              painel.
             </Alert>
           </div>
         )}
 
-        {/* COMMAND CENTER */}
-        <div className="cinema-bar sticky top-16 z-30 mb-10 sm:top-20">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-            <div className="relative flex-1">
-              <Icon
-                name="search"
-                className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-mist"
-              />
-              <Input
-                placeholder="Pesquisar serviço, quantidade…"
+        {/* PAINEL DE COMANDO */}
+        <section className="cine-panel" aria-label="Pesquisa e filtros do catálogo">
+          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
+            <div className="cine-search">
+              <Icon name="search" className="cine-search-icon" />
+              <input
+                type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="cinema-input pl-11"
+                placeholder="Pesquisar serviço, quantidade…"
+                className="cine-search-input"
                 aria-label="Pesquisar no catálogo"
               />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  className="cine-search-clear"
+                  aria-label="Limpar pesquisa"
+                >
+                  <Icon name="close" className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <Select
+              <select
                 value={sort}
                 onChange={(e) => setSort(e.target.value as Sort)}
-                aria-label="Ordenar"
-                className="cinema-select"
+                className="cine-select w-full sm:w-auto"
+                aria-label="Ordenar pacotes"
               >
-                <option value="recommended">Recomendado</option>
-                <option value="price-asc">Menor preço</option>
-                <option value="price-desc">Maior preço</option>
-                <option value="popular">Mais populares</option>
-              </Select>
+                {SORT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+
               <button
+                type="button"
                 onClick={() => setOffersOnly((v) => !v)}
-                className={`cinema-toggle ${offersOnly ? "cinema-toggle-on" : ""}`}
+                className={`cine-chip flex-1 justify-center sm:flex-none ${offersOnly ? "cine-chip-on" : ""}`}
                 aria-pressed={offersOnly}
               >
                 <Icon name="tag" className="h-3.5 w-3.5" /> Ofertas
               </button>
+
               <button
+                type="button"
                 onClick={() => setNewOnly((v) => !v)}
-                className={`cinema-toggle ${newOnly ? "cinema-toggle-on" : ""}`}
+                className={`cine-chip flex-1 justify-center sm:flex-none ${newOnly ? "cine-chip-on" : ""}`}
                 aria-pressed={newOnly}
               >
                 <Icon name="spark" className="h-3.5 w-3.5" /> Novidades
@@ -209,31 +256,57 @@ export default function Catalog() {
             </div>
           </div>
 
-          <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
-            <button
-              onClick={() => {
-                params.delete("cat");
-                setParams(params, { replace: true });
-              }}
-              className={`cinema-pill ${activeCat === "all" ? "cinema-pill-active" : ""}`}
-            >
-              Todas
-            </button>
-            {categories.map((c) => (
+          <div className="cine-pills-wrap">
+            <div className="cine-pills" role="tablist" aria-label="Categorias">
               <button
-                key={c.id}
-                onClick={() => {
-                  params.set("cat", c.slug);
-                  setParams(params, { replace: true });
-                }}
-                className={`cinema-pill ${activeCat === c.slug || activeCat === c.id ? "cinema-pill-active" : ""}`}
+                type="button"
+                role="tab"
+                aria-selected={activeCat === "all"}
+                onClick={() => setCategory(null)}
+                className={`cine-pill ${activeCat === "all" ? "cine-pill-on" : ""}`}
               >
-                <Icon name={c.icon} className="h-3.5 w-3.5" /> {c.name}
+                Todas
               </button>
-            ))}
+              {categories.map((c) => {
+                const isActive = activeCat === c.slug || activeCat === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setCategory(c.slug)}
+                    className={`cine-pill ${isActive ? "cine-pill-on" : ""}`}
+                  >
+                    <Icon name={c.icon} className="h-3.5 w-3.5" />
+                    {c.name}
+                    {categoryCounts.get(c.id) ? (
+                      <span className="cine-pill-count">{categoryCounts.get(c.id)}</span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
 
+          <div className="cine-meta">
+            <span>
+              <strong>{totalResults}</strong> {totalResults === 1 ? "pacote" : "pacotes"}
+            </span>
+            <span className="cine-meta-sep" aria-hidden="true" />
+            <span>
+              <strong>{visible.length}</strong>{" "}
+              {visible.length === 1 ? "categoria" : "categorias"}
+            </span>
+            {filtersActive && (
+              <button type="button" onClick={clearFilters} className="cine-meta-clear">
+                <Icon name="close" className="h-3 w-3" /> Limpar filtros
+              </button>
+            )}
+          </div>
+        </section>
+
+        {/* CATEGORIAS / PRODUTOS */}
         {visible.length === 0 ? (
           <EmptyState
             icon="search"
@@ -246,99 +319,130 @@ export default function Catalog() {
             }
           />
         ) : (
-          <div className="space-y-12">
-            {visible.map((cat, ci) => (
-              <section key={cat.id} className="cinema-section">
-                <div className="mb-6 flex items-center gap-4">
-                  <div className="cinema-cat-icon">
-                    <Icon name={cat.icon} className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <h2 className="display text-2xl sm:text-3xl">{cat.name}</h2>
-                    <p className="text-xs text-mist">{cat.description}</p>
-                  </div>
-                  <div className="ml-auto hidden h-px flex-1 bg-gradient-to-r from-white/15 to-transparent sm:block" />
-                </div>
+          <div className="space-y-10 sm:space-y-12">
+            {visible.map((cat, ci) => {
+              const catTotal = cat.products.reduce((a, p) => a + p.packages.length, 0);
+              const multiProduct = cat.products.length > 1;
 
-                {cat.products.map((product) => (
-                  <div key={product.id} className="mb-8">
-                    <div className="mb-4 flex items-center justify-end">
-                      <span className="cinema-chip-muted">entrega via atendimento</span>
+              return (
+                <section key={cat.id} className="cine-cat" aria-labelledby={`cat-${cat.id}`}>
+                  <div className="cine-cat-head">
+                    <div className="cine-cat-icon">
+                      <Icon name={cat.icon} className="h-5 w-5" />
                     </div>
-
-                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-                      {sortPackages(product.packages).map((pkg, i) => {
-                        const inCart = has(pkg.id);
-                        return (
-                          <button
-                            key={pkg.id}
-                            onClick={() => {
-                              add(pkg.id, 1);
-                              toast(
-                                `${pkg.quantity.toLocaleString("pt-BR")} ${cat.name.toLowerCase()} no carrinho.`,
-                                "success",
-                              );
-                            }}
-                            style={{ animationDelay: `${(ci * 4 + i) * 60}ms` }}
-                            className="cinema-card group"
-                            aria-label={`Adicionar ${pkg.quantity} ${cat.name} por ${pkg.price}`}
-                          >
-                            {/* glow layer */}
-                            <span className="cinema-card-glow" />
-
-                            <div className="relative flex items-start justify-between">
-                              <span className="cinema-qty">{pkg.quantity.toLocaleString("pt-BR")}</span>
-                              {inCart ? (
-                                <span className="cinema-check">
-                                  <Icon name="check" className="h-3.5 w-3.5" strokeWidth={3} />
-                                </span>
-                              ) : (
-                                <span className="cinema-plus">
-                                  <Icon name="plus" className="h-3.5 w-3.5" />
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="relative mt-3">
-                              {pkg.discountPercent > 0 && (
-                                <p className="text-[0.7rem] text-mist line-through">{pkg.basePrice}</p>
-                              )}
-                              <p className="cinema-price">{pkg.price}</p>
-                            </div>
-
-                            <div className="relative mt-3 flex flex-wrap gap-1.5">
-                              {pkg.isOffer && <span className="cinema-badge cinema-badge-flame">OFERTA</span>}
-                              {pkg.isNew && <span className="cinema-badge cinema-badge-violet">NOVO</span>}
-                              {pkg.discountPercent > 0 && (
-                                <span className="cinema-badge cinema-badge-green">−{pkg.discountPercent}%</span>
-                              )}
-                              {pkg.popular && !pkg.isNew && !pkg.isOffer && pkg.discountPercent === 0 && (
-                                <span className="cinema-badge cinema-badge-muted">POPULAR</span>
-                              )}
-                            </div>
-
-                            <div className="cinema-add-hint">
-                              <Icon name="cart" className="h-3.5 w-3.5" /> Adicionar
-                            </div>
-                          </button>
-                        );
-                      })}
+                    <div className="cine-cat-text">
+                      <h2 id={`cat-${cat.id}`} className="cine-cat-title">
+                        {cat.name}
+                      </h2>
+                      {cat.description && <p className="cine-cat-desc">{cat.description}</p>}
                     </div>
+                    <span className="cine-cat-count">
+                      {catTotal} {catTotal === 1 ? "pacote" : "pacotes"}
+                    </span>
+                    <div className="cine-rule" aria-hidden="true" />
                   </div>
-                ))}
-              </section>
-            ))}
+
+                  {cat.products.map((product) => (
+                    <div key={product.id} className="mb-6 last:mb-0">
+                      {multiProduct && (
+                        <div className="cine-product-label">
+                          <span className="cine-product-name">{product.name}</span>
+                          <span className="cine-product-rule" aria-hidden="true" />
+                        </div>
+                      )}
+
+                      <div className="cine-cards">
+                        {sortPackages(product.packages).map((pkg, i) => {
+                          const inCart = has(pkg.id);
+                          const status = pkg.isOffer
+                            ? { label: "OFERTA", tone: "flame" }
+                            : pkg.isNew
+                              ? { label: "NOVO", tone: "violet" }
+                              : product.featured
+                                ? { label: "RECOMENDADO", tone: "muted" }
+                                : pkg.popular
+                                  ? { label: "POPULAR", tone: "muted" }
+                                  : null;
+
+                          return (
+                            <button
+                              key={pkg.id}
+                              type="button"
+                              onClick={() => {
+                                add(pkg.id, 1);
+                                toast(
+                                  `${pkg.quantity.toLocaleString("pt-BR")} ${cat.name.toLowerCase()} no carrinho.`,
+                                  "success",
+                                );
+                              }}
+                              style={{ animationDelay: `${Math.min(ci * 4 + i, 14) * 55}ms` }}
+                              className="cine-tile"
+                              aria-label={`Adicionar ${pkg.quantity} ${cat.name} por ${pkg.price}`}
+                            >
+                              <span className="cine-tile-sheen" aria-hidden="true" />
+
+                              <span className="cine-tile-top">
+                                <span className="cine-qty">
+                                  {pkg.quantity.toLocaleString("pt-BR")}
+                                </span>
+                                <span
+                                  className={`cine-mark ${inCart ? "cine-mark-in" : "cine-mark-add"}`}
+                                  aria-hidden="true"
+                                >
+                                  <Icon
+                                    name={inCart ? "check" : "plus"}
+                                    className="h-3.5 w-3.5"
+                                    strokeWidth={inCart ? 3 : 2}
+                                  />
+                                </span>
+                              </span>
+
+                              <span className="cine-price">
+                                {pkg.discountPercent > 0 && (
+                                  <span className="cine-price-old">{pkg.basePrice}</span>
+                                )}
+                                <span className="cine-price-now">{pkg.price}</span>
+                              </span>
+
+                              {(status || pkg.discountPercent > 0) && (
+                                <span className="cine-badges">
+                                  {status && (
+                                    <span className={`cine-badge cine-badge-${status.tone}`}>
+                                      {status.label}
+                                    </span>
+                                  )}
+                                  {pkg.discountPercent > 0 && (
+                                    <span className="cine-badge cine-badge-green">
+                                      −{pkg.discountPercent}%
+                                    </span>
+                                  )}
+                                </span>
+                              )}
+
+                              <span className="cine-tile-cta">
+                                <Icon name="cart" className="h-3.5 w-3.5" /> Adicionar
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </section>
+              );
+            })}
           </div>
         )}
 
-        <div className="cinema-cta mt-14">
+        {/* CONVERSÃO */}
+        <section className="cine-cta">
           <div>
-            <p className="font-display text-lg font-bold">Quer economizar em todos os pedidos?</p>
-            <p className="mt-1 text-sm text-mist">
+            <p className="cine-cta-title">Quer economizar em todos os pedidos?</p>
+            <p className="cine-cta-text">
               Assinantes têm desconto automático no catálogo, aplicado no servidor.
             </p>
           </div>
-          <div className="flex gap-3">
+          <div className="cine-cta-actions">
             <Button variant="ghost" size="sm" onClick={openCart} icon="cart">
               Ver carrinho
             </Button>
@@ -346,7 +450,7 @@ export default function Catalog() {
               Conhecer planos
             </Link>
           </div>
-        </div>
+        </section>
       </div>
     </div>
   );
