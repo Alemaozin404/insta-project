@@ -1,0 +1,340 @@
+import { useEffect, useState } from "react";
+import { dateTimeBR, STATUS_LABELS, STATUS_TONE } from "@/lib/api";
+import { useToast } from "@/lib/store";
+import { Icon, WhatsAppIcon } from "@/components/icons";
+import { Alert, Button, Chip, Field, Input, Modal, Select, Textarea } from "@/components/ui";
+import { AdminError, AdminLoading, ConfirmAction, useAdminData, useSaver } from "./shared";
+import { CopyButton as CopyBtn } from "@/components/ui";
+
+type OrderRow = {
+  id: string;
+  code: string;
+  status: string;
+  statusLabel: string;
+  customerName: string;
+  customerEmail: string;
+  instagram: string;
+  total: string;
+  planName: string | null;
+  couponCode: string | null;
+  items: number;
+  createdAt: string;
+};
+
+type OrderDetail = {
+  order: {
+    id: string;
+    code: string;
+    status: string;
+    statusLabel: string;
+    customerName: string;
+    customerEmail: string;
+    instagram: string;
+    subtotal: string;
+    planDiscount: string;
+    couponDiscount: string;
+    planName: string | null;
+    planDiscountPercent: number;
+    couponCode: string | null;
+    total: string;
+    notes: string | null;
+    whatsappMessage: string;
+    createdAt: string;
+    userId: string;
+  };
+  items: {
+    id: string;
+    category_name: string;
+    product_name: string;
+    quantity: number;
+    lineTotal: string;
+    unitFinal: string;
+  }[];
+};
+
+export default function OrdersAdmin() {
+  const [status, setStatus] = useState("");
+  const [query, setQuery] = useState("");
+  const [debounced, setDebounced] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(query), 300);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  const path = `/admin/orders?status=${encodeURIComponent(status)}&q=${encodeURIComponent(debounced)}`;
+  const { data, loading, error, reload } = useAdminData<{
+    orders: OrderRow[];
+    statuses: { value: string; label: string }[];
+  }>(path);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="eyebrow mb-2">Operação</p>
+          <h1 className="font-display text-2xl font-bold tracking-tight">Pedidos</h1>
+          <p className="mt-1 text-xs text-mist">
+            Pedidos chegam como aguardando atendimento até a confirmação manual do pagamento.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button onClick={() => void reload()} className="btn btn-ghost btn-sm">
+            <Icon name="refresh" className="h-3.5 w-3.5" /> Atualizar
+          </button>
+        </div>
+      </div>
+
+      <div className="card flex flex-col gap-2 p-3 sm:flex-row sm:items-center">
+        <div className="relative flex-1">
+          <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-mist" />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Buscar por código, nome, e-mail ou @…"
+            className="py-2 pl-9 text-xs"
+          />
+        </div>
+        <Select value={status} onChange={(e) => setStatus(e.target.value)} className="py-2 text-xs sm:w-56">
+          <option value="">Todos os status</option>
+          {(data?.statuses ?? []).map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label}
+            </option>
+          ))}
+        </Select>
+        {data && <span className="chip shrink-0">{data.orders.length} pedidos</span>}
+      </div>
+
+      {error && <AdminError message={error} onRetry={() => void reload()} />}
+
+      {loading || !data ? (
+        <AdminLoading rows={5} />
+      ) : data.orders.length === 0 ? (
+        <div className="card p-10 text-center">
+          <p className="text-sm text-mist">Nenhum pedido encontrado com estes filtros.</p>
+        </div>
+      ) : (
+        <div className="tbl-wrap">
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>Código</th>
+                <th>Cliente</th>
+                <th>Instagram</th>
+                <th>Itens</th>
+                <th>Total</th>
+                <th>Status</th>
+                <th>Data</th>
+                <th className="text-right">Ações</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.orders.map((order) => (
+                <tr key={order.id}>
+                  <td className="font-display font-semibold">#{order.code}</td>
+                  <td>
+                    <p className="font-medium">{order.customerName}</p>
+                    <p className="text-[0.66rem] text-mist">{order.customerEmail}</p>
+                  </td>
+                  <td className="text-mist">@{order.instagram}</td>
+                  <td>{order.items}</td>
+                  <td className="font-medium">{order.total}</td>
+                  <td>
+                    <Chip tone={STATUS_TONE[order.status]}>{order.statusLabel}</Chip>
+                  </td>
+                  <td className="text-[0.7rem] text-mist">{dateTimeBR(order.createdAt)}</td>
+                  <td className="text-right">
+                    <button className="btn btn-ghost btn-sm" onClick={() => setSelected(order.code)}>
+                      Abrir
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {selected && <OrderDetailModal code={selected} onClose={() => setSelected(null)} onChanged={() => void reload()} />}
+    </div>
+  );
+}
+
+function OrderDetailModal({
+  code,
+  onClose,
+  onChanged,
+}: {
+  code: string;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const { data, loading, error, reload } = useAdminData<OrderDetail>(`/admin/orders/${code}`);
+  const { save, busy } = useSaver();
+  const toast = useToast();
+  const [notes, setNotes] = useState("");
+  const [status, setStatus] = useState("");
+  const [confirmSave, setConfirmSave] = useState(false);
+
+  useEffect(() => {
+    if (!data) return;
+    setNotes(data.order.notes ?? "");
+    setStatus(data.order.status);
+  }, [data]);
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="xl"
+      title={`Pedido #${code}`}
+      description={data ? `${dateTimeBR(data.order.createdAt)} · ${data.order.customerName}` : undefined}
+      footer={
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button variant="ghost" block onClick={onClose}>
+            Fechar
+          </Button>
+          <Button
+            block
+            loading={busy === "save"}
+            onClick={() => setConfirmSave(true)}
+          >
+            Salvar alterações
+          </Button>
+        </div>
+      }
+    >
+      {error && <AdminError message={error} onRetry={() => void reload()} />}
+      {loading || !data ? (
+        <AdminLoading rows={3} />
+      ) : (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Chip tone={STATUS_TONE[data.order.status]}>{data.order.statusLabel}</Chip>
+            <span className="chip">@{data.order.instagram}</span>
+            <span className="chip chip-muted">{data.order.customerEmail}</span>
+            {data.order.planName && <span className="chip chip-violet">Plano {data.order.planName}</span>}
+            {data.order.couponCode && <span className="chip chip-flame">Cupom {data.order.couponCode}</span>}
+          </div>
+
+          <div className="tbl-wrap">
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Serviço</th>
+                  <th>Quantidade</th>
+                  <th>Unitário</th>
+                  <th>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((item) => (
+                  <tr key={item.id}>
+                    <td>
+                      <p className="font-medium">{item.category_name}</p>
+                      <p className="text-[0.66rem] text-mist">{item.product_name}</p>
+                    </td>
+                    <td>{item.quantity.toLocaleString("pt-BR")}</td>
+                    <td>{item.unitFinal}</td>
+                    <td className="font-medium">{item.lineTotal}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="grid gap-2 rounded-xl border border-white/8 bg-black/20 p-3 text-xs sm:grid-cols-2">
+            <p className="flex justify-between">
+              <span className="text-mist">Subtotal</span>
+              <span>{data.order.subtotal}</span>
+            </p>
+            <p className="flex justify-between">
+              <span className="text-mist">Desconto do plano</span>
+              <span>−{data.order.planDiscount}</span>
+            </p>
+            <p className="flex justify-between">
+              <span className="text-mist">Desconto de cupom</span>
+              <span>−{data.order.couponDiscount}</span>
+            </p>
+            <p className="flex justify-between font-semibold">
+              <span>Total</span>
+              <span>{data.order.total}</span>
+            </p>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Status do pedido" htmlFor="order-status">
+              <Select id="order-status" value={status} onChange={(e) => setStatus(e.target.value)}>
+                {Object.entries(STATUS_LABELS)
+                  .filter(([key]) => ["awaiting", "reviewing", "awaiting_payment", "paid", "processing", "completed", "cancelled", "refunded"].includes(key))
+                  .map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+              </Select>
+            </Field>
+            <Field label="Observações internas" htmlFor="order-notes">
+              <Textarea id="order-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+            </Field>
+          </div>
+
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <p className="text-[0.7rem] font-semibold uppercase tracking-wider text-mist">
+                Mensagem enviada ao WhatsApp
+              </p>
+              <div className="flex gap-1.5">
+                <CopyBtn value={data.order.whatsappMessage} label="Copiar" />
+              </div>
+            </div>
+            <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-xl border border-white/8 bg-black/30 p-3 text-[0.72rem] leading-relaxed text-white/75">
+              {data.order.whatsappMessage}
+            </pre>
+            <p className="mt-2 flex items-center gap-1.5 text-[0.68rem] text-mist">
+              <WhatsAppIcon className="h-3.5 w-3.5" /> O envio ao WhatsApp não confirma pagamento. Use o status do
+              pedido para acompanhar.
+            </p>
+          </div>
+
+          {data.order.notes && (
+            <Alert tone="info">Observação registrada: {data.order.notes}</Alert>
+          )}
+        </div>
+      )}
+
+      <ConfirmAction
+        open={confirmSave}
+        title={`Salvar alterações no pedido #${code}?`}
+        question="Status e observações internas serão atualizados."
+        consequences={[
+          status !== data?.order.status ? `Status: ${data?.order.statusLabel} → ${status}.` : "Status mantido.",
+          "A alteração é registrada no log de auditoria.",
+        ]}
+        confirmLabel="Salvar"
+        onClose={() => setConfirmSave(false)}
+        onConfirm={async () => {
+          const ok = await save("save", () =>
+            fetch(`/api/admin/orders/${code}`, {
+              method: "PATCH",
+              headers: { "content-type": "application/json" },
+              credentials: "same-origin",
+              body: JSON.stringify({ status, notes }),
+            }).then(async (r) => {
+              if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao salvar");
+            }),
+          );
+          if (ok) {
+            toast("Pedido atualizado.", "success");
+            await reload();
+            onChanged();
+          }
+          setConfirmSave(false);
+        }}
+      />
+    </Modal>
+  );
+}
+

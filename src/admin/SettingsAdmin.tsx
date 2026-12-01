@@ -1,0 +1,266 @@
+import { useEffect, useState } from "react";
+import { Icon } from "@/components/icons";
+import { Alert, Button, Field, Input, Textarea, Toggle } from "@/components/ui";
+import { useApp } from "@/lib/store";
+import { AdminError, AdminLoading, AdminSection, ConfirmAction, useAdminData, useSaver } from "./shared";
+
+type SettingsData = { settings: Record<string, string>; rules: Record<string, unknown> };
+
+const FAQ_KEY = "faq_json";
+
+export default function SettingsAdmin() {
+  const { data, loading, error, reload } = useAdminData<SettingsData>("/admin/settings");
+  const { save, busy } = useSaver();
+  const { refresh } = useApp();
+  const [settings, setSettings] = useState<Record<string, string>>({});
+  const [faq, setFaq] = useState<{ q: string; a: string }[]>([]);
+  const [confirmSave, setConfirmSave] = useState(false);
+
+  useEffect(() => {
+    if (!data) return;
+    setSettings(data.settings);
+    try {
+      const parsed = JSON.parse(data.settings[FAQ_KEY] ?? "[]");
+      setFaq(Array.isArray(parsed) ? parsed : []);
+    } catch {
+      setFaq([]);
+    }
+  }, [data]);
+
+  const set = (key: string, value: string) => setSettings((prev) => ({ ...prev, [key]: value }));
+
+  if (loading || !data) {
+    return (
+      <div className="space-y-4">
+        <AdminLoading rows={3} />
+        {error && <AdminError message={error} onRetry={() => void reload()} />}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="eyebrow mb-2">Plataforma</p>
+          <h1 className="font-display text-2xl font-bold tracking-tight">Configurações</h1>
+          <p className="mt-1 text-xs text-mist">
+            Identidade, textos, contatos e conteúdo institucional. As mudanças valem para o site imediatamente.
+          </p>
+        </div>
+        <Button size="sm" loading={busy === "save"} onClick={() => setConfirmSave(true)} icon="check">
+          Salvar tudo
+        </Button>
+      </div>
+
+      {error && <AdminError message={error} onRetry={() => void reload()} />}
+
+      {!settings.whatsapp_number && (
+        <Alert tone="warning">
+          O WhatsApp comercial não está configurado. Pedidos são registrados, mas o cliente não é redirecionado
+          automaticamente. Configure o número abaixo.
+        </Alert>
+      )}
+
+      <AdminSection title="Identidade" description="Nome, logotipo e cores da marca.">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Nome da plataforma" htmlFor="s-name">
+            <Input id="s-name" value={settings.platform_name ?? ""} onChange={(e) => set("platform_name", e.target.value)} />
+          </Field>
+          <Field label="E-mail de suporte" htmlFor="s-email">
+            <Input id="s-email" value={settings.support_email ?? ""} onChange={(e) => set("support_email", e.target.value)} />
+          </Field>
+          <Field label="URL do logotipo" htmlFor="s-logo" hint="Deixe vazio para usar a marca padrão">
+            <Input id="s-logo" value={settings.logo_url ?? ""} onChange={(e) => set("logo_url", e.target.value)} placeholder="https://…" />
+          </Field>
+          <Field label="URL do favicon" htmlFor="s-favicon">
+            <Input id="s-favicon" value={settings.favicon_url ?? ""} onChange={(e) => set("favicon_url", e.target.value)} placeholder="https://…" />
+          </Field>
+          <Field label="Cor principal" htmlFor="s-primary">
+            <Input id="s-primary" value={settings.color_primary ?? ""} onChange={(e) => set("color_primary", e.target.value)} />
+          </Field>
+          <Field label="Cor de destaque" htmlFor="s-accent">
+            <Input id="s-accent" value={settings.color_accent ?? ""} onChange={(e) => set("color_accent", e.target.value)} />
+          </Field>
+        </div>
+      </AdminSection>
+
+      <AdminSection
+        title="WhatsApp e redes"
+        description="Número usado para receber os pedidos. Formato: DDI + DDD + número."
+      >
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="WhatsApp comercial" htmlFor="s-whatsapp" hint="Ex.: 5511999998888">
+            <Input
+              id="s-whatsapp"
+              value={settings.whatsapp_number ?? ""}
+              onChange={(e) => set("whatsapp_number", e.target.value)}
+              placeholder="5511999998888"
+            />
+          </Field>
+          <Field label="Instagram (link)" htmlFor="s-instagram">
+            <Input id="s-instagram" value={settings.instagram_url ?? ""} onChange={(e) => set("instagram_url", e.target.value)} />
+          </Field>
+          <Field label="TikTok (link)" htmlFor="s-tiktok">
+            <Input id="s-tiktok" value={settings.tiktok_url ?? ""} onChange={(e) => set("tiktok_url", e.target.value)} />
+          </Field>
+        </div>
+        <div className="mt-3">
+          <Field label="Aviso no topo do site" htmlFor="s-notice" hint="Deixe vazio para ocultar">
+            <Input id="s-notice" value={settings.notice_bar ?? ""} onChange={(e) => set("notice_bar", e.target.value)} />
+          </Field>
+        </div>
+      </AdminSection>
+
+      <AdminSection title="Banner principal" description="Todos os textos do banner são editáveis.">
+        <div className="space-y-3">
+          <Field label="Chamada superior" htmlFor="s-eyebrow">
+            <Input id="s-eyebrow" value={settings.hero_eyebrow ?? ""} onChange={(e) => set("hero_eyebrow", e.target.value)} />
+          </Field>
+          <Field label="Título" htmlFor="s-title">
+            <Input id="s-title" value={settings.hero_title ?? ""} onChange={(e) => set("hero_title", e.target.value)} />
+          </Field>
+          <Field label="Subtítulo" htmlFor="s-subtitle">
+            <Textarea id="s-subtitle" value={settings.hero_subtitle ?? ""} onChange={(e) => set("hero_subtitle", e.target.value)} />
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Botão principal" htmlFor="s-primary-label">
+              <Input id="s-primary-label" value={settings.hero_primary_label ?? ""} onChange={(e) => set("hero_primary_label", e.target.value)} />
+            </Field>
+            <Field label="Botão secundário" htmlFor="s-secondary-label">
+              <Input id="s-secondary-label" value={settings.hero_secondary_label ?? ""} onChange={(e) => set("hero_secondary_label", e.target.value)} />
+            </Field>
+            <Field label="Selo do banner" htmlFor="s-badge">
+              <Input id="s-badge" value={settings.hero_badge ?? ""} onChange={(e) => set("hero_badge", e.target.value)} />
+            </Field>
+            <Field label="Imagem do banner (URL)" htmlFor="s-hero-image">
+              <Input id="s-hero-image" value={settings.hero_image_url ?? ""} onChange={(e) => set("hero_image_url", e.target.value)} />
+            </Field>
+          </div>
+        </div>
+      </AdminSection>
+
+      <AdminSection title="SEO e avisos" description="Título, descrição e aviso do checkout.">
+        <div className="space-y-3">
+          <Field label="Título da página" htmlFor="s-seo-title">
+            <Input id="s-seo-title" value={settings.seo_title ?? ""} onChange={(e) => set("seo_title", e.target.value)} />
+          </Field>
+          <Field label="Descrição (SEO)" htmlFor="s-seo-desc">
+            <Textarea id="s-seo-desc" value={settings.seo_description ?? ""} onChange={(e) => set("seo_description", e.target.value)} />
+          </Field>
+          <Field label="Aviso no checkout" htmlFor="s-checkout">
+            <Textarea id="s-checkout" value={settings.checkout_notice ?? ""} onChange={(e) => set("checkout_notice", e.target.value)} />
+          </Field>
+        </div>
+      </AdminSection>
+
+      <AdminSection title="Perguntas frequentes" description="Exibidas na home.">
+        <div className="space-y-3">
+          {faq.map((item, i) => (
+            <div key={i} className="rounded-2xl border border-white/8 bg-black/20 p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-[0.68rem] font-semibold uppercase tracking-wider text-mist">Pergunta {i + 1}</span>
+                <button
+                  className="text-mist hover:text-pink"
+                  onClick={() => setFaq(faq.filter((_, index) => index !== i))}
+                  aria-label="Remover pergunta"
+                >
+                  <Icon name="trash" className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <Input
+                value={item.q}
+                onChange={(e) => setFaq(faq.map((f, index) => (index === i ? { ...f, q: e.target.value } : f)))}
+                placeholder="Pergunta"
+              />
+              <Textarea
+                value={item.a}
+                onChange={(e) => setFaq(faq.map((f, index) => (index === i ? { ...f, a: e.target.value } : f)))}
+                placeholder="Resposta"
+                className="mt-2"
+              />
+            </div>
+          ))}
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="plus"
+            onClick={() => setFaq([...faq, { q: "", a: "" }])}
+          >
+            Adicionar pergunta
+          </Button>
+        </div>
+      </AdminSection>
+
+      <AdminSection title="Institucional" description="Termos de uso e política de privacidade.">
+        <div className="space-y-3">
+          <Field label="Termos de uso" htmlFor="s-terms">
+            <Textarea id="s-terms" rows={7} value={settings.terms_text ?? ""} onChange={(e) => set("terms_text", e.target.value)} />
+          </Field>
+          <Field label="Política de privacidade" htmlFor="s-privacy">
+            <Textarea id="s-privacy" rows={7} value={settings.privacy_text ?? ""} onChange={(e) => set("privacy_text", e.target.value)} />
+          </Field>
+        </div>
+      </AdminSection>
+
+      <AdminSection
+        title="Recuperação de senha"
+        description="Por padrão nenhum link é exibido. Somente o administrador gera links, em Usuários."
+      >
+        <Alert tone="info">
+          Não há provedor de e-mail configurado. O caminho normal é: abra <strong>Usuários</strong> → detalhes da
+          conta → <strong>Gerar link de redefinição</strong> e entregue o link por um canal seguro.
+        </Alert>
+        <div className="mt-4 rounded-2xl border border-flame/25 bg-flame/8 p-3.5">
+          <Toggle
+            checked={settings.show_reset_link === "1"}
+            onChange={(next) => set("show_reset_link", next ? "1" : "0")}
+            label="Exibir link de redefinição em requisições locais (127.0.0.1)"
+          />
+          <p className="mt-2 text-[0.68rem] leading-relaxed text-[#ffe0c9]/85">
+            Opção de desenvolvimento, desligada por padrão. Mesmo ativada, o link só aparece para requisições
+            vindas de <code>127.0.0.1</code>/<code>localhost</code>: em qualquer domínio público a resposta nunca
+            contém o token. Use apenas enquanto não houver envio de e-mail.
+          </p>
+        </div>
+      </AdminSection>
+
+      <div className="flex justify-end">
+        <Button loading={busy === "save"} onClick={() => setConfirmSave(true)} icon="check">
+          Salvar tudo
+        </Button>
+      </div>
+
+      <ConfirmAction
+        open={confirmSave}
+        title="Salvar todas as configurações?"
+        question="Identidade, contatos, textos, FAQ e políticas serão atualizados no site."
+        consequences={[
+          settings.show_reset_link === "1"
+            ? "O link de redefinição local ficará habilitado (apenas 127.0.0.1)."
+            : "O link de redefinição local permanece desligado.",
+          "A alteração é registrada no log de auditoria.",
+        ]}
+        confirmLabel="Salvar tudo"
+        onClose={() => setConfirmSave(false)}
+        onConfirm={async () => {
+          const ok = await save("save", () =>
+            fetch("/api/admin/settings", {
+              method: "PUT",
+              headers: { "content-type": "application/json" },
+              credentials: "same-origin",
+              body: JSON.stringify({ ...settings, faq }),
+            }).then(async (r) => {
+              if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao salvar");
+            }),
+          );
+          if (ok) {
+            await reload();
+            await refresh();
+          }
+          setConfirmSave(false);
+        }}
+      />
+    </div>
+  );
+}
