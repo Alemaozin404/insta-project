@@ -1,0 +1,44 @@
+# Blueprint do Render — API do CINEFLUX (Bun + Hono + SQLite)
+#
+# Deploy em um clique: Dashboard do Render → New → Blueprint → escolha este repo.
+#
+# IMPORTANTE SOBRE O PLANO:
+# O plano `free` NÃO suporta disco persistente, e o banco é SQLite em arquivo.
+# Em `free` o SQLite é apagado a cada deploy/restart/spin-down (perda total de
+# pedidos, usuários e configurações). Por isso usamos `starter` com disco de 1 GB.
+# Se quiser mesmo o `free`, remova o bloco `disk` e troque `plan: starter` por
+# `plan: free` — aceitando que os dados não persistem.
+
+services:
+  - type: web
+    name: cineflux-api
+    runtime: node
+    plan: starter
+    region: oregon
+    branch: main
+    healthCheckPath: /api/health
+    # Bun não é um runtime nativo do Render: instalamos no build e chamamos o
+    # binário pelo caminho absoluto no start (sem depender de PATH).
+    buildCommand: curl -fsSL https://bun.sh/install | bash && "$HOME/.bun/bin/bun" install
+    startCommand: NODE_ENV=production API_PORT=$PORT DB_PATH=/data/app.db HOST=0.0.0.0 "$HOME/.bun/bin/bun" server/index.ts
+    disk:
+      name: cineflux-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: DB_PATH
+        value: /data/app.db
+      - key: SESSION_DAYS
+        value: "30"
+      # Origem exata do frontend publicado no GitHub Pages.
+      - key: ALLOWED_ORIGINS
+        value: https://alemaozin404.github.io
+      - key: ADMIN_EMAIL
+        value: admin@cineflux.app
+      # O Render pede o valor no primeiro deploy (não vai para o repositório).
+      - key: ADMIN_PASSWORD
+        sync: false

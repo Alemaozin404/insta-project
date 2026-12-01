@@ -257,11 +257,10 @@ export default function Catalog() {
           </div>
 
           <div className="cine-pills-wrap">
-            <div className="cine-pills" role="tablist" aria-label="Categorias">
+            <div className="cine-pills" role="group" aria-label="Filtrar por categoria">
               <button
                 type="button"
-                role="tab"
-                aria-selected={activeCat === "all"}
+                aria-pressed={activeCat === "all"}
                 onClick={() => setCategory(null)}
                 className={`cine-pill ${activeCat === "all" ? "cine-pill-on" : ""}`}
               >
@@ -273,8 +272,7 @@ export default function Catalog() {
                   <button
                     key={c.id}
                     type="button"
-                    role="tab"
-                    aria-selected={isActive}
+                    aria-pressed={isActive}
                     onClick={() => setCategory(c.slug)}
                     className={`cine-pill ${isActive ? "cine-pill-on" : ""}`}
                   >

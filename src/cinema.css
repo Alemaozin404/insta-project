@@ -257,6 +257,22 @@
 .cine-search-input::placeholder {
   color: rgba(255, 255, 255, 0.38);
 }
+/* o campo é type="search": removemos o "x" nativo para não duplicar o
+   controle de limpeza customizado (que é acessível e estilizado) */
+.cine-search-input::-webkit-search-cancel-button,
+.cine-search-input::-webkit-search-decoration,
+.cine-search-input::-webkit-search-results-button,
+.cine-search-input::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+.cine-search-input::-ms-clear,
+.cine-search-input::-ms-reveal {
+  display: none;
+  width: 0;
+  height: 0;
+}
 .cine-search-input:hover {
   border-color: rgba(255, 255, 255, 0.2);
 }
