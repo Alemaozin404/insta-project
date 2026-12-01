@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { money } from "@/lib/api";
+import { money, API_BASE } from "@/lib/api";
 import { Icon } from "@/components/icons";
 import { Alert, Button, Field, Input, Modal, Toggle } from "@/components/ui";
 import {
@@ -270,7 +270,7 @@ export default function PricingAdmin() {
             fetch("/api/admin/pricing/rules", {
               method: "PUT",
               headers: { "content-type": "application/json" },
-              credentials: "same-origin",
+              credentials: "include",
               body: JSON.stringify(rules),
             }).then(async (r) => {
               if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao salvar");
@@ -403,10 +403,10 @@ function PriceEditor({
         onClose={() => setConfirmSave(false)}
         onConfirm={async () => {
           const ok = await save("save", () =>
-            fetch(`/api/admin/packages/${row.id}`, {
+            fetch(`${API_BASE}/api/admin/packages/${row.id}`, {
               method: "PATCH",
               headers: { "content-type": "application/json" },
-              credentials: "same-origin",
+              credentials: "include",
               body: JSON.stringify(form),
             }).then(async (r) => {
               if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao salvar");

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { dateBR, dateTimeBR } from "@/lib/api";
+import { dateBR, dateTimeBR, API_BASE } from "@/lib/api";
 import { Icon } from "@/components/icons";
 import { Alert, Button, Field, Input, Modal, Select, Textarea, Toggle } from "@/components/ui";
 import {
@@ -297,9 +297,9 @@ export default function CampaignsAdmin() {
         onConfirm={async () => {
           if (!removing) return;
           const ok = await save("delete", () =>
-            fetch(`/api/admin/${removing.kind === "promotion" ? "promotions" : "popups"}/${removing.id}`, {
+            fetch(`${API_BASE}/api/admin/${removing.kind === "promotion" ? "promotions" : "popups"}/${removing.id}`, {
               method: "DELETE",
-              credentials: "same-origin",
+              credentials: "include",
             }).then(async (r) => {
               if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao excluir");
             }),
@@ -355,10 +355,10 @@ function OfferEditor({
             loading={busy === "save"}
             onClick={async () => {
               const ok = await save("save", () =>
-                fetch(`/api/admin/promotions${item ? `/${item.id}` : ""}`, {
+                fetch(`${API_BASE}/api/admin/promotions${item ? `/${item.id}` : ""}`, {
                   method: item ? "PATCH" : "POST",
                   headers: { "content-type": "application/json" },
-                  credentials: "same-origin",
+                  credentials: "include",
                   body: JSON.stringify(form),
                 }).then(async (r) => {
                   if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao salvar");
@@ -481,10 +481,10 @@ function PopupEditor({
             loading={busy === "save"}
             onClick={async () => {
               const ok = await save("save", () =>
-                fetch(`/api/admin/popups${item ? `/${item.id}` : ""}`, {
+                fetch(`${API_BASE}/api/admin/popups${item ? `/${item.id}` : ""}`, {
                   method: item ? "PATCH" : "POST",
                   headers: { "content-type": "application/json" },
-                  credentials: "same-origin",
+                  credentials: "include",
                   body: JSON.stringify(form),
                 }).then(async (r) => {
                   if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao salvar");

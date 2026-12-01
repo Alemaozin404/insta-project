@@ -4,6 +4,7 @@ import { BrowserRouter } from "react-router-dom";
 import { AppProvider, CartProvider } from "./lib/store";
 import App from "./App";
 import "./styles.css";
+import "./cinema.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

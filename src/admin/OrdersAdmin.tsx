@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { dateTimeBR, STATUS_LABELS, STATUS_TONE } from "@/lib/api";
+import { dateTimeBR, STATUS_LABELS, STATUS_TONE, API_BASE } from "@/lib/api";
 import { useToast } from "@/lib/store";
 import { Icon, WhatsAppIcon } from "@/components/icons";
 import { Alert, Button, Chip, Field, Input, Modal, Select, Textarea } from "@/components/ui";
@@ -317,10 +317,10 @@ function OrderDetailModal({
         onClose={() => setConfirmSave(false)}
         onConfirm={async () => {
           const ok = await save("save", () =>
-            fetch(`/api/admin/orders/${code}`, {
+            fetch(`${API_BASE}/api/admin/orders/${code}`, {
               method: "PATCH",
               headers: { "content-type": "application/json" },
-              credentials: "same-origin",
+              credentials: "include",
               body: JSON.stringify({ status, notes }),
             }).then(async (r) => {
               if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao salvar");

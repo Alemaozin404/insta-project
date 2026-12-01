@@ -1,3 +1,6 @@
+/** Base URL of the separately hosted API (empty in dev, where Vite proxies /api). */
+export const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) || "";
+
 export class ApiError extends Error {
   status: number;
   details: any;
@@ -16,7 +19,7 @@ type Options = {
 
 export async function api<T = any>(path: string, options: Options = {}): Promise<T> {
   const { method = "GET", body, signal } = options;
-  const apiBase = (import.meta.env.VITE_API_BASE as string | undefined) || "";
+  const apiBase = API_BASE;
   const res = await fetch(`${apiBase}/api${path}`, {
     method,
     credentials: "include",

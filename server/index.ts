@@ -23,11 +23,12 @@ for (const o of ["http://localhost:5173", "http://127.0.0.1:5173", "http://local
 function isAllowedOrigin(origin: string, host: string | undefined): boolean {
   let originHost = "";
   try {
-    originHost = new URL(origin).host;
+    originHost = new URL(origin).hostname;
   } catch {
     return false;
   }
-  if (host && originHost === host) return true;
+  const requestHost = host ? new URL(`http://${host}`).hostname : "";
+  if (requestHost && originHost === requestHost) return true;
   return allowedOrigins.has(origin);
 }
 

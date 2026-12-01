@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { dateBR, money } from "@/lib/api";
+import { dateBR, money, API_BASE } from "@/lib/api";
 import { Icon } from "@/components/icons";
 import { Alert, Button, Field, Input, Modal, Select, Textarea, Toggle } from "@/components/ui";
 import {
@@ -189,7 +189,7 @@ export default function CouponsAdmin() {
         onConfirm={async () => {
           if (!removing) return;
           const ok = await save("delete", () =>
-            fetch(`/api/admin/coupons/${removing.id}`, { method: "DELETE", credentials: "same-origin" }).then(
+            fetch(`${API_BASE}/api/admin/coupons/${removing.id}`, { method: "DELETE", credentials: "include" }).then(
               async (r) => {
                 if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao excluir");
               },
@@ -253,10 +253,10 @@ function CouponEditor({
             loading={busy === "save"}
             onClick={async () => {
               const ok = await save("save", () =>
-                fetch(`/api/admin/coupons${coupon ? `/${coupon.id}` : ""}`, {
+                fetch(`${API_BASE}/api/admin/coupons${coupon ? `/${coupon.id}` : ""}`, {
                   method: coupon ? "PATCH" : "POST",
                   headers: { "content-type": "application/json" },
-                  credentials: "same-origin",
+                  credentials: "include",
                   body: JSON.stringify(form),
                 }).then(async (r) => {
                   if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao salvar");

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { money } from "@/lib/api";
+import { money, API_BASE } from "@/lib/api";
 import { useToast } from "@/lib/store";
 import { Icon } from "@/components/icons";
 import { Alert, Button, Field, Input, Modal, Select, Textarea, Toggle } from "@/components/ui";
@@ -246,7 +246,7 @@ export default function CatalogAdmin() {
                                         onClick={() =>
                                           void save(
                                             `dup-${pkg.id}`,
-                                            () => fetch(`/api/admin/packages/${pkg.id}/duplicate`, { method: "POST", credentials: "same-origin" }).then(async (r) => {
+                                            () => fetch(`${API_BASE}/api/admin/packages/${pkg.id}/duplicate`, { method: "POST", credentials: "include" }).then(async (r) => {
                                               if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao duplicar");
                                             }),
                                             "Pacote duplicado.",
@@ -358,7 +358,7 @@ export default function CatalogAdmin() {
                 ? `/admin/products/${deleting.id}`
                 : `/admin/packages/${deleting.id}`;
           const ok = await save("delete", () =>
-            fetch(`/api${path}`, { method: "DELETE", credentials: "same-origin" }).then(async (r) => {
+            fetch(`${API_BASE}/api${path}`, { method: "DELETE", credentials: "include" }).then(async (r) => {
               if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao excluir");
             }),
           );
@@ -409,10 +409,10 @@ function CategoryEditor({
             loading={busy === "save"}
             onClick={async () => {
               const ok = await save("save", () =>
-                fetch(`/api/admin/categories${category ? `/${category.id}` : ""}`, {
+                fetch(`${API_BASE}/api/admin/categories${category ? `/${category.id}` : ""}`, {
                   method: category ? "PATCH" : "POST",
                   headers: { "content-type": "application/json" },
-                  credentials: "same-origin",
+                  credentials: "include",
                   body: JSON.stringify(form),
                 }).then(async (r) => {
                   if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao salvar");
@@ -489,10 +489,10 @@ function ProductEditor({
             loading={busy === "save"}
             onClick={async () => {
               const ok = await save("save", () =>
-                fetch(`/api/admin/products${product ? `/${product.id}` : ""}`, {
+                fetch(`${API_BASE}/api/admin/products${product ? `/${product.id}` : ""}`, {
                   method: product ? "PATCH" : "POST",
                   headers: { "content-type": "application/json" },
-                  credentials: "same-origin",
+                  credentials: "include",
                   body: JSON.stringify(form),
                 }).then(async (r) => {
                   if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao salvar");
@@ -572,10 +572,10 @@ function PackageEditor({
             loading={busy === "save"}
             onClick={async () => {
               const ok = await save("save", () =>
-                fetch(`/api/admin/packages${pkg ? `/${pkg.id}` : ""}`, {
+                fetch(`${API_BASE}/api/admin/packages${pkg ? `/${pkg.id}` : ""}`, {
                   method: pkg ? "PATCH" : "POST",
                   headers: { "content-type": "application/json" },
-                  credentials: "same-origin",
+                  credentials: "include",
                   body: JSON.stringify({ ...form, productId }),
                 }).then(async (r) => {
                   if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao salvar");

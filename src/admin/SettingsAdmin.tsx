@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { API_BASE } from "@/lib/api";
 import { Icon } from "@/components/icons";
 import { Alert, Button, Field, Input, Textarea, Toggle } from "@/components/ui";
 import { useApp } from "@/lib/store";
@@ -245,10 +246,10 @@ export default function SettingsAdmin() {
         onClose={() => setConfirmSave(false)}
         onConfirm={async () => {
           const ok = await save("save", () =>
-            fetch("/api/admin/settings", {
+            fetch(`${API_BASE}/api/admin/settings`, {
               method: "PUT",
               headers: { "content-type": "application/json" },
-              credentials: "same-origin",
+              credentials: "include",
               body: JSON.stringify({ ...settings, faq }),
             }).then(async (r) => {
               if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao salvar");

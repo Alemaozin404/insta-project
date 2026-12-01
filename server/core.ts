@@ -144,7 +144,9 @@ export function createSession(c: Context, userId: string) {
   run("INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)", token, userId, now(), expires.toISOString());
   const origin = c.req.header("origin");
   const host = c.req.header("host");
-  const crossSite = !!origin && !!host && new URL(origin).host !== host;
+  const originHost = origin ? new URL(origin).hostname : "";
+  const requestHost = host ? new URL(`http://${host}`).hostname : "";
+  const crossSite = !!origin && !!host && originHost !== requestHost;
   setCookie(c, SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: crossSite ? "None" : "Lax",
@@ -159,7 +161,9 @@ export function destroySession(c: Context) {
   if (token) run("DELETE FROM sessions WHERE token = ?", token);
   const origin = c.req.header("origin");
   const host = c.req.header("host");
-  const crossSite = !!origin && !!host && new URL(origin).host !== host;
+  const originHost = origin ? new URL(origin).hostname : "";
+  const requestHost = host ? new URL(`http://${host}`).hostname : "";
+  const crossSite = !!origin && !!host && originHost !== requestHost;
   deleteCookie(c, SESSION_COOKIE, {
     path: "/",
     sameSite: crossSite ? "None" : "Lax",

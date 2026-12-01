@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { dateBR, STATUS_LABELS, STATUS_TONE } from "@/lib/api";
+import { dateBR, STATUS_LABELS, STATUS_TONE, API_BASE } from "@/lib/api";
 import { Icon } from "@/components/icons";
 import { Button, Chip, Modal } from "@/components/ui";
 import { AdminError, AdminLoading, ConfirmAction, useAdminData, useSaver } from "./shared";
@@ -50,7 +50,7 @@ export default function SubscriptionsAdmin() {
 
   const act = async (key: string, path: string, method: string, success: string) => {
     const ok = await save(key, () =>
-      fetch(`/api/admin${path}`, { method, credentials: "same-origin" }).then(async (r) => {
+      fetch(`${API_BASE}/api/admin${path}`, { method, credentials: "include" }).then(async (r) => {
         if (!r.ok) throw new Error((await r.json()).error ?? "Falha na operação");
       }),
     );

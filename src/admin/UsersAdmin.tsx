@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ApiError, dateBR, dateTimeBR, STATUS_TONE } from "@/lib/api";
+import { ApiError, dateBR, dateTimeBR, STATUS_TONE, API_BASE } from "@/lib/api";
 import { useApp, useToast } from "@/lib/store";
 import { Icon } from "@/components/icons";
 import { Alert, Button, Chip, CopyButton, Field, Input, Modal, Select, Textarea } from "@/components/ui";
@@ -167,10 +167,10 @@ function UserDetailModal({
 
   const patch = async (payload: Record<string, unknown>, success: string) => {
     const ok = await save("patch", () =>
-      fetch(`/api/admin/users/${id}`, {
+      fetch(`${API_BASE}/api/admin/users/${id}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        credentials: "same-origin",
+        credentials: "include",
         body: JSON.stringify(payload),
       }).then(async (r) => {
         if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao salvar");
@@ -315,7 +315,7 @@ function UserDetailModal({
               >
                 Gerar link de redefinição
               </Button>
-              {resetLink && <CopyButton value={`${window.location.origin}${resetLink}`} label="Copiar link" />}
+              {resetLink && <CopyButton value={`${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, "")}${resetLink}`} label="Copiar link" />}
             </div>
             {resetLink && (
               <p className="mt-2 break-all rounded-lg bg-black/30 px-2.5 py-2 text-[0.66rem] text-white/75">
@@ -408,9 +408,9 @@ function UserDetailModal({
         onConfirm={async () => {
           setGeneratingLink(true);
           try {
-            const res = await fetch(`/api/admin/users/${id}/password-reset`, {
+            const res = await fetch(`${API_BASE}/api/admin/users/${id}/password-reset`, {
               method: "POST",
-              credentials: "same-origin",
+              credentials: "include",
             }).then(async (r) => {
               if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao gerar link");
               return r.json();

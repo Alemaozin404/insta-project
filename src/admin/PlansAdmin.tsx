@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { API_BASE } from "@/lib/api";
 import { useToast } from "@/lib/store";
 import type { PlanView } from "@/lib/types";
 import { Icon } from "@/components/icons";
@@ -130,7 +131,7 @@ export default function PlansAdmin() {
         onConfirm={async () => {
           if (!archiving) return;
           const ok = await save("archive", () =>
-            fetch(`/api/admin/plans/${archiving.id}`, { method: "DELETE", credentials: "same-origin" }).then(
+            fetch(`${API_BASE}/api/admin/plans/${archiving.id}`, { method: "DELETE", credentials: "include" }).then(
               async (r) => {
                 if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao excluir");
               },
@@ -196,10 +197,10 @@ function PlanEditor({
                 benefits: form.benefits.split("\n").map((b) => b.trim()).filter(Boolean),
               };
               const ok = await save("save", () =>
-                fetch(`/api/admin/plans${plan ? `/${plan.id}` : ""}`, {
+                fetch(`${API_BASE}/api/admin/plans${plan ? `/${plan.id}` : ""}`, {
                   method: plan ? "PATCH" : "POST",
                   headers: { "content-type": "application/json" },
-                  credentials: "same-origin",
+                  credentials: "include",
                   body: JSON.stringify(body),
                 }).then(async (r) => {
                   if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao salvar");
