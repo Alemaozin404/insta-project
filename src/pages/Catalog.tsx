@@ -262,11 +262,7 @@ export default function Catalog() {
 
                 {cat.products.map((product) => (
                   <div key={product.id} className="mb-8">
-                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h3 className="font-display text-lg font-semibold text-white">{product.name}</h3>
-                        <p className="text-xs text-mist">{product.description}</p>
-                      </div>
+                    <div className="mb-4 flex items-center justify-end">
                       <span className="cinema-chip-muted">entrega via atendimento</span>
                     </div>
 
