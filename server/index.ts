@@ -87,6 +87,6 @@ console.log(`[api] http://127.0.0.1:${port}  ·  ${settings.platform_name ?? "CI
 
 export default {
   port,
-  hostname: "127.0.0.1",
+  hostname: process.env.HOST ?? "0.0.0.0",
   fetch: app.fetch,
 };
