@@ -6,6 +6,7 @@ import path from "node:path";
 const API_PORT = process.env.API_PORT || "3001";
 
 export default defineConfig({
+  base: process.env.BASE_PATH || "/",
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: { "@": path.resolve(import.meta.dirname, "src") },

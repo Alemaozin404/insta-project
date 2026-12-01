@@ -16,7 +16,8 @@ type Options = {
 
 export async function api<T = any>(path: string, options: Options = {}): Promise<T> {
   const { method = "GET", body, signal } = options;
-  const res = await fetch(`/api${path}`, {
+  const apiBase = (import.meta.env.VITE_API_BASE as string | undefined) || "";
+  const res = await fetch(`${apiBase}/api${path}`, {
     method,
     credentials: "same-origin",
     headers: body === undefined ? undefined : { "content-type": "application/json" },
