@@ -18,7 +18,7 @@ const STEPS = [
 export default function OrderSuccess() {
   const { code = "" } = useParams();
   const location = useLocation();
-  const { boot } = useApp();
+  const { boot, loading } = useApp();
   const [order, setOrder] = useState<OrderView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [whatsappUrl, setWhatsappUrl] = useState<string | null>(
@@ -62,6 +62,28 @@ export default function OrderSuccess() {
       setError(err instanceof ApiError ? err.message : "WhatsApp indisponível.");
     }
   };
+
+  if (loading) {
+    return (
+      <div className="container-x py-14">
+        <Skeleton className="h-12 w-80" />
+        <Skeleton className="mt-6 h-96 w-full rounded-3xl" />
+      </div>
+    );
+  }
+  if (!boot) {
+    return (
+      <div className="container-x py-20">
+        <div className="mx-auto max-w-md text-center">
+          <h1 className="display text-3xl">Pedido indisponível</h1>
+          <p className="mt-4 text-white/70">
+            A API do CINEFLUX não está acessível neste momento. Tente novamente em instantes.
+          </p>
+          <Link to="/" className="btn btn-primary mt-6">Voltar ao início</Link>
+        </div>
+      </div>
+    );
+  }
 
   if (error && !order) {
     return (

@@ -165,6 +165,28 @@ export default function Checkout() {
     );
   }
 
+  if (loading) {
+    return (
+      <div className="container-x py-14">
+        <Skeleton className="h-12 w-80" />
+        <Skeleton className="mt-6 h-96 w-full rounded-3xl" />
+      </div>
+    );
+  }
+  if (!boot) {
+    return (
+      <div className="container-x py-20">
+        <div className="mx-auto max-w-md text-center">
+          <h1 className="display text-3xl">Checkout indisponível</h1>
+          <p className="mt-4 text-white/70">
+            A API do CINEFLUX não está acessível neste momento. Tente novamente em instantes.
+          </p>
+          <Link to="/" className="btn btn-primary mt-6">Voltar ao início</Link>
+        </div>
+      </div>
+    );
+  }
+
   if (lines.length === 0) {
     return (
       <div className="container-x py-16">

@@ -18,6 +18,8 @@ DB_PATH=/data/app.db
 ADMIN_EMAIL=admin@cineflux.app
 ADMIN_PASSWORD=<senha-forte>
 SESSION_DAYS=30
+# Origem do frontend publicado (GitHub Pages)
+ALLOWED_ORIGINS=https://alemaozin404.github.io
 ```
 
 > Use um disco persistente montado em `/data` para o SQLite não ser perdido a cada deploy.

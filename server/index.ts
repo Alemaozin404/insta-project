@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { logger } from "hono/logger";
+import { cors } from "hono/cors";
 import { serveStatic } from "hono/bun";
 import { existsSync } from "node:fs";
 import { seed } from "./db";
@@ -9,23 +10,46 @@ import { admin } from "./routes-admin";
 
 await seed();
 
+const allowedOrigins = new Set(
+  (process.env.ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean),
+);
+for (const o of ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3001", "http://127.0.0.1:3001"]) {
+  allowedOrigins.add(o);
+}
+
+function isAllowedOrigin(origin: string, host: string | undefined): boolean {
+  let originHost = "";
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    return false;
+  }
+  if (host && originHost === host) return true;
+  return allowedOrigins.has(origin);
+}
+
 const app = new Hono();
 
 app.use("*", logger());
 
-// CSRF hardening: mutating requests coming from a browser must be same-origin.
+// CORS for cross-origin frontends (e.g. GitHub Pages -> separately hosted API).
+app.use("/api/*", cors({
+  origin: (origin, c) => (origin && isAllowedOrigin(origin, c.req.header("host")) ? origin : null),
+  allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowHeaders: ["Content-Type"],
+  credentials: true,
+  maxAge: 86400,
+}));
+
+// CSRF hardening: mutating browser requests must come from an allowed origin.
 app.use("/api/*", async (c, next) => {
   if (["POST", "PUT", "PATCH", "DELETE"].includes(c.req.method)) {
     const origin = c.req.header("origin");
-    const host = c.req.header("host");
-    if (origin && host) {
-      try {
-        if (new URL(origin).host !== host) {
-          return c.json({ error: "Origem não permitida." }, 403);
-        }
-      } catch {
-        return c.json({ error: "Origem inválida." }, 403);
-      }
+    if (origin && !isAllowedOrigin(origin, c.req.header("host"))) {
+      return c.json({ error: "Origem não permitida." }, 403);
     }
   }
   await next();

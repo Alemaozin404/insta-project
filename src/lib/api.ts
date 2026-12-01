@@ -19,7 +19,7 @@ export async function api<T = any>(path: string, options: Options = {}): Promise
   const apiBase = (import.meta.env.VITE_API_BASE as string | undefined) || "";
   const res = await fetch(`${apiBase}/api${path}`, {
     method,
-    credentials: "same-origin",
+    credentials: "include",
     headers: body === undefined ? undefined : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,

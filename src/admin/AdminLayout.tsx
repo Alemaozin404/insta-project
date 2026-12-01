@@ -38,6 +38,21 @@ export default function AdminLayout() {
   }
 
   const user = boot?.user;
+  if (!boot) {
+    return (
+      <div className="container-x flex min-h-[70vh] items-center justify-center py-20">
+        <div className="card max-w-md p-7 text-center">
+          <h1 className="mt-4 font-display text-xl font-bold">Painel indisponível</h1>
+          <p className="mt-2 text-sm leading-relaxed text-mist">
+            A API do CINEFLUX não está acessível neste momento.
+          </p>
+          <div className="mt-5">
+            <Link to="/" className="btn btn-ghost">Voltar ao site</Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (!user || (user.role !== "admin" && user.role !== "superadmin")) {
     return (
       <div className="container-x flex min-h-[70vh] items-center justify-center py-20">

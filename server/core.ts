@@ -142,19 +142,29 @@ export function createSession(c: Context, userId: string) {
   const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
   const expires = new Date(Date.now() + SESSION_DAYS * 86400_000);
   run("INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)", token, userId, now(), expires.toISOString());
+  const origin = c.req.header("origin");
+  const host = c.req.header("host");
+  const crossSite = !!origin && !!host && new URL(origin).host !== host;
   setCookie(c, SESSION_COOKIE, token, {
     httpOnly: true,
-    sameSite: "Lax",
+    sameSite: crossSite ? "None" : "Lax",
     path: "/",
     maxAge: SESSION_DAYS * 86400,
-    secure: new URL(c.req.url).protocol === "https:",
+    secure: crossSite ? true : new URL(c.req.url).protocol === "https:",
   });
 }
 
 export function destroySession(c: Context) {
   const token = getCookie(c, SESSION_COOKIE);
   if (token) run("DELETE FROM sessions WHERE token = ?", token);
-  deleteCookie(c, SESSION_COOKIE, { path: "/" });
+  const origin = c.req.header("origin");
+  const host = c.req.header("host");
+  const crossSite = !!origin && !!host && new URL(origin).host !== host;
+  deleteCookie(c, SESSION_COOKIE, {
+    path: "/",
+    sameSite: crossSite ? "None" : "Lax",
+    secure: crossSite ? true : new URL(c.req.url).protocol === "https:",
+  });
 }
 
 /** Creates a single-use password reset token that expires in one hour. */
