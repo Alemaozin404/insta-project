@@ -34,9 +34,10 @@ services:
         value: /data/app.db
       - key: SESSION_DAYS
         value: "30"
-      # Origem exata do frontend publicado no GitHub Pages.
+      # Origens exatas dos frontends (separadas por vírgula, sem barra final).
+      # GitHub Pages + Vercel. Se o domínio do Vercel for outro, ajuste aqui.
       - key: ALLOWED_ORIGINS
-        value: https://alemaozin404.github.io
+        value: "https://alemaozin404.github.io,https://insta-project.vercel.app"
       - key: ADMIN_EMAIL
         value: admin@cineflux.app
       # O Render pede o valor no primeiro deploy (não vai para o repositório).
