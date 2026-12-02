@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { useApp, useCart, useToast } from "@/lib/store";
 import type { Category, PackageItem } from "@/lib/types";
@@ -25,6 +25,15 @@ export default function Catalog() {
   const [sort, setSort] = useState<Sort>("recommended");
   const [offersOnly, setOffersOnly] = useState(false);
   const [newOnly, setNewOnly] = useState(false);
+  // só ativamos a revelação por scroll quando o navegador suporta e o usuário
+  // não pediu menos movimento; caso contrário o conteúdo permanece visível
+  // (decidido no primeiro render para não piscar conteúdo escondido)
+  const [revealReady] = useState(
+    () =>
+      typeof IntersectionObserver !== "undefined" &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+  const firstCatPaint = useRef(true);
 
   const activeCat = params.get("cat") ?? "all";
   const categories: Category[] = boot?.catalog ?? [];
@@ -32,6 +41,7 @@ export default function Catalog() {
   useEffect(() => {
     if (boot) document.title = `Catálogo · ${boot.settings.platformName}`;
   }, [boot]);
+
 
   const term = search.trim().toLowerCase();
 
@@ -69,6 +79,43 @@ export default function Catalog() {
     }
     return map;
   }, [categories]);
+
+  // revela cada seção assim que ela entra na tela (uma única vez por nó)
+  useEffect(() => {
+    if (!revealReady) return;
+    const nodes = Array.from(
+      document.querySelectorAll<HTMLElement>(".cine-root [data-reveal]:not(.is-in)"),
+    );
+    if (nodes.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          entry.target.classList.add("is-in");
+          observer.unobserve(entry.target);
+        }
+      },
+      { rootMargin: "0px 0px -6% 0px", threshold: 0.05 },
+    );
+
+    nodes.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
+  }, [revealReady, visible]);
+
+  // ao trocar de categoria, conduz o olhar até a seção correspondente
+  useEffect(() => {
+    if (firstCatPaint.current) {
+      firstCatPaint.current = false;
+      return;
+    }
+    if (activeCat === "all") return;
+    const target = categories.find((c) => c.slug === activeCat || c.id === activeCat);
+    const node = target ? document.getElementById(`cat-${target.id}`) : null;
+    if (!node) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    node.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+  }, [activeCat, categories]);
 
   const sortPackages = (packages: PackageItem[]) => {
     const list = [...packages];
@@ -140,7 +187,7 @@ export default function Catalog() {
   const filtersActive = Boolean(term) || offersOnly || newOnly || activeCat !== "all";
 
   return (
-    <div className="cine-root">
+    <div className={`cine-root ${revealReady ? "cine-reveal-ready" : ""}`}>
       {/* fundo cinematográfico */}
       <div className="cine-backdrop" aria-hidden="true">
         <div className="cine-beam" />
@@ -172,7 +219,9 @@ export default function Catalog() {
 
             <div className="cine-stats">
               <div className="cine-stat">
-                <span className="cine-stat-value">{totalResults}</span>
+                <span key={totalResults} className="cine-stat-value">
+                  {totalResults}
+                </span>
                 <span className="cine-stat-label">pacotes</span>
               </div>
               {planDiscount > 0 && (
@@ -198,7 +247,10 @@ export default function Catalog() {
         )}
 
         {/* PAINEL DE COMANDO */}
-        <section className="cine-panel" aria-label="Pesquisa e filtros do catálogo">
+        <section
+          className={`cine-panel ${filtersActive ? "cine-panel-live" : ""}`}
+          aria-label="Pesquisa e filtros do catálogo"
+        >
           <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
             <div className="cine-search">
               <Icon name="search" className="cine-search-icon" />
@@ -289,11 +341,12 @@ export default function Catalog() {
 
           <div className="cine-meta">
             <span>
-              <strong>{totalResults}</strong> {totalResults === 1 ? "pacote" : "pacotes"}
+              <strong key={totalResults}>{totalResults}</strong>{" "}
+              {totalResults === 1 ? "pacote" : "pacotes"}
             </span>
             <span className="cine-meta-sep" aria-hidden="true" />
             <span>
-              <strong>{visible.length}</strong>{" "}
+              <strong key={visible.length}>{visible.length}</strong>{" "}
               {visible.length === 1 ? "categoria" : "categorias"}
             </span>
             {filtersActive && (
@@ -317,13 +370,18 @@ export default function Catalog() {
             }
           />
         ) : (
-          <div className="space-y-10 sm:space-y-12">
+          <div className="cine-flow space-y-10 sm:space-y-12">
             {visible.map((cat, ci) => {
               const catTotal = cat.products.reduce((a, p) => a + p.packages.length, 0);
               const multiProduct = cat.products.length > 1;
 
               return (
-                <section key={cat.id} className="cine-cat" aria-labelledby={`cat-${cat.id}`}>
+                <section
+                  key={cat.id}
+                  className="cine-cat"
+                  data-reveal
+                  aria-labelledby={`cat-${cat.id}`}
+                >
                   <div className="cine-cat-head">
                     <div className="cine-cat-icon">
                       <Icon name={cat.icon} className="h-5 w-5" />
@@ -433,7 +491,7 @@ export default function Catalog() {
         )}
 
         {/* CONVERSÃO */}
-        <section className="cine-cta">
+        <section className="cine-cta" data-reveal>
           <div>
             <p className="cine-cta-title">Quer economizar em todos os pedidos?</p>
             <p className="cine-cta-text">
