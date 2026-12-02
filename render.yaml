@@ -41,7 +41,7 @@ services:
       # Se o domínio do Vercel mudar (renomear o projeto ou usar domínio próprio),
       # troque aqui e faça novo deploy no Render.
       - key: ALLOWED_ORIGINS
-        value: "https://alemaozin404.github.io,https://insta-project.vercel.app"
+        value: "https://alemaozin404.github.io,https://insta-project.vercel.app,https://insta-project-cyan.vercel.app"
       - key: ADMIN_EMAIL
         value: admin@cineflux.app
       # O Render pede o valor no primeiro deploy (não vai para o repositório).
