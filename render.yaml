@@ -34,8 +34,12 @@ services:
         value: /data/app.db
       - key: SESSION_DAYS
         value: "30"
-      # Origens exatas dos frontends (separadas por vírgula, sem barra final).
-      # GitHub Pages + Vercel. Se o domínio do Vercel for outro, ajuste aqui.
+      # Origens exatas dos frontends (separadas por vírgula, sem barra final):
+      # GitHub Pages + produção no Vercel (confirmado: https://insta-project.vercel.app).
+      # Previews do Vercel (…-git-main-….vercel.app) NÃO são liberados de propósito;
+      # para testar um preview, adicione a origem exata dele temporariamente.
+      # Se o domínio do Vercel mudar (renomear o projeto ou usar domínio próprio),
+      # troque aqui e faça novo deploy no Render.
       - key: ALLOWED_ORIGINS
         value: "https://alemaozin404.github.io,https://insta-project.vercel.app"
       - key: ADMIN_EMAIL
