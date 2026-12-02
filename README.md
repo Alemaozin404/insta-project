@@ -7,6 +7,14 @@
 [![Status](https://img.shields.io/badge/status-ativo-00e5ff?style=for-the-badge)](https://github.com/Alemaozin404/insta-project)
 [![Licença](https://img.shields.io/badge/licen%C3%A7a-privado-7c3aed?style=for-the-badge)](https://github.com/Alemaozin404/insta-project)
 
+## 🌐 Onde está publicado
+
+- **Produção:** https://insta-project-cyan.vercel.app
+- **Espelho no GitHub Pages:** https://alemaozin404.github.io/insta-project/
+- **API:** https://cineflux-api.onrender.com
+
+O frontend lê a URL da API de `VITE_API_BASE` em tempo de build (Vercel: variável de ambiente de Production; GitHub Pages: variable de repositório `VITE_API_BASE`). Sem ela o build usa `/api` relativo, que funciona com a API local em `bun run dev`.
+
 ---
 
 ## Por que CINEFLUX?
