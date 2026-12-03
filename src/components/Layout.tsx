@@ -5,6 +5,7 @@ import { dateBR, money } from "@/lib/api";
 import type { Popup } from "@/lib/types";
 import { Icon, InstagramIcon, LogoMark, WhatsAppIcon } from "./icons";
 import { Alert, Button, Modal } from "./ui";
+import { PaugeAssistant } from "@/lib/pauge";
 
 /* ---------------------------------- header --------------------------------- */
 
@@ -703,6 +704,7 @@ export function SiteLayout() {
       <Footer />
       <CartDrawer open={cartOpen} onClose={() => setCartOpen(false)} />
       <PopupHost />
+      <PaugeAssistant />
     </div>
   );
 }

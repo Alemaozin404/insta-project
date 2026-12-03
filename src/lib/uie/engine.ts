@@ -8,7 +8,7 @@
 
 import { DEFAULT_CONFIG, mergeConfig, type DeepPartial, type UIEConfig } from "./config";
 import { ContextManager } from "./context";
-import { InteractionMemory } from "./memory";
+import { InteractionMemory, type InteractionRecord } from "./memory";
 import { SensorManager, type SensorState } from "./sensors";
 import { VisualFeedback } from "./feedback";
 
@@ -63,6 +63,11 @@ export class UIIEngine {
     this.memory.configure(this.config.memory);
     this.feedback.update(this.config);
     this.sensors.updateConfig(this.config);
+  }
+
+  /** Fluxo de atividade observada, reutilizado por camadas de assistência. */
+  onActivity(listener: (record: InteractionRecord) => void): () => void {
+    return this.memory.onAdd(listener);
   }
 
   /** Resposta explícita de sucesso/erro (não altera o resultado da operação). */

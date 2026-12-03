@@ -32,6 +32,7 @@ export type MemoryLimits = { maxEvents: number; maxPerSection: number; ttlMs: nu
 export class InteractionMemory {
   private events: InteractionRecord[] = [];
   private limits: MemoryLimits;
+  private listeners = new Set<(record: InteractionRecord) => void>();
 
   constructor(limits: MemoryLimits) {
     this.limits = { ...limits };
@@ -45,6 +46,19 @@ export class InteractionMemory {
   add(record: InteractionRecord): void {
     this.events.push(record);
     this.prune(record.at);
+    for (const listener of this.listeners) {
+      try {
+        listener(record);
+      } catch {
+        /* um assinante com defeito não interrompe a interação */
+      }
+    }
+  }
+
+  /** Assinatura de atividade para camadas que reutilizam estes eventos. */
+  onAdd(listener: (record: InteractionRecord) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
   }
 
   recent(section: string, kind?: EventKind, windowMs = 60_000, now = Date.now()): InteractionRecord[] {
