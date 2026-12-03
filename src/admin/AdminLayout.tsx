@@ -17,6 +17,7 @@ const NAV = [
   { to: "/admin/seguranca", label: "Segurança (2FA)", icon: "shield" },
   { to: "/admin/configuracoes", label: "Configurações", icon: "settings" },
   { to: "/admin/atividade", label: "Atividade", icon: "clock" },
+  { to: "/admin/diagnostico", label: "Diagnóstico (ADRE)", icon: "shield" },
 ];
 
 export default function AdminLayout() {

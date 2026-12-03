@@ -6,6 +6,10 @@ import App from "./App";
 import "./styles.css";
 import "./cinema.css";
 import { startUIE, stopUIE } from "./lib/uie";
+import { startADRE, stopADRE } from "./lib/adre";
+
+// Diagnóstico: observa erros e rede antes do primeiro render, sem alterar o app.
+startADRE({ appName: "CINEFLUX" });
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -23,5 +27,8 @@ createRoot(document.getElementById("root")!).render(
 startUIE();
 
 if (import.meta.hot) {
-  import.meta.hot.dispose(() => stopUIE());
+  import.meta.hot.dispose(() => {
+    stopUIE();
+    stopADRE();
+  });
 }

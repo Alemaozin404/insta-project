@@ -22,6 +22,7 @@ import UsersAdmin from "@/admin/UsersAdmin";
 import SettingsAdmin from "@/admin/SettingsAdmin";
 import ActivityAdmin from "@/admin/ActivityAdmin";
 import SecurityAdmin from "@/admin/SecurityAdmin";
+import Diagnostico from "@/admin/Diagnostico";
 
 export default function App() {
   return (
@@ -55,6 +56,7 @@ export default function App() {
         <Route path="configuracoes" element={<SettingsAdmin />} />
         <Route path="seguranca" element={<SecurityAdmin />} />
         <Route path="atividade" element={<ActivityAdmin />} />
+        <Route path="diagnostico" element={<Diagnostico />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
