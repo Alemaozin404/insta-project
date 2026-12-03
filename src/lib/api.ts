@@ -32,9 +32,11 @@ export async function api<T = any>(path: string, options: Options = {}): Promise
       signal,
     });
   } catch (err) {
-    // Falha de rede: uma mensagem em português em vez do erro técnico do navegador.
+    // Falha de rede: mensagem em português com o detalhe real do navegador.
     if (err instanceof DOMException && err.name === "AbortError") throw err;
-    throw new ApiError(copy("network.error"), 0);
+    const detail: { detail: string } | undefined =
+      err instanceof Error && err.message ? { detail: err.message } : undefined;
+    throw new ApiError(copy("network.error", detail), 0);
   }
 
   const text = await res.text();
