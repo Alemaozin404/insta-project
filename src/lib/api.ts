@@ -20,13 +20,23 @@ type Options = {
 export async function api<T = any>(path: string, options: Options = {}): Promise<T> {
   const { method = "GET", body, signal } = options;
   const apiBase = API_BASE;
-  const res = await fetch(`${apiBase}/api${path}`, {
-    method,
-    credentials: "include",
-    headers: body === undefined ? undefined : { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${apiBase}/api${path}`, {
+      method,
+      credentials: "include",
+      headers: body === undefined ? undefined : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
+    });
+  } catch (err) {
+    // Falha de rede: uma mensagem em português em vez do erro técnico do navegador.
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    throw new ApiError(
+      "Não foi possível conectar à API. Verifique a conexão e tente novamente.",
+      0,
+    );
+  }
 
   const text = await res.text();
   let data: any = {};

@@ -36,6 +36,7 @@ export function Button({
     <button
       className={`btn ${variants[variant]} ${sizes[size]} ${block ? "btn-block" : ""} ${className}`}
       disabled={disabled || loading}
+      aria-busy={loading || undefined}
       {...rest}
     >
       {loading ? <Spinner className="h-4 w-4" /> : icon ? <Icon name={icon} className="h-4 w-4" /> : null}

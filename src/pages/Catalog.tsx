@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { useApp, useCart, useToast } from "@/lib/store";
 import type { Category, PackageItem } from "@/lib/types";
@@ -15,7 +15,7 @@ const SORT_OPTIONS: { value: Sort; label: string }[] = [
 ];
 
 export default function Catalog() {
-  const { boot, loading } = useApp();
+  const { boot, loading, error, refresh } = useApp();
   const { add, has } = useCart();
   const toast = useToast();
   const { openCart } = useOutletContext<{ openCart: () => void }>();
@@ -25,6 +25,7 @@ export default function Catalog() {
   const [sort, setSort] = useState<Sort>("recommended");
   const [offersOnly, setOffersOnly] = useState(false);
   const [newOnly, setNewOnly] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   // só ativamos a revelação por scroll quando o navegador suporta e o usuário
   // não pediu menos movimento; caso contrário o conteúdo permanece visível
   // (decidido no primeiro render para não piscar conteúdo escondido)
@@ -42,8 +43,33 @@ export default function Catalog() {
     if (boot) document.title = `Catálogo · ${boot.settings.platformName}`;
   }, [boot]);
 
+  // Sem a API, tenta de novo sozinho: recarregar a página não é necessário e a
+  // conexão que volta (evento online) dispara uma tentativa imediata.
+  useEffect(() => {
+    if (boot || loading) return;
+    const id = window.setInterval(() => void refresh(), 20_000);
+    const onOnline = () => void refresh();
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [boot, loading, refresh]);
 
-  const term = search.trim().toLowerCase();
+  const retry = async () => {
+    setRetrying(true);
+    try {
+      await refresh();
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+
+  // a digitação não espera a lista inteira filtrar: o termo acompanha com atraso
+  // mínimo, mantendo o campo responsivo em catálogos maiores
+  const deferredSearch = useDeferredValue(search);
+  const term = deferredSearch.trim().toLowerCase();
 
   const visible = useMemo(() => {
     return categories
@@ -163,17 +189,28 @@ export default function Catalog() {
   if (!boot) {
     return (
       <div className="container-x py-24">
-        <div className="mx-auto max-w-md text-center">
+        <div
+          className="mx-auto max-w-md text-center"
+          role="alert"
+          aria-busy={retrying || undefined}
+        >
           <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl border border-pink/30 bg-pink/10">
             <Icon name="warning" className="h-7 w-7 text-pink" />
           </div>
           <h1 className="display text-3xl">Catálogo indisponível</h1>
           <p className="mt-4 text-white/70">
-            A API do CINEFLUX não está acessível neste momento. Tente novamente em instantes.
+            A API do CINEFLUX não está acessível neste momento. Vamos tentar de novo
+            automaticamente a cada 20 segundos — você também pode tentar agora.
           </p>
-          <Link to="/" className="btn btn-primary mt-6">
-            Voltar ao início
-          </Link>
+          {error && <p className="mt-2 text-sm text-mist">{error}</p>}
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+            <Button loading={retrying} onClick={() => void retry()}>
+              Tentar novamente
+            </Button>
+            <Link to="/" className="btn btn-ghost btn-sm">
+              Voltar ao início
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -339,6 +376,23 @@ export default function Catalog() {
             </div>
           </div>
 
+          {/* leitores de tela recebem o resultado dos filtros sem ruído visual */}
+          <p
+            role="status"
+            aria-live="polite"
+            style={{
+              position: "absolute",
+              width: 1,
+              height: 1,
+              overflow: "hidden",
+              clip: "rect(0 0 0 0)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {totalResults} {totalResults === 1 ? "pacote" : "pacotes"} em {visible.length}{" "}
+            {visible.length === 1 ? "categoria" : "categorias"}
+          </p>
+
           <div className="cine-meta">
             <span>
               <strong key={totalResults}>{totalResults}</strong>{" "}
@@ -433,7 +487,11 @@ export default function Catalog() {
                               }}
                               style={{ animationDelay: `${Math.min(ci * 4 + i, 14) * 55}ms` }}
                               className="cine-tile"
-                              aria-label={`Adicionar ${pkg.quantity} ${cat.name} por ${pkg.price}`}
+                              aria-label={
+                                inCart
+                                  ? `Adicionar mais 1 de ${pkg.quantity} ${cat.name} por ${pkg.price}. Já está no carrinho.`
+                                  : `Adicionar ${pkg.quantity} ${cat.name} por ${pkg.price}`
+                              }
                             >
                               <span className="cine-tile-sheen" aria-hidden="true" />
 
@@ -476,7 +534,8 @@ export default function Catalog() {
                               )}
 
                               <span className="cine-tile-cta">
-                                <Icon name="cart" className="h-3.5 w-3.5" /> Adicionar
+                                <Icon name="cart" className="h-3.5 w-3.5" />{" "}
+                                {inCart ? "Adicionar mais" : "Adicionar"}
                               </span>
                             </button>
                           );
