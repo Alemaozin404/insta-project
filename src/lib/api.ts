@@ -1,3 +1,5 @@
+import { copy } from "./copy";
+
 /** Base URL of the separately hosted API (empty in dev, where Vite proxies /api). */
 export const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) || "";
 
@@ -32,10 +34,7 @@ export async function api<T = any>(path: string, options: Options = {}): Promise
   } catch (err) {
     // Falha de rede: uma mensagem em português em vez do erro técnico do navegador.
     if (err instanceof DOMException && err.name === "AbortError") throw err;
-    throw new ApiError(
-      "Não foi possível conectar à API. Verifique a conexão e tente novamente.",
-      0,
-    );
+    throw new ApiError(copy("network.error"), 0);
   }
 
   const text = await res.text();

@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { useApp, useCart, useToast } from "@/lib/store";
+import { useCopyPack } from "@/lib/copy";
 import type { Category, PackageItem } from "@/lib/types";
 import { Icon } from "@/components/icons";
 import { Alert, Button, EmptyState, Skeleton } from "@/components/ui";
@@ -64,6 +65,18 @@ export default function Catalog() {
       setRetrying(false);
     }
   };
+
+  // uma frase por ação, escolhida uma única vez por montagem desta seção
+  const texts = useCopyPack([
+    "catalog.offline.title",
+    "catalog.offline.text",
+    "catalog.offline.retry",
+    "catalog.offline.home",
+    "catalog.empty.title",
+    "catalog.empty.text",
+    "catalog.filters.clear",
+    "catalog.whatsapp.missing",
+  ] as const);
 
 
   // a digitação não espera a lista inteira filtrar: o termo acompanha com atraso
@@ -197,18 +210,15 @@ export default function Catalog() {
           <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl border border-pink/30 bg-pink/10">
             <Icon name="warning" className="h-7 w-7 text-pink" />
           </div>
-          <h1 className="display text-3xl">Catálogo indisponível</h1>
-          <p className="mt-4 text-white/70">
-            A API do CINEFLUX não está acessível neste momento. Vamos tentar de novo
-            automaticamente a cada 20 segundos — você também pode tentar agora.
-          </p>
+          <h1 className="display text-3xl">{texts["catalog.offline.title"]}</h1>
+          <p className="mt-4 text-white/70">{texts["catalog.offline.text"]}</p>
           {error && <p className="mt-2 text-sm text-mist">{error}</p>}
           <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
             <Button loading={retrying} onClick={() => void retry()}>
-              Tentar novamente
+              {texts["catalog.offline.retry"]}
             </Button>
             <Link to="/" className="btn btn-ghost btn-sm">
-              Voltar ao início
+              {texts["catalog.offline.home"]}
             </Link>
           </div>
         </div>
@@ -275,11 +285,7 @@ export default function Catalog() {
 
         {!boot.settings.whatsappConfigured && (
           <div className="mb-5">
-            <Alert tone="warning">
-              O WhatsApp comercial ainda não foi configurado. Seus pedidos serão registrados
-              normalmente, mas o redirecionamento automático ficará indisponível até a configuração no
-              painel.
-            </Alert>
+            <Alert tone="warning">{texts["catalog.whatsapp.missing"]}</Alert>
           </div>
         )}
 
@@ -405,7 +411,7 @@ export default function Catalog() {
             </span>
             {filtersActive && (
               <button type="button" onClick={clearFilters} className="cine-meta-clear">
-                <Icon name="close" className="h-3 w-3" /> Limpar filtros
+                <Icon name="close" className="h-3 w-3" /> {texts["catalog.filters.clear"]}
               </button>
             )}
           </div>
@@ -415,11 +421,11 @@ export default function Catalog() {
         {visible.length === 0 ? (
           <EmptyState
             icon="search"
-            title="Nenhum pacote encontrado"
-            description="Tente outra pesquisa ou remova os filtros para ver o catálogo completo."
+            title={texts["catalog.empty.title"]}
+            description={texts["catalog.empty.text"]}
             action={
               <Button variant="ghost" size="sm" onClick={clearFilters}>
-                Limpar filtros
+                {texts["catalog.filters.clear"]}
               </Button>
             }
           />

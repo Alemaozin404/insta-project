@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { api } from "./api";
+import { vary } from "./copy";
 import type { Bootstrap, Category, PackageItem } from "./types";
 import { Icon } from "@/components/icons";
 
@@ -74,7 +75,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const toast = useCallback((message: string, tone: Toast["tone"] = "info") => {
     const id = ++counter.current;
-    setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
+    // sistema de textos: cada toast conhecido ganha uma redação variada por seção
+    const text = vary(message);
+    setToasts((prev) => [...prev.slice(-2), { id, message: text, tone }]);
     window.setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 4800);
   }, []);
 
