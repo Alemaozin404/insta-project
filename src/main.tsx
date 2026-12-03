@@ -5,6 +5,7 @@ import { AppProvider, CartProvider } from "./lib/store";
 import App from "./App";
 import "./styles.css";
 import "./cinema.css";
+import { startUIE, stopUIE } from "./lib/uie";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -17,3 +18,10 @@ createRoot(document.getElementById("root")!).render(
     </BrowserRouter>
   </StrictMode>,
 );
+
+// Camada aditiva de interatividade: observa eventos sem interceptar nada.
+startUIE();
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => stopUIE());
+}

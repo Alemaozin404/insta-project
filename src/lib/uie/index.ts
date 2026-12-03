@@ -1,0 +1,11 @@
+export { startUIE, stopUIE, getUIE, configureUIE, UIIEngine } from "./engine";
+export type { UIESnapshot } from "./engine";
+export { DEFAULT_CONFIG, INTERACTIVE_SELECTOR, IGNORE_SELECTOR, mergeConfig } from "./config";
+export type { DeepPartial, Resolvers, UIEConfig } from "./config";
+export { ContextManager } from "./context";
+export type { ContextChange, InteractionContext } from "./context";
+export { InteractionMemory } from "./memory";
+export type { EventKind, InteractionRecord, MemoryLimits } from "./memory";
+export { hasSequence, hoverIntent, isRepeat, isSaturated } from "./analyzer";
+export { selectResponse } from "./selector";
+export type { ResponseId } from "./selector";
