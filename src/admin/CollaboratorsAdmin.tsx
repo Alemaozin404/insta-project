@@ -74,7 +74,7 @@ export default function CollaboratorsAdmin() {
   const [removing, setRemoving] = useState<Collaborator | null>(null);
   const [messaging, setMessaging] = useState<Collaborator | null>(null);
   const [showMessages, setShowMessages] = useState(false);
-  const { save } = useSaver();
+  const { save, busy } = useSaver();
 
   return (
     <div className="space-y-5">
@@ -248,7 +248,25 @@ export default function CollaboratorsAdmin() {
               <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
                 <Icon name="gift" className="h-4 w-4 text-violet" /> Prêmios mensais
               </h2>
-              {data.awards.length > 0 && <Chip tone="chip-muted">{data.awards.length} mês(es)</Chip>}
+              <div className="flex items-center gap-2">
+                {data.awards.length > 0 && <Chip tone="chip-muted">{data.awards.length} mês(es)</Chip>}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon="clock"
+                  loading={busy === "close"}
+                  onClick={async () => {
+                    const ok = await save(
+                      "close",
+                      () => api<{ closed: number }>("/admin/collaborator-awards/close", { method: "POST" }),
+                      "Meses pendentes fechados.",
+                    );
+                    if (ok) await reload();
+                  }}
+                >
+                  Fechar meses pendentes
+                </Button>
+              </div>
             </div>
             <p className="mt-1 text-[0.72rem] text-mist">
               Em cada mês já fechado, o colaborador que mais vendeu ganha um cupom exclusivo de 25%, de uso único.

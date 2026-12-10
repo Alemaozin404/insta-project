@@ -150,7 +150,8 @@ function settleMonth(month: string): void {
  * para o mais antigo. Roda quando um colaborador abre a aba dele. Cada mês tem um
  * vencedor só (chave única do mês), então repetir a chamada não duplica prêmio.
  */
-export function settlePendingMonths(): void {
+export function settlePendingMonths(): number {
+  let closed = 0;
   const pending = q<{ month: string }>(
     `SELECT month FROM (
        SELECT DISTINCT strftime('%Y-%m', substr(o.created_at, 1, 19), '-3 hours') AS month
@@ -165,10 +166,12 @@ export function settlePendingMonths(): void {
   for (const row of pending) {
     try {
       settleMonth(row.month);
+      closed += 1;
     } catch (err) {
       console.error(`Falha ao fechar o prêmio de ${row.month}:`, err);
     }
   }
+  return closed;
 }
 
 export type AwardRow = {

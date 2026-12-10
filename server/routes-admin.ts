@@ -30,7 +30,7 @@ import {
   type User,
 } from "./core";
 import { generateTotpSecret, otpauthUrl, verifyTotp } from "./totp";
-import { monthLabel } from "./collaborator-awards";
+import { monthLabel, settlePendingMonths } from "./collaborator-awards";
 
 export const admin = new Hono<{ Variables: { adminUser: User } }>();
 
@@ -71,6 +71,15 @@ admin.get("/stats", async (c) => {
   );
   const couponsUsed = count("SELECT COUNT(*) AS c FROM coupon_redemptions");
   const activeOffers = count("SELECT COUNT(*) AS c FROM promotions WHERE status = 'active'");
+  const collaboratorCommission = count(
+    "SELECT COALESCE(SUM(cc.commission_cents), 0) AS c FROM collaborator_commissions cc JOIN orders o ON o.id = cc.order_id WHERE o.status IN ('paid','processing','completed')",
+  );
+  const collaboratorCommissionPending = count(
+    "SELECT COALESCE(SUM(cc.commission_cents), 0) AS c FROM collaborator_commissions cc JOIN orders o ON o.id = cc.order_id WHERE o.status IN ('awaiting','reviewing','awaiting_payment')",
+  );
+  const collaboratorSales = count(
+    "SELECT COALESCE(SUM(cc.order_total_cents), 0) AS c FROM collaborator_commissions cc JOIN orders o ON o.id = cc.order_id WHERE o.status IN ('paid','processing','completed')",
+  );
 
   const revenueDaily = q<any>(
     `SELECT substr(created_at, 1, 10) AS day,
@@ -118,6 +127,12 @@ admin.get("/stats", async (c) => {
       orderRevenueLabel: toBRL(orderRevenue),
       couponsUsed,
       activeOffers,
+      collaboratorCommission,
+      collaboratorCommissionLabel: toBRL(collaboratorCommission),
+      collaboratorCommissionPending,
+      collaboratorCommissionPendingLabel: toBRL(collaboratorCommissionPending),
+      collaboratorSales,
+      collaboratorSalesLabel: toBRL(collaboratorSales),
     },
     revenueDaily: revenueDaily.map((r) => ({ day: r.day, value: r.orders_cents / 100 })),
     subscriptionDaily: subDaily.map((r) => ({ day: r.day, value: r.cents / 100 })),
@@ -131,6 +146,133 @@ admin.get("/stats", async (c) => {
       value: (r.cents ?? 0) / 100,
     })),
   });
+});
+
+/* ------------------------------ lucro do mês ------------------------------ */
+
+const PROFIT_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const DEFAULT_RESERVE_PERCENT = 10;
+
+/* Mês no fuso de São Paulo (UTC-3). O banco guarda as datas em UTC. */
+const monthOf = (column: string) => `strftime('%Y-%m', substr(${column}, 1, 19), '-3 hours')`;
+
+function localMonth(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+  }).format(new Date());
+}
+
+function reservePercent(): number {
+  const raw = Number(getSettings().profit_reserve_percent);
+  if (!Number.isFinite(raw)) return DEFAULT_RESERVE_PERCENT;
+  return Math.max(0, Math.min(100, Math.round(raw)));
+}
+
+admin.get("/profit", async (c) => {
+  const asked = String(c.req.query("month") ?? "").slice(0, 7);
+  const month = PROFIT_MONTH.test(asked) ? asked : localMonth();
+
+  const orderSales = one<{ total: number; count: number }>(
+    `SELECT COALESCE(SUM(total_cents), 0) AS total, COUNT(*) AS count FROM orders
+      WHERE status IN ('paid','processing','completed') AND ${monthOf("created_at")} = ?`,
+    month,
+  )!;
+  const subscriptionSales = one<{ total: number; count: number }>(
+    `SELECT COALESCE(SUM(amount_cents), 0) AS total, COUNT(*) AS count FROM subscription_payments
+      WHERE status = 'confirmed' AND ${monthOf("COALESCE(paid_at, created_at)")} = ?`,
+    month,
+  )!;
+
+  const commission = one<{ total: number }>(
+    `SELECT COALESCE(SUM(cc.commission_cents), 0) AS total
+       FROM collaborator_commissions cc JOIN orders o ON o.id = cc.order_id
+      WHERE o.status IN ('paid','processing','completed') AND ${monthOf("o.created_at")} = ?`,
+    month,
+  )!;
+  const commissionByCollaborator = q<{ name: string; commission_cents: number; orders: number; sales_cents: number }>(
+    `SELECT c.name, COALESCE(SUM(cc.commission_cents), 0) AS commission_cents, COUNT(*) AS orders,
+            COALESCE(SUM(cc.order_total_cents), 0) AS sales_cents
+       FROM collaborator_commissions cc
+       JOIN orders o ON o.id = cc.order_id
+       JOIN collaborators c ON c.id = cc.collaborator_id
+      WHERE o.status IN ('paid','processing','completed') AND substr(o.created_at, 1, 7) = ?
+      GROUP BY c.id ORDER BY commission_cents DESC`,
+    month,
+  );
+
+  /* Custo do distribuidor congelado no item do pedido (custo do catálogo na compra,
+     sem as taxas adicionais, como aparece na aba Catálogo). */
+  const distributor = one<{ total: number; items: number; missing: number; estimated: number }>(
+    `SELECT COALESCE(SUM(COALESCE(oi.distributor_cost_cents, 0)), 0) AS total,
+            COUNT(*) AS items,
+            COALESCE(SUM(CASE WHEN oi.distributor_cost_cents IS NULL THEN 1 ELSE 0 END), 0) AS missing,
+            COALESCE(SUM(CASE WHEN oi.distributor_cost_estimated = 1 THEN COALESCE(oi.distributor_cost_cents, 0) ELSE 0 END), 0) AS estimated
+       FROM order_items oi
+       JOIN orders o ON o.id = oi.order_id
+      WHERE o.status IN ('paid','processing','completed') AND ${monthOf("o.created_at")} = ?`,
+    month,
+  )!;
+
+  const percent = reservePercent();
+  const salesCents = orderSales.total + subscriptionSales.total;
+  const collaboratorCents = commission.total;
+  const distributorCents = distributor.total;
+  const reserveCents = Math.round((salesCents * percent) / 100);
+  const costsCents = collaboratorCents + distributorCents + reserveCents;
+  const profitCents = salesCents - costsCents;
+
+  const months = q<{ month: string }>(
+    `SELECT month FROM (
+       SELECT ${monthOf("created_at")} AS month FROM orders
+       UNION SELECT ${monthOf("COALESCE(paid_at, created_at)")} AS month FROM subscription_payments WHERE status = 'confirmed'
+     ) WHERE month IS NOT NULL GROUP BY month ORDER BY month DESC LIMIT 12`,
+  ).map((r) => r.month);
+  const currentMonth = localMonth();
+  if (!months.includes(currentMonth)) months.unshift(currentMonth);
+
+  return c.json({
+    month,
+    reservePercent: percent,
+    months,
+    sales: {
+      totalCents: salesCents,
+      ordersCents: orderSales.total,
+      ordersCount: orderSales.count,
+      subscriptionsCents: subscriptionSales.total,
+      subscriptionsCount: subscriptionSales.count,
+    },
+    deductions: {
+      collaboratorsCents: collaboratorCents,
+      distributorCents,
+      distributorItems: distributor.items,
+      distributorMissingItems: distributor.missing,
+      distributorEstimatedCents: distributor.estimated,
+      reserveCents,
+      reservePercent: percent,
+    },
+    profitCents,
+    costsCents,
+    profitPercent: salesCents > 0 ? Math.round((profitCents / salesCents) * 1000) / 10 : 0,
+    collaborators: commissionByCollaborator.map((r) => ({
+      name: r.name,
+      commissionCents: r.commission_cents,
+      orders: r.orders,
+      salesCents: r.sales_cents,
+    })),
+  });
+});
+
+admin.put("/profit/reserve", async (c) => {
+  const b = await bodyOf(c);
+  const percent = Number(b.percent);
+  if (!Number.isInteger(percent) || percent < 0 || percent > 100) {
+    throw new HttpError(400, "A reserva precisa ser um número inteiro entre 0 e 100.");
+  }
+  saveSettings({ profit_reserve_percent: String(percent) });
+  audit(actor(c), "profit.reserve.update", "settings", "profit_reserve_percent", { percent });
+  return c.json({ ok: true, reservePercent: percent });
 });
 
 /* --------------------------------- catalog -------------------------------- */
@@ -275,7 +417,12 @@ admin.patch("/products/:id", async (c) => {
   if (b.name !== undefined) set("name", str(b.name, 80));
   if (b.description !== undefined) set("description", str(b.description, 400));
   if (b.imageUrl !== undefined) set("image_url", str(b.imageUrl, 500));
-  if (b.categoryId !== undefined) set("category_id", b.categoryId);
+  if (b.categoryId !== undefined) {
+    if (b.categoryId && !one("SELECT id FROM catalog_categories WHERE id = ?", b.categoryId)) {
+      throw new HttpError(400, "Categoria inválida.");
+    }
+    set("category_id", b.categoryId || null);
+  }
   if (b.active !== undefined) set("active", bool(b.active));
   if (b.featured !== undefined) set("featured", bool(b.featured));
   if (b.sortOrder !== undefined) set("sort_order", int(b.sortOrder));
@@ -409,14 +556,22 @@ admin.patch("/packages/:id", async (c) => {
   set("promo_price_cents", promo && promo > 0 ? promo : null);
   set("cost_cents", cost);
   set("extra_fee_cents", extra);
-  if (b.quantity !== undefined) set("quantity", int(b.quantity, pkg.quantity));
+  if (b.quantity !== undefined) {
+    const qv = int(b.quantity, pkg.quantity);
+    if (qv < 1 || qv > 1000000) throw new HttpError(400, "Quantidade inválida.");
+    set("quantity", qv);
+  }
   if (b.essentialDiscount !== undefined) set("essential_discount", b.essentialDiscount === "" ? null : int(b.essentialDiscount));
   if (b.premiumDiscount !== undefined) set("premium_discount", b.premiumDiscount === "" ? null : int(b.premiumDiscount));
   if (b.active !== undefined) set("active", bool(b.active));
   if (b.isNew !== undefined) set("is_new", bool(b.isNew));
   if (b.isOffer !== undefined) set("is_offer", bool(b.isOffer));
   if (b.offerEndsAt !== undefined) set("offer_ends_at", b.offerEndsAt ? str(b.offerEndsAt, 40) : null);
-  if (b.popularity !== undefined) set("popularity", int(b.popularity));
+  if (b.popularity !== undefined) {
+    const pv = int(b.popularity);
+    if (pv < 0 || pv > 1000000) throw new HttpError(400, "Popularidade inválida.");
+    set("popularity", pv);
+  }
   if (b.sortOrder !== undefined) set("sort_order", int(b.sortOrder));
   set("updated_at", now());
   run(`UPDATE catalog_packages SET ${fields.join(", ")} WHERE id = ?`, ...values, id);
@@ -593,7 +748,7 @@ admin.post("/plans", async (c) => {
   if (!priceCents || priceCents <= 0) throw new HttpError(400, "Informe o preço do plano.");
   const id = uuid();
   run(
-    `INSERT INTO subscription_plans (id, slug, name, tagline, price_cents, period, discount_percent, benefits, badge, highlight, active, archived, sort_order, created_at)
+    `INSERT INTO subscription_plans (id, slug, name, tagline, price_cents, period, discount_percent, insurance_percent, benefits, badge, highlight, active, archived, sort_order, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
     id,
     slug,
@@ -602,6 +757,7 @@ admin.post("/plans", async (c) => {
     priceCents,
     str(b.period, 20) || "monthly",
     int(b.discountPercent, 0),
+    Math.max(0, Math.min(100, int(b.insurancePercent, 15))),
     JSON.stringify(Array.isArray(b.benefits) ? b.benefits.map((x: any) => str(x, 200)).filter(Boolean) : []),
     str(b.badge, 40) || null,
     bool(b.highlight),
@@ -633,6 +789,7 @@ admin.patch("/plans/:id", async (c) => {
   }
   if (b.period !== undefined) set("period", str(b.period, 20) || "monthly");
   if (b.discountPercent !== undefined) set("discount_percent", Math.max(0, Math.min(90, int(b.discountPercent))));
+  if (b.insurancePercent !== undefined) set("insurance_percent", Math.max(0, Math.min(100, int(b.insurancePercent))));
   if (b.benefits !== undefined) {
     set("benefits", JSON.stringify(Array.isArray(b.benefits) ? b.benefits.map((x: any) => str(x, 200)).filter(Boolean) : []));
   }
@@ -667,6 +824,9 @@ admin.get("/coupons", async (c) => {
       ...r,
       valueLabel: r.type === "percent" ? `${r.value}%` : toBRL(r.value),
       uses: one<{ c: number }>("SELECT COUNT(*) AS c FROM coupon_redemptions WHERE coupon_id = ?", r.id)?.c ?? 0,
+      issued: one<{ c: number }>("SELECT COUNT(*) AS c FROM coupon_grants WHERE coupon_id = ?", r.id)?.c ?? 0,
+      redeemed: one<{ c: number }>("SELECT COUNT(*) AS c FROM coupon_grants WHERE coupon_id = ? AND status = 'redeemed'", r.id)?.c ?? 0,
+      available: one<{ c: number }>("SELECT COUNT(*) AS c FROM coupon_grants WHERE coupon_id = ? AND status = 'available'", r.id)?.c ?? 0,
     })),
   });
 });
@@ -699,7 +859,11 @@ function couponPayload(b: any) {
     }
   }
 
-  const requiresApproval = type === "percent" && value === 100 ? 1 : bool(b.requiresApproval);
+  const benefitType = b.benefitType === "special" ? "special" : type;
+  const specialBenefit = str(b.specialBenefit, 120);
+  const requiresApproval =
+    benefitType === "special" || (type === "percent" && value === 100) ? 1 : bool(b.requiresApproval);
+  const allowedStatuses = ["draft", "awaiting", "active", "inactive", "available"];
   return {
     code: str(b.code, 40).toUpperCase().replace(/\s+/g, ""),
     type,
@@ -713,8 +877,12 @@ function couponPayload(b: any) {
     required_plan_id: b.requiredPlanId || null,
     eligible: ["all", "subscribers", "non_subscribers"].includes(b.eligible) ? b.eligible : "all",
     requires_approval: requiresApproval,
-    status: b.status === "inactive" ? "inactive" : "active",
+    first_purchase_only: bool(b.firstPurchaseOnly),
+    status: allowedStatuses.includes(b.status) ? b.status : "active",
     description: str(b.description, 200),
+    campaign_name: str(b.campaignName, 80),
+    benefit_type: benefitType,
+    special_benefit: specialBenefit || null,
   };
 }
 
@@ -726,8 +894,9 @@ admin.post("/coupons", async (c) => {
   const id = uuid();
   run(
     `INSERT INTO coupons (id, code, type, value, starts_at, ends_at, max_uses, max_uses_per_user, min_purchase_cents, category_id,
-      required_plan_id, eligible, requires_approval, status, description, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      required_plan_id, eligible, requires_approval, status, description, campaign_name, benefit_type, special_benefit,
+      first_purchase_only, eligibility_json, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?)`,
     id,
     payload.code,
     payload.type,
@@ -743,6 +912,11 @@ admin.post("/coupons", async (c) => {
     payload.requires_approval,
     payload.status,
     payload.description,
+    payload.campaign_name,
+    payload.benefit_type,
+    payload.special_benefit,
+    payload.first_purchase_only,
+    now(),
     now(),
   );
   audit(actor(c), "coupon.create", "coupon", id, payload);
@@ -776,8 +950,12 @@ admin.patch("/coupons/:id", async (c) => {
     requiredPlanId: keep(b.requiredPlanId, existing.required_plan_id ?? ""),
     eligible: b.eligible ?? existing.eligible,
     requiresApproval: keep(b.requiresApproval, !!existing.requires_approval),
+    firstPurchaseOnly: keep(b.firstPurchaseOnly, !!existing.first_purchase_only),
     status: b.status ?? existing.status,
     description: keep(b.description, existing.description ?? ""),
+    campaignName: keep(b.campaignName, existing.campaign_name ?? ""),
+    benefitType: keep(b.benefitType, existing.benefit_type ?? existing.type),
+    specialBenefit: keep(b.specialBenefit, existing.special_benefit ?? ""),
   });
   if (!payload.code) throw new HttpError(400, "Informe o código do cupom.");
   const clash = one<{ id: string }>("SELECT id FROM coupons WHERE UPPER(code) = ? AND id != ?", payload.code, id);
@@ -785,7 +963,8 @@ admin.patch("/coupons/:id", async (c) => {
 
   run(
     `UPDATE coupons SET code = ?, type = ?, value = ?, starts_at = ?, ends_at = ?, max_uses = ?, max_uses_per_user = ?,
-      min_purchase_cents = ?, category_id = ?, required_plan_id = ?, eligible = ?, requires_approval = ?, status = ?, description = ?
+      min_purchase_cents = ?, category_id = ?, required_plan_id = ?, eligible = ?, requires_approval = ?, status = ?, description = ?,
+      campaign_name = ?, benefit_type = ?, special_benefit = ?, first_purchase_only = ?, updated_at = ?
      WHERE id = ?`,
     payload.code,
     payload.type,
@@ -801,6 +980,11 @@ admin.patch("/coupons/:id", async (c) => {
     payload.requires_approval,
     payload.status,
     payload.description,
+    payload.campaign_name,
+    payload.benefit_type,
+    payload.special_benefit,
+    payload.first_purchase_only,
+    now(),
     id,
   );
   audit(actor(c), "coupon.update", "coupon", id, payload);
@@ -953,6 +1137,13 @@ admin.get("/collaborators", async (c) => {
       collectedAt: row.collected_at ?? null,
     })),
   });
+});
+
+/* Fecha agora os meses já encerrados que ainda estão sem prêmio. */
+admin.post("/collaborator-awards/close", async (c) => {
+  const closed = settlePendingMonths();
+  audit(actor(c), "collaborator.awards.close", "collaborator_month_awards", "pending", { closed });
+  return c.json({ ok: true, closed });
 });
 
 admin.get("/collaborators/:id", async (c) => {
@@ -1318,6 +1509,34 @@ admin.delete("/popups/:id", async (c) => {
 
 /* ----------------------------------- users -------------------------------- */
 
+admin.post("/users", async (c) => {
+  const actorUser = actor(c);
+  if (actorUser.role !== "superadmin") throw new HttpError(403, "Apenas superadministradores podem criar contas administrativas.");
+  const b = await bodyOf(c);
+  const name = str(b.name, 80);
+  if (name.length < 3) throw new HttpError(400, "Informe o nome completo.");
+  const email = assertEmail(b.email);
+  const password = assertPassword(b.password);
+  if (one("SELECT id FROM profiles WHERE email = ?", email)) throw new HttpError(409, "Já existe uma conta com este e-mail.");
+  // Apenas superadmin pode criar superadmin; admin comum não pode escalar.
+  const role = actorUser.role === "superadmin" && b.role === "superadmin" ? "superadmin" : "admin";
+  const id = uuid();
+  const t = now();
+  run(
+    `INSERT INTO profiles (id, name, email, password_hash, instagram, role, status, instagram_changes, created_at, updated_at)
+     VALUES (?, ?, ?, ?, NULL, ?, 'active', 0, ?, ?)`,
+    id,
+    name,
+    email,
+    await Bun.password.hash(password, { algorithm: "argon2id" }),
+    role,
+    t,
+    t,
+  );
+  audit(actorUser, "admin.create", "profile", id, { name, email, role });
+  return c.json({ id, role }, 201);
+});
+
 admin.get("/users", async (c) => {
   const search = `%${(c.req.query("q") ?? "").toLowerCase()}%`;
   const rows = q<any>(
@@ -1402,10 +1621,62 @@ admin.patch("/users/:id", async (c) => {
     if (target.role === "superadmin") throw new HttpError(403, "Não é possível bloquear um superadministrador.");
     const status = b.status === "blocked" ? "blocked" : "active";
     run("UPDATE profiles SET status = ?, updated_at = ? WHERE id = ?", status, now(), id);
-    if (status === "blocked") run("DELETE FROM sessions WHERE user_id = ?", id);
+    // Sessões são mantidas para permitir detecção de conta bloqueada no bootstrap;
+    // o bootstrap retorna currentUser=null e flag accountBlocked=true.
     audit(me, status === "blocked" ? "user.block" : "user.unblock", "profile", id);
   }
   if (b.notes !== undefined) run("UPDATE profiles SET notes = ? WHERE id = ?", str(b.notes, 500), id);
+  return c.json({ ok: true });
+});
+
+admin.delete("/users/:id", async (c) => {
+  const me = actor(c);
+  if (me.role !== "superadmin") throw new HttpError(403, "Apenas superadministradores podem excluir contas.");
+  const id = c.req.param("id");
+  const target = one<User>("SELECT * FROM profiles WHERE id = ?", id);
+  if (!target) throw new HttpError(404, "Usuário não encontrado.");
+  if (target.id === me.id) throw new HttpError(400, "Não é possível excluir a própria conta.");
+  if (target.role === "superadmin") throw new HttpError(403, "Não é possível excluir um superadministrador.");
+
+  const tx = db.transaction(() => {
+    run("DELETE FROM sessions WHERE user_id = ?", id);
+    run("DELETE FROM password_resets WHERE user_id = ?", id);
+    run("DELETE FROM user_totp WHERE user_id = ?", id);
+    run("DELETE FROM subscription_payments WHERE user_id = ?", id);
+    run("DELETE FROM subscriptions WHERE user_id = ?", id);
+    run("DELETE FROM coupon_redemptions WHERE user_id = ?", id);
+    run("DELETE FROM coupon_grants WHERE user_id = ?", id);
+    run("DELETE FROM login_tickets WHERE user_id = ?", id);
+    run("DELETE FROM gamification_events WHERE user_id = ?", id);
+    run("DELETE FROM gamification_achievements WHERE user_id = ?", id);
+    run("DELETE FROM gamification_challenge_completions WHERE user_id = ?", id);
+    run("DELETE FROM gamification_preferences WHERE user_id = ?", id);
+    run("DELETE FROM collaborator_commissions WHERE user_id = ?", id);
+    run("DELETE FROM admin_logs WHERE user_id = ?", id);
+    // orders -> order_items
+    const orderIds = q<{ id: string }>("SELECT id FROM orders WHERE user_id = ?", id).map((r) => r.id);
+    for (const oid of orderIds) run("DELETE FROM order_items WHERE order_id = ?", oid);
+    run("DELETE FROM orders WHERE user_id = ?", id);
+    run("DELETE FROM profiles WHERE id = ?", id);
+  });
+  tx();
+  audit(me, "user.delete", "profile", id, { email: target.email, role: target.role });
+  return c.json({ ok: true });
+});
+
+admin.delete("/users/:id/subscriptions", async (c) => {
+  const me = actor(c);
+  if (me.role !== "superadmin" && me.role !== "admin") throw new HttpError(403, "Apenas administradores podem apagar o histórico de assinaturas.");
+  const id = c.req.param("id");
+  const target = one<User>("SELECT * FROM profiles WHERE id = ?", id);
+  if (!target) throw new HttpError(404, "Usuário não encontrado.");
+
+  const tx = db.transaction(() => {
+    run("DELETE FROM subscription_payments WHERE user_id = ?", id);
+    run("DELETE FROM subscriptions WHERE user_id = ?", id);
+  });
+  tx();
+  audit(me, "user.subscription_history.delete", "profile", id, { email: target.email });
   return c.json({ ok: true });
 });
 
@@ -1499,16 +1770,42 @@ admin.patch("/orders/:code", async (c) => {
   return c.json({ ok: true });
 });
 
+admin.delete("/orders/:code", async (c) => {
+  const code = c.req.param("code").toUpperCase();
+  const order = one<any>("SELECT * FROM orders WHERE code = ?", code);
+  if (!order) throw new HttpError(404, "Pedido não encontrado.");
+  // Redemptions store the order id without a foreign key, so clear them with the order.
+  run("DELETE FROM coupon_redemptions WHERE order_id = ?", order.id);
+  run("DELETE FROM orders WHERE id = ?", order.id);
+  audit(actor(c), "order.delete", "order", order.id, {
+    code: order.code,
+    status: order.status,
+    totalCents: order.total_cents,
+    customerEmail: order.customer_email,
+  });
+  return c.json({ ok: true });
+});
+
 /* ------------------------------ subscriptions ----------------------------- */
 
 admin.get("/subscriptions", async (c) => {
   const rows = q<any>(
-    `SELECT s.*, p.name AS plan_name, u.name AS user_name, u.email
+    `SELECT s.*, p.name AS plan_name, p.benefits AS plan_benefits,
+            p.discount_percent AS plan_discount_percent, p.insurance_percent AS plan_insurance_percent,
+            u.name AS user_name, u.email
        FROM subscriptions s
        JOIN subscription_plans p ON p.id = s.plan_id
        JOIN profiles u ON u.id = s.user_id
       ORDER BY s.created_at DESC LIMIT 200`,
   );
+  const parseBenefits = (raw: string | null): string[] => {
+    try {
+      const parsed = JSON.parse(raw || "[]");
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  };
   return c.json({
     subscriptions: rows.map((s) => ({
       id: s.id,
@@ -1516,6 +1813,9 @@ admin.get("/subscriptions", async (c) => {
       userName: s.user_name,
       email: s.email,
       planName: s.plan_name,
+      benefits: parseBenefits(s.plan_benefits),
+      discountPercent: s.plan_discount_percent ?? 0,
+      insurancePercent: s.plan_insurance_percent ?? 15,
       status: s.status,
       changeType: s.change_type,
       price: toBRL(s.price_cents),
@@ -1544,6 +1844,10 @@ admin.post("/subscriptions/:id/confirm", async (c) => {
   const end = new Date(Date.now() + 30 * 86400_000).toISOString();
 
   const tx = one<any>("SELECT * FROM subscriptions WHERE user_id = ? AND status = 'active' AND id != ?", sub.user_id, id);
+  // Cancel the previously active subscription BEFORE activating the new one,
+  // otherwise the partial unique index idx_subs_one_active (one active per user)
+  // is violated and the confirmation fails.
+  if (tx) run("UPDATE subscriptions SET status = 'cancelled', cancelled_at = ? WHERE id = ?", t, tx.id);
   run(
     "UPDATE subscriptions SET status = 'active', started_at = ?, current_period_start = ?, current_period_end = ?, next_renewal_at = ?, cancelled_at = NULL WHERE id = ?",
     t,
@@ -1552,7 +1856,6 @@ admin.post("/subscriptions/:id/confirm", async (c) => {
     end,
     id,
   );
-  if (tx) run("UPDATE subscriptions SET status = 'cancelled', cancelled_at = ? WHERE id = ?", t, tx.id);
   run(
     "UPDATE subscription_payments SET status = 'confirmed', paid_at = ? WHERE subscription_id = ? AND status = 'pending' AND kind IN ('subscription','upgrade_upfront')",
     t,
@@ -1569,6 +1872,21 @@ admin.post("/subscriptions/:id/cancel", async (c) => {
   run("UPDATE subscriptions SET status = 'cancelled', cancelled_at = ? WHERE id = ?", now(), id);
   run("UPDATE subscription_payments SET status = 'cancelled' WHERE subscription_id = ? AND status = 'pending'", id);
   audit(actor(c), "subscription.cancel", "subscription", id);
+  return c.json({ ok: true });
+});
+
+admin.delete("/subscriptions/:id", async (c) => {
+  const me = actor(c);
+  if (me.role !== "superadmin" && me.role !== "admin") throw new HttpError(403, "Apenas administradores podem apagar assinaturas.");
+  const id = c.req.param("id");
+  const sub = one<any>("SELECT * FROM subscriptions WHERE id = ?", id);
+  if (!sub) throw new HttpError(404, "Assinatura não encontrada.");
+  const tx = db.transaction(() => {
+    run("DELETE FROM subscription_payments WHERE subscription_id = ?", id);
+    run("DELETE FROM subscriptions WHERE id = ?", id);
+  });
+  tx();
+  audit(me, "subscription.delete", "subscription", id, { userId: sub.user_id, planId: sub.plan_id });
   return c.json({ ok: true });
 });
 
@@ -1651,7 +1969,7 @@ admin.get("/security", (c) => {
     pending: !!row && row.enabled === 0,
     backupCodesLeft: backupCodesLeft(me.id),
     account: me.email,
-    issuer: getSettings().platform_name || "CINEFLUX",
+    issuer: getSettings().platform_name || "postsallay",
   });
 });
 
@@ -1668,7 +1986,7 @@ admin.post("/security/setup", async (c) => {
     secret,
     now(),
   );
-  const issuer = getSettings().platform_name || "CINEFLUX";
+  const issuer = getSettings().platform_name || "postsallay";
   audit(me, "security.2fa.setup", "profile", me.id);
   return c.json({ secret, otpauthUrl: otpauthUrl(issuer, me.email, secret), issuer, account: me.email });
 });
