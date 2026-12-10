@@ -1,12 +1,50 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api, ApiError, dateBR, dateTimeBR, STATUS_LABELS, STATUS_TONE } from "@/lib/api";
+import { api, ApiError, dateBR, dateTimeBR, money, STATUS_LABELS, STATUS_TONE } from "@/lib/api";
 import { useApp, useToast } from "@/lib/store";
 import type { OrderView, SubscriptionPayload } from "@/lib/types";
 import { Icon } from "@/components/icons";
 import { Alert, Button, Chip, EmptyState, Field, Input, Modal, Skeleton } from "@/components/ui";
 
-type Tab = "perfil" | "assinatura" | "pedidos" | "seguranca";
+type Tab = "perfil" | "assinatura" | "pedidos" | "colaborador" | "seguranca";
+
+const PREMIUM_GROUP_URL = "https://chat.whatsapp.com/JBzsqe0iE490XhDT0pUpMV";
+
+type CollaboratorMessage = {
+  id: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  readAt: string | null;
+};
+
+type CollaboratorAward = {
+  month: string;
+  monthLabel: string;
+  couponCode: string;
+  discountLabel: string;
+  endsAt: string | null;
+  grantedAt: string;
+  collectedAt: string | null;
+};
+
+type CollaboratorView = {
+  name: string;
+  status: string;
+  commissionPercent: number;
+  couponCode: string;
+  couponDiscountLabel: string;
+  couponStatus: string;
+  couponDescription: string | null;
+  couponEndsAt: string | null;
+  faturamentoCents: number;
+  faturamentoOrders: number;
+  pendingCents: number;
+  pendingOrders: number;
+  unreadMessages: number;
+  award: CollaboratorAward | null;
+  messages: CollaboratorMessage[];
+};
 
 export default function Account() {
   const { boot, loading, refresh, logout } = useApp();
@@ -15,10 +53,13 @@ export default function Account() {
 
   const [tab, setTab] = useState<Tab>(() => {
     const hash = window.location.hash.replace("#", "");
-    return (["perfil", "assinatura", "pedidos", "seguranca"].includes(hash) ? hash : "perfil") as Tab;
+    return (["perfil", "assinatura", "pedidos", "colaborador", "seguranca"].includes(hash) ? hash : "perfil") as Tab;
   });
   const [sub, setSub] = useState<SubscriptionPayload | null>(null);
   const [orders, setOrders] = useState<OrderView[] | null>(null);
+  const [collab, setCollab] = useState<CollaboratorView | null>(null);
+  const [awardOpen, setAwardOpen] = useState(false);
+  const [collectingAward, setCollectingAward] = useState(false);
 
   const [name, setName] = useState("");
   const [instagram, setInstagram] = useState("");
@@ -29,12 +70,14 @@ export default function Account() {
 
   const loadData = useCallback(async () => {
     try {
-      const [me, myOrders] = await Promise.all([
+      const [me, myOrders, mine] = await Promise.all([
         api<{ subscription: SubscriptionPayload }>("/auth/me"),
         api<{ orders: OrderView[] }>("/orders"),
+        api<{ collaborator: CollaboratorView | null }>("/collaborator/me"),
       ]);
       setSub(me.subscription);
       setOrders(myOrders.orders);
+      setCollab(mine.collaborator);
     } catch {
       setOrders([]);
     }
@@ -142,6 +185,47 @@ export default function Account() {
     }
   };
 
+  const markMessageRead = async (id: string) => {
+    try {
+      await api(`/collaborator/messages/${id}/read`, { method: "POST" });
+      setCollab((prev) =>
+        prev
+          ? {
+              ...prev,
+              unreadMessages: Math.max(0, prev.unreadMessages - 1),
+              messages: prev.messages.map((message) =>
+                message.id === id ? { ...message, readAt: new Date().toISOString() } : message,
+              ),
+            }
+          : prev,
+      );
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Não foi possível marcar a mensagem.", "error");
+    }
+  };
+
+  useEffect(() => {
+    if (tab === "colaborador" && collab?.award && !collab.award.collectedAt) setAwardOpen(true);
+  }, [tab, collab?.award]);
+
+  const collectAward = async () => {
+    setCollectingAward(true);
+    try {
+      await api("/collaborator/award/collect", { method: "POST" });
+      setCollab((prev) =>
+        prev && prev.award
+          ? { ...prev, award: { ...prev.award, collectedAt: prev.award.collectedAt ?? new Date().toISOString() } }
+          : prev,
+      );
+      setAwardOpen(false);
+      toast("Cupom coletado! Ele já está liberado na sua conta.", "success");
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Não foi possível coletar o cupom.", "error");
+    } finally {
+      setCollectingAward(false);
+    }
+  };
+
   const cancelSubscription = async () => {
     try {
       const res = await api<{ message: string }>("/subscriptions/cancel", { method: "POST" });
@@ -157,6 +241,15 @@ export default function Account() {
     { id: "perfil", label: "Perfil", icon: "user" },
     { id: "assinatura", label: "Assinatura", icon: "crown" },
     { id: "pedidos", label: "Pedidos", icon: "box" },
+    ...(collab
+      ? [
+          {
+            id: "colaborador" as Tab,
+            label: collab.unreadMessages > 0 ? `Colaborador (${collab.unreadMessages})` : "Colaborador",
+            icon: "heart",
+          },
+        ]
+      : []),
     { id: "seguranca", label: "Segurança", icon: "lock" },
   ];
 
@@ -489,6 +582,151 @@ export default function Account() {
           )}
         </div>
       )}
+
+      {tab === "colaborador" && collab && (
+        <div id="colaborador" className="space-y-4">
+          <div className="card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-[0.66rem] font-semibold uppercase tracking-wider text-mist">Seu cupom</p>
+              <p className="mt-1 font-display text-2xl font-bold tracking-widest">{collab.couponCode}</p>
+              <p className="mt-1 text-[0.72rem] text-mist">
+                {collab.couponDiscountLabel} de desconto para quem usar o cupom
+                {collab.couponEndsAt ? ` · válido até ${dateBR(collab.couponEndsAt)}` : ""}
+              </p>
+            </div>
+            <Chip tone={collab.couponStatus === "active" ? "chip-green" : "chip-muted"}>
+              {collab.couponStatus === "active" ? "cupom ativo" : "cupom inativo"}
+            </Chip>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="card p-5">
+              <p className="text-[0.66rem] font-semibold uppercase tracking-wider text-mist">Faturamento</p>
+              <p className="mt-2 font-display text-2xl font-bold">{money(collab.faturamentoCents)}</p>
+              <p className="mt-1 text-[0.72rem] text-mist">
+                {collab.faturamentoOrders} {collab.faturamentoOrders === 1 ? "pedido confirmado" : "pedidos confirmados"} com seu cupom
+              </p>
+            </div>
+            <div className="card p-5">
+              <p className="text-[0.66rem] font-semibold uppercase tracking-wider text-mist">Pendente</p>
+              <p className="mt-2 font-display text-2xl font-bold">{money(collab.pendingCents)}</p>
+              <p className="mt-1 text-[0.72rem] text-mist">
+                {collab.pendingOrders} {collab.pendingOrders === 1 ? "pedido aguardando" : "pedidos aguardando"} pagamento ou análise
+              </p>
+            </div>
+          </div>
+
+          {collab.award && (
+            <div className="card p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
+                  <Icon name="gift" className="h-4 w-4 text-violet" /> Prêmio de {collab.award.monthLabel}
+                </h2>
+                <Chip tone={collab.award.collectedAt ? "chip-green" : "chip-flame"}>
+                  {collab.award.collectedAt ? "cupom coletado" : "prêmio novo"}
+                </Chip>
+              </div>
+              <p className="mt-3 text-[0.72rem] text-mist">
+                Você foi quem mais vendeu no mês. Este cupom é exclusivo da sua conta e vale para uma única compra.
+              </p>
+              <p className="mt-2 font-display text-2xl font-bold tracking-widest">{collab.award.couponCode}</p>
+              <p className="mt-1 text-[0.72rem] text-mist">
+                {collab.award.discountLabel} de desconto · uso único
+                {collab.award.endsAt ? ` · válido até ${dateBR(collab.award.endsAt)}` : ""}
+              </p>
+              {!collab.award.collectedAt && (
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  <Button icon="gift" size="sm" loading={collectingAward} onClick={() => void collectAward()}>
+                    Coletar cupom
+                  </Button>
+                  <p className="text-[0.68rem] text-mist">O cupom já funciona no checkout.</p>
+                </div>
+              )}
+            </div>
+          )}
+
+          <Alert tone="info">
+            Esta aba mostra apenas o faturamento gerado pelo seu cupom e o valor pendente. Valores já pagos não são
+            exibidos aqui.
+          </Alert>
+
+          <div className="card p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
+                <Icon name="mail" className="h-4 w-4 text-violet" /> Mensagens da equipe
+              </h2>
+              {collab.unreadMessages > 0 && (
+                <Chip tone="chip-flame">{collab.unreadMessages} nova(s)</Chip>
+              )}
+            </div>
+            {collab.messages.length === 0 ? (
+              <p className="py-6 text-center text-xs text-mist">Nenhuma mensagem da equipe ainda.</p>
+            ) : (
+              <div className="mt-4 space-y-2">
+                {collab.messages.map((message) => (
+                  <div
+                    key={message.id}
+                    className={`rounded-xl border p-3 ${
+                      message.readAt ? "border-white/8 bg-black/20" : "border-violet/30 bg-violet/5"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-semibold">{message.title}</p>
+                      {!message.readAt && <Chip tone="chip-flame">nova</Chip>}
+                    </div>
+                    <p className="mt-1 whitespace-pre-wrap text-[0.75rem] leading-relaxed text-mist">{message.body}</p>
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[0.64rem] text-mist">{dateTimeBR(message.createdAt)}</p>
+                      {!message.readAt && (
+                        <button className="btn btn-ghost btn-sm" onClick={() => void markMessageRead(message.id)}>
+                          Marcar como lida
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      <Modal
+        open={awardOpen && !!collab?.award}
+        onClose={() => setAwardOpen(false)}
+        title="Parabéns! Você foi o destaque do mês"
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setAwardOpen(false)}>
+              Agora não
+            </Button>
+            <Button icon="gift" loading={collectingAward} onClick={() => void collectAward()}>
+              Coletar cupom
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-center">
+          <p className="text-sm leading-relaxed text-white/80">
+            Obrigado pelo seu trabalho! Você foi o colaborador que mais vendeu em {collab?.award?.monthLabel}.
+          </p>
+          <p className="text-[0.75rem] leading-relaxed text-mist">
+            Como reconhecimento, você ganhou um cupom exclusivo de {collab?.award?.discountLabel} de desconto, de uso
+            único, só para a sua conta.
+          </p>
+          <div className="rounded-2xl border border-violet/30 bg-violet/10 p-4">
+            <p className="text-[0.66rem] font-semibold uppercase tracking-wider text-mist">Seu cupom de vencedor</p>
+            <p className="mt-1 font-display text-2xl font-bold tracking-widest">{collab?.award?.couponCode}</p>
+            <p className="mt-1 text-[0.72rem] text-mist">
+              uso único{collab?.award?.endsAt ? ` · válido até ${dateBR(collab.award.endsAt)}` : ""}
+            </p>
+          </div>
+          <p className="text-[0.68rem] text-mist">
+            Ao clicar em “Coletar cupom”, ele fica liberado automaticamente na sua conta para usar no checkout.
+          </p>
+        </div>
+      </Modal>
 
       {tab === "seguranca" && (
         <div className="max-w-lg">

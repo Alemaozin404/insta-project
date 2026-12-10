@@ -247,6 +247,67 @@ CREATE TABLE IF NOT EXISTS coupon_redemptions (
 );
 CREATE INDEX IF NOT EXISTS idx_coupon_use ON coupon_redemptions(coupon_id, user_id);
 
+CREATE TABLE IF NOT EXISTS coupon_grants (
+  id TEXT PRIMARY KEY,
+  coupon_id TEXT NOT NULL REFERENCES coupons(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'available',
+  issued_at TEXT NOT NULL,
+  redeemed_at TEXT,
+  revoked_at TEXT,
+  UNIQUE (coupon_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_coupon_grants_user ON coupon_grants(user_id, status);
+
+CREATE TABLE IF NOT EXISTS collaborators (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  coupon_id TEXT NOT NULL UNIQUE REFERENCES coupons(id) ON DELETE CASCADE,
+  commission_percent INTEGER NOT NULL DEFAULT 5,
+  status TEXT NOT NULL DEFAULT 'active',
+  notes TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_collaborators_status ON collaborators(status);
+
+CREATE TABLE IF NOT EXISTS collaborator_commissions (
+  id TEXT PRIMARY KEY,
+  collaborator_id TEXT NOT NULL REFERENCES collaborators(id) ON DELETE CASCADE,
+  order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  order_total_cents INTEGER NOT NULL,
+  commission_cents INTEGER NOT NULL,
+  percent INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (collaborator_id, order_id)
+);
+CREATE INDEX IF NOT EXISTS idx_collaborator_commissions_collaborator ON collaborator_commissions(collaborator_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_collaborator_commissions_order ON collaborator_commissions(order_id);
+
+CREATE TABLE IF NOT EXISTS collaborator_messages (
+  id TEXT PRIMARY KEY,
+  collaborator_id TEXT NOT NULL REFERENCES collaborators(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  read_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_collaborator_messages_collaborator ON collaborator_messages(collaborator_id, created_at);
+
+/* Prêmio mensal: um único vencedor por mês, com cupom exclusivo de uso único. */
+CREATE TABLE IF NOT EXISTS collaborator_month_awards (
+  id TEXT PRIMARY KEY,
+  month TEXT NOT NULL UNIQUE,
+  collaborator_id TEXT NOT NULL REFERENCES collaborators(id) ON DELETE CASCADE,
+  coupon_id TEXT NOT NULL REFERENCES coupons(id) ON DELETE CASCADE,
+  sales_cents INTEGER NOT NULL DEFAULT 0,
+  orders INTEGER NOT NULL DEFAULT 0,
+  granted_at TEXT NOT NULL,
+  collected_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_collaborator_month_awards_collaborator ON collaborator_month_awards(collaborator_id, month);
+
 CREATE TABLE IF NOT EXISTS promotions (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,

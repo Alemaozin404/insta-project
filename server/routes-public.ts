@@ -42,6 +42,7 @@ import {
   type User,
 } from "./core";
 import { cachedInstagram, lookupInstagram } from "./instagram";
+import { awardPayload, collectAward, currentAward } from "./collaborator-awards";
 
 export const api = new Hono();
 
@@ -364,6 +365,98 @@ api.get("/auth/me", async (c) => {
   const user = await currentUser(c);
   if (!user) return c.json({ user: null, subscription: null });
   return c.json({ user: publicUser(user), subscription: subscriptionPayload(user.id) });
+});
+
+const COLLAB_CONFIRMED_STATUSES = ["paid", "processing", "completed"];
+const COLLAB_PENDING_STATUSES = ["awaiting", "reviewing", "awaiting_payment"];
+
+api.get("/collaborator/me", async (c) => {
+  const user = await requireUser(c);
+  const row = one<any>(
+    `SELECT col.id, col.name, col.status, col.commission_percent,
+            cp.code AS coupon_code, cp.type AS coupon_type, cp.value AS coupon_value,
+            cp.status AS coupon_status, cp.description AS coupon_description, cp.ends_at
+       FROM collaborators col JOIN coupons cp ON cp.id = col.coupon_id
+      WHERE col.user_id = ?`,
+    user.id,
+  );
+  if (!row) return c.json({ collaborator: null });
+
+  const totals = (statuses: string[]) => {
+    const placeholders = statuses.map(() => "?").join(",");
+    return (
+      one<{ cents: number; orders: number }>(
+        `SELECT COALESCE(SUM(cc.commission_cents), 0) AS cents, COUNT(*) AS orders
+           FROM collaborator_commissions cc JOIN orders o ON o.id = cc.order_id
+          WHERE cc.collaborator_id = ? AND o.status IN (${placeholders})`,
+        row.id,
+        ...statuses,
+      ) ?? { cents: 0, orders: 0 }
+    );
+  };
+  const confirmed = totals(COLLAB_CONFIRMED_STATUSES);
+  const pending = totals(COLLAB_PENDING_STATUSES);
+  const messages = q<any>(
+    "SELECT id, title, body, created_at, read_at FROM collaborator_messages WHERE collaborator_id = ? ORDER BY created_at DESC LIMIT 100",
+    row.id,
+  );
+  const unreadMessages = messages.filter((m) => !m.read_at).length;
+  const award = currentAward(row.id);
+
+  return c.json({
+    collaborator: {
+      name: row.name,
+      status: row.status,
+      commissionPercent: row.commission_percent,
+      couponCode: row.coupon_code,
+      couponDiscountLabel: row.coupon_type === "fixed" ? toBRL(row.coupon_value) : `${row.coupon_value}%`,
+      couponStatus: row.coupon_status,
+      couponDescription: row.coupon_description,
+      couponEndsAt: row.ends_at,
+      faturamentoCents: confirmed.cents,
+      faturamentoOrders: confirmed.orders,
+      pendingCents: pending.cents,
+      pendingOrders: pending.orders,
+      unreadMessages,
+      award: awardPayload(award),
+      messages: messages.map((m) => ({
+        id: m.id,
+        title: m.title,
+        body: m.body,
+        createdAt: m.created_at,
+        readAt: m.read_at ?? null,
+      })),
+    },
+  });
+});
+
+api.post("/collaborator/messages/:id/read", async (c) => {
+  const user = await requireUser(c);
+  const collaborator = one<{ id: string }>("SELECT id FROM collaborators WHERE user_id = ?", user.id);
+  if (!collaborator) throw new HttpError(404, "Colaborador não encontrado.");
+  const message = one<{ id: string; read_at: string | null }>(
+    "SELECT id, read_at FROM collaborator_messages WHERE id = ? AND collaborator_id = ?",
+    c.req.param("id"),
+    collaborator.id,
+  );
+  if (!message) throw new HttpError(404, "Mensagem não encontrada.");
+  if (!message.read_at) {
+    run("UPDATE collaborator_messages SET read_at = ? WHERE id = ?", now(), message.id);
+  }
+  return c.json({ ok: true });
+});
+
+api.post("/collaborator/award/collect", async (c) => {
+  const user = await requireUser(c);
+  const collaborator = one<{ id: string }>("SELECT id FROM collaborators WHERE user_id = ?", user.id);
+  if (!collaborator) throw new HttpError(404, "Colaborador não encontrado.");
+  const award = collectAward(collaborator.id);
+  if (!award) throw new HttpError(404, "Nenhum cupom de vencedor para coletar.");
+  audit(user, "collaborator.award.collect", "collaborator", collaborator.id, {
+    month: award.month,
+    couponId: award.coupon_id,
+  });
+  return c.json({ ok: true, couponCode: award.coupon_code });
 });
 
 api.patch("/auth/profile", async (c) => {
