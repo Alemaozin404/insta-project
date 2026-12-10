@@ -1,9 +1,10 @@
-import { one, run, uuid, now, db } from "./db";
+import { one, q, run, uuid, now, db } from "./db";
 
 /* ---------------------------------- prêmio ---------------------------------
    Todo mês o colaborador que mais vende ganha um cupom exclusivo de 25%, de uso
-   único, preso à conta dele (coupon_grants). O fechamento do mês anterior roda
-   quando um colaborador abre a aba dele: idempotente pela chave única do mês.
+   único, preso à conta dele (coupon_grants). Ao abrir a aba, o colaborador fecha
+   todos os meses encerrados que ainda estão sem prêmio. Idempotente pela chave
+   única do mês, então cada mês tem um vencedor só.
 --------------------------------------------------------------------------- */
 
 const AWARD_PERCENT = 25;
@@ -34,11 +35,10 @@ function saoPauloYearMonth(date = new Date()): { year: number; month: number } {
   return { year, month };
 }
 
-/** Mês anterior ao mês atual, no fuso de São Paulo. Ex.: 2026-11. */
-export function previousMonthKey(): string {
+/** Mês atual no fuso de São Paulo. Ex.: 2026-12. Meses abaixo dele já fecharam. */
+function currentMonthKey(): string {
   const { year, month } = saoPauloYearMonth();
-  const d = new Date(Date.UTC(year, month - 2, 1));
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  return `${year}-${String(month).padStart(2, "0")}`;
 }
 
 export function monthLabel(key: string): string {
@@ -80,9 +80,8 @@ function awardCode(month: string): string {
   return `${base}${randomCode(8)}`;
 }
 
-/** Fecha o mês anterior e entrega o cupom ao vencedor, se ainda não houver prêmio. */
-export function settleMonthlyAward(): void {
-  const month = previousMonthKey();
+/** Fecha um mês e entrega o cupom ao vencedor, se aquele mês ainda não tiver prêmio. */
+function settleMonth(month: string): void {
   if (one("SELECT id FROM collaborator_month_awards WHERE month = ?", month)) return;
 
   const winner = one<Winner>(
@@ -146,6 +145,32 @@ export function settleMonthlyAward(): void {
   tx();
 }
 
+/**
+ * Fecha todos os meses já encerrados que ainda estão sem prêmio, do mais recente
+ * para o mais antigo. Roda quando um colaborador abre a aba dele. Cada mês tem um
+ * vencedor só (chave única do mês), então repetir a chamada não duplica prêmio.
+ */
+export function settlePendingMonths(): void {
+  const pending = q<{ month: string }>(
+    `SELECT month FROM (
+       SELECT DISTINCT strftime('%Y-%m', substr(o.created_at, 1, 19), '-3 hours') AS month
+         FROM collaborator_commissions cc JOIN orders o ON o.id = cc.order_id
+        WHERE o.status IN ('paid','processing','completed')
+     )
+      WHERE month IS NOT NULL AND month < ?
+        AND month NOT IN (SELECT month FROM collaborator_month_awards)
+      ORDER BY month DESC LIMIT 12`,
+    currentMonthKey(),
+  );
+  for (const row of pending) {
+    try {
+      settleMonth(row.month);
+    } catch (err) {
+      console.error(`Falha ao fechar o prêmio de ${row.month}:`, err);
+    }
+  }
+}
+
 export type AwardRow = {
   id: string;
   month: string;
@@ -169,13 +194,9 @@ function findAward(collaboratorId: string): AwardRow | null {
   );
 }
 
-/** Prêmio mais recente do colaborador (fecha o mês anterior antes de responder). */
+/** Prêmio mais recente do colaborador (fecha os meses pendentes antes de responder). */
 export function currentAward(collaboratorId: string): AwardRow | null {
-  try {
-    settleMonthlyAward();
-  } catch (err) {
-    console.error("Falha ao fechar o prêmio do mês:", err);
-  }
+  settlePendingMonths();
   return findAward(collaboratorId);
 }
 
