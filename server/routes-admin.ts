@@ -1,10 +1,12 @@
 import { Hono } from "hono";
-import { one, q, run, uuid, now } from "./db";
+import { one, q, run, uuid, now, db } from "./db";
 import {
   HttpError,
   ORDER_STATUS_LABELS,
   ORDER_STATUSES,
   activeSubscription,
+  assertEmail,
+  assertPassword,
   audit,
   backupCodesLeft,
   bool,
@@ -28,6 +30,7 @@ import {
   type User,
 } from "./core";
 import { generateTotpSecret, otpauthUrl, verifyTotp } from "./totp";
+import { monthLabel } from "./collaborator-awards";
 
 export const admin = new Hono<{ Variables: { adminUser: User } }>();
 
@@ -806,8 +809,374 @@ admin.patch("/coupons/:id", async (c) => {
 
 admin.delete("/coupons/:id", async (c) => {
   const id = c.req.param("id");
+  // Cupom de colaborador é histórico: apagar o cupom levaria junto o colaborador
+  // (FK em cascata) e, com ele, todas as comissões registradas. Nesse caso apenas
+  // o vínculo é desativado; colaborador, comissões e resgates continuam no banco.
+  const linked = one<{ id: string; name: string }>(
+    "SELECT id, name FROM collaborators WHERE coupon_id = ?",
+    id,
+  );
+  if (linked) {
+    const t = now();
+    const tx = db.transaction(() => {
+      run("UPDATE coupons SET status = 'inactive', updated_at = ? WHERE id = ?", t, id);
+      run("UPDATE collaborators SET status = 'inactive', updated_at = ? WHERE id = ?", t, linked.id);
+    });
+    tx();
+    audit(actor(c), "coupon.deactivate", "coupon", id, { collaboratorId: linked.id, collaboratorName: linked.name });
+    return c.json({ ok: true, archived: true, collaboratorId: linked.id });
+  }
   run("DELETE FROM coupons WHERE id = ?", id);
   audit(actor(c), "coupon.delete", "coupon", id);
+  return c.json({ ok: true, archived: false });
+});
+
+/* ------------------------------ collaborators ------------------------------ */
+
+const COMMISSION_CONFIRMED = ["paid", "processing", "completed"];
+const COMMISSION_PENDING = ["awaiting", "reviewing", "awaiting_payment"];
+
+function collaboratorTotals(collaboratorId: string) {
+  const sum = (statuses: string[]) => {
+    const placeholders = statuses.map(() => "?").join(",");
+    return (
+      one<{ cents: number; orders: number; sales: number }>(
+        `SELECT COALESCE(SUM(cc.commission_cents), 0) AS cents, COUNT(*) AS orders,
+                COALESCE(SUM(cc.order_total_cents), 0) AS sales
+           FROM collaborator_commissions cc JOIN orders o ON o.id = cc.order_id
+          WHERE cc.collaborator_id = ? AND o.status IN (${placeholders})`,
+        collaboratorId,
+        ...statuses,
+      ) ?? { cents: 0, orders: 0, sales: 0 }
+    );
+  };
+  const confirmed = sum(COMMISSION_CONFIRMED);
+  const pending = sum(COMMISSION_PENDING);
+  return {
+    confirmedCents: confirmed.cents,
+    confirmedOrders: confirmed.orders,
+    confirmedSalesCents: confirmed.sales,
+    pendingCents: pending.cents,
+    pendingOrders: pending.orders,
+    pendingSalesCents: pending.sales,
+  };
+}
+
+function collaboratorUserId(email: string, currentId?: string): string | null {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return null;
+  const profile = one<{ id: string }>("SELECT id FROM profiles WHERE lower(email) = ?", normalized);
+  if (!profile) throw new HttpError(400, "Nenhuma conta de usuário usa este e-mail.");
+  const linked = one<{ id: string; name: string }>(
+    "SELECT id, name FROM collaborators WHERE user_id = ? AND id != ?",
+    profile.id,
+    currentId ?? "",
+  );
+  if (linked) throw new HttpError(409, `Este e-mail já está vinculado ao colaborador ${linked.name}.`);
+  return profile.id;
+}
+
+function collaboratorPayload(row: any) {
+  const totals = collaboratorTotals(row.id);
+  const messages =
+    one<{ unread: number; total: number }>(
+      `SELECT COALESCE(SUM(CASE WHEN read_at IS NULL THEN 1 ELSE 0 END), 0) AS unread, COUNT(*) AS total
+         FROM collaborator_messages WHERE collaborator_id = ?`,
+      row.id,
+    ) ?? { unread: 0, total: 0 };
+  return {
+    id: row.id,
+    name: row.name,
+    userId: row.user_id ?? null,
+    accountEmail: row.account_email ?? null,
+    notes: row.notes,
+    status: row.status,
+    commissionPercent: row.commission_percent,
+    couponId: row.coupon_id,
+    couponCode: row.coupon_code,
+    couponType: row.coupon_type,
+    couponValue: row.coupon_value,
+    couponDiscountLabel: row.coupon_type === "fixed" ? toBRL(row.coupon_value) : `${row.coupon_value}%`,
+    couponStatus: row.coupon_status,
+    createdAt: row.created_at,
+    confirmedCents: totals.confirmedCents,
+    confirmedOrders: totals.confirmedOrders,
+    confirmedSalesCents: totals.confirmedSalesCents,
+    pendingCents: totals.pendingCents,
+    pendingOrders: totals.pendingOrders,
+    pendingSalesCents: totals.pendingSalesCents,
+    unreadMessages: messages.unread,
+    messageCount: messages.total,
+  };
+}
+
+admin.get("/collaborators", async (c) => {
+  const rows = q<any>(
+    `SELECT col.*, cp.code AS coupon_code, cp.type AS coupon_type, cp.value AS coupon_value, cp.status AS coupon_status,
+            u.email AS account_email
+       FROM collaborators col JOIN coupons cp ON cp.id = col.coupon_id
+       LEFT JOIN profiles u ON u.id = col.user_id
+      ORDER BY col.created_at DESC`,
+  );
+  const collaborators = rows.map(collaboratorPayload);
+  const summary = collaborators.reduce(
+    (acc, item) => {
+      acc.active += item.status === "active" ? 1 : 0;
+      acc.confirmedCents += item.confirmedCents;
+      acc.pendingCents += item.pendingCents;
+      acc.confirmedSalesCents += item.confirmedSalesCents;
+      acc.confirmedOrders += item.confirmedOrders;
+      return acc;
+    },
+    { active: 0, confirmedCents: 0, pendingCents: 0, confirmedSalesCents: 0, confirmedOrders: 0 },
+  );
+  const awards = q<any>(
+    `SELECT a.month, a.sales_cents, a.orders, a.granted_at, a.collected_at,
+            c.name AS collaborator_name, cp.code AS coupon_code
+       FROM collaborator_month_awards a
+       JOIN collaborators c ON c.id = a.collaborator_id
+       JOIN coupons cp ON cp.id = a.coupon_id
+      ORDER BY a.month DESC LIMIT 36`,
+  );
+
+  return c.json({
+    collaborators,
+    summary,
+    awards: awards.map((row) => ({
+      month: row.month,
+      monthLabel: monthLabel(row.month),
+      collaboratorName: row.collaborator_name,
+      salesCents: row.sales_cents,
+      orders: row.orders,
+      couponCode: row.coupon_code,
+      grantedAt: row.granted_at,
+      collectedAt: row.collected_at ?? null,
+    })),
+  });
+});
+
+admin.get("/collaborators/:id", async (c) => {
+  const id = c.req.param("id");
+  const row = one<any>(
+    `SELECT col.*, cp.code AS coupon_code, cp.type AS coupon_type, cp.value AS coupon_value, cp.status AS coupon_status,
+            u.email AS account_email
+       FROM collaborators col JOIN coupons cp ON cp.id = col.coupon_id
+       LEFT JOIN profiles u ON u.id = col.user_id
+      WHERE col.id = ?`,
+    id,
+  );
+  if (!row) throw new HttpError(404, "Colaborador não encontrado.");
+  const commissions = q<any>(
+    `SELECT cc.*, o.code AS order_code, o.status AS order_status, o.customer_name
+       FROM collaborator_commissions cc JOIN orders o ON o.id = cc.order_id
+      WHERE cc.collaborator_id = ?
+      ORDER BY cc.created_at DESC LIMIT 200`,
+    id,
+  );
+  return c.json({
+    collaborator: collaboratorPayload(row),
+    commissions: commissions.map((r) => ({
+      id: r.id,
+      orderCode: r.order_code,
+      orderStatus: r.order_status,
+      orderStatusLabel: ORDER_STATUS_LABELS[r.order_status as keyof typeof ORDER_STATUS_LABELS] ?? r.order_status,
+      customerName: r.customer_name,
+      orderTotalCents: r.order_total_cents,
+      commissionCents: r.commission_cents,
+      percent: r.percent,
+      createdAt: r.created_at,
+    })),
+  });
+});
+
+admin.post("/collaborators", async (c) => {
+  const b = await bodyOf(c);
+  const name = str(b.name, 80);
+  if (name.length < 2) throw new HttpError(400, "Informe o nome do colaborador.");
+  const code = str(b.code, 40).toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (code.length < 3) throw new HttpError(400, "Informe um cupom com pelo menos 3 letras ou números.");
+  const commission = int(b.commissionPercent, 5);
+  if (commission < 0 || commission > 100) {
+    throw new HttpError(400, "A comissão do colaborador precisa estar entre 0 e 100.");
+  }
+  const discount = int(b.discountPercent, 5);
+  if (discount < 1 || discount > 100) {
+    throw new HttpError(400, "O desconto do cupom precisa estar entre 1 e 100.");
+  }
+  if (one("SELECT id FROM coupons WHERE UPPER(code) = ?", code)) {
+    throw new HttpError(409, "Já existe um cupom com este código. Escolha outro código para o colaborador.");
+  }
+
+  const userId = collaboratorUserId(str(b.email, 160));
+  const couponId = uuid();
+  const id = uuid();
+  const t = now();
+  const tx = db.transaction(() => {
+    run(
+      `INSERT INTO coupons (id, code, type, value, starts_at, ends_at, max_uses, max_uses_per_user, min_purchase_cents,
+        category_id, required_plan_id, eligible, requires_approval, first_purchase_only, status, description, campaign_name,
+        benefit_type, special_benefit, distribution, eligibility_json, created_at, updated_at)
+       VALUES (?, ?, 'percent', ?, NULL, NULL, NULL, 1000, 0, NULL, NULL, 'all', 0, 0, 'active', ?, 'Colaboradores',
+        'percent', NULL, NULL, '{}', ?, ?)`,
+      couponId,
+      code,
+      discount,
+      `Cupom do colaborador ${name}`,
+      t,
+      t,
+    );
+    run(
+      `INSERT INTO collaborators (id, name, coupon_id, commission_percent, status, notes, user_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)`,
+      id,
+      name,
+      couponId,
+      commission,
+      str(b.notes, 300) || null,
+      userId,
+      t,
+      t,
+    );
+  });
+  tx();
+  audit(actor(c), "collaborator.create", "collaborator", id, { name, code, commission, discount });
+  return c.json({ id, couponId, couponCode: code }, 201);
+});
+
+admin.patch("/collaborators/:id", async (c) => {
+  const b = await bodyOf(c);
+  const id = c.req.param("id");
+  const current = one<any>("SELECT * FROM collaborators WHERE id = ?", id);
+  if (!current) throw new HttpError(404, "Colaborador não encontrado.");
+  const fields: string[] = [];
+  const values: any[] = [];
+  const set = (col: string, val: any) => {
+    fields.push(`${col} = ?`);
+    values.push(val);
+  };
+  if (b.name !== undefined) {
+    const name = str(b.name, 80);
+    if (name.length < 2) throw new HttpError(400, "Informe o nome do colaborador.");
+    set("name", name);
+  }
+  if (b.commissionPercent !== undefined) {
+    const commission = int(b.commissionPercent, current.commission_percent);
+    if (commission < 0 || commission > 100) {
+      throw new HttpError(400, "A comissão do colaborador precisa estar entre 0 e 100.");
+    }
+    set("commission_percent", commission);
+  }
+  if (b.notes !== undefined) set("notes", str(b.notes, 300) || null);
+  if (b.email !== undefined) set("user_id", collaboratorUserId(str(b.email, 160), id));
+  if (b.status !== undefined) {
+    const status = b.status === "inactive" ? "inactive" : "active";
+    set("status", status);
+    const coupon = one<any>("SELECT * FROM coupons WHERE id = ?", current.coupon_id);
+    if (coupon && !coupon.canceled_at && !coupon.suspended_at) {
+      run("UPDATE coupons SET status = ? WHERE id = ?", status === "active" ? "active" : "inactive", coupon.id);
+    }
+  }
+  if (fields.length) {
+    set("updated_at", now());
+    run(`UPDATE collaborators SET ${fields.join(", ")} WHERE id = ?`, ...values, id);
+    audit(actor(c), "collaborator.update", "collaborator", id, b);
+  }
+  return c.json({ ok: true });
+});
+
+admin.delete("/collaborators/:id", async (c) => {
+  const id = c.req.param("id");
+  const current = one<any>("SELECT * FROM collaborators WHERE id = ?", id);
+  if (!current) throw new HttpError(404, "Colaborador não encontrado.");
+  const used = one<{ c: number }>("SELECT COUNT(*) AS c FROM collaborator_commissions WHERE collaborator_id = ?", id)?.c ?? 0;
+  const coupon = one<any>("SELECT * FROM coupons WHERE id = ?", current.coupon_id);
+  if (coupon && !coupon.canceled_at && !coupon.suspended_at) {
+    run("UPDATE coupons SET status = 'inactive' WHERE id = ?", coupon.id);
+  }
+  if (used > 0) {
+    // Comissões registradas são histórico financeiro: o colaborador é desativado, não apagado.
+    run("UPDATE collaborators SET status = 'inactive', updated_at = ? WHERE id = ?", now(), id);
+    audit(actor(c), "collaborator.deactivate", "collaborator", id, { commissions: used });
+    return c.json({ ok: true, archived: true, commissions: used });
+  }
+  run("DELETE FROM collaborators WHERE id = ?", id);
+  audit(actor(c), "collaborator.delete", "collaborator", id, { name: current.name });
+  return c.json({ ok: true, archived: false });
+});
+
+/* --------------------------- mensagens do colaborador --------------------------- */
+
+admin.get("/collaborator-messages", async (c) => {
+  const messages = q<any>(
+    `SELECT m.*, col.name AS collaborator_name
+       FROM collaborator_messages m JOIN collaborators col ON col.id = m.collaborator_id
+      ORDER BY m.created_at DESC LIMIT 200`,
+  );
+  return c.json({
+    messages: messages.map((r) => ({
+      id: r.id,
+      collaboratorId: r.collaborator_id,
+      collaboratorName: r.collaborator_name,
+      title: r.title,
+      body: r.body,
+      createdAt: r.created_at,
+      readAt: r.read_at ?? null,
+    })),
+  });
+});
+
+admin.post("/collaborator-messages", async (c) => {
+  const b = await bodyOf(c);
+  const title = str(b.title, 120);
+  if (title.length < 2) throw new HttpError(400, "Informe o assunto da mensagem.");
+  const body = str(b.body, 2000);
+  if (!body) throw new HttpError(400, "Escreva a mensagem.");
+
+  const ids: string[] = Array.isArray(b.collaboratorIds)
+    ? b.collaboratorIds.map((id: any) => String(id)).filter(Boolean)
+    : [];
+  const recipients = ids.length
+    ? q<{ id: string }>(
+        `SELECT id FROM collaborators WHERE id IN (${ids.map(() => "?").join(",")})`,
+        ...ids,
+      )
+    : q<{ id: string }>("SELECT id FROM collaborators WHERE status = 'active'");
+
+  if (!recipients.length) throw new HttpError(400, "Nenhum colaborador para receber a mensagem.");
+
+  const t = now();
+  const tx = db.transaction(() => {
+    for (const recipient of recipients) {
+      run(
+        "INSERT INTO collaborator_messages (id, collaborator_id, title, body, created_at) VALUES (?, ?, ?, ?, ?)",
+        uuid(),
+        recipient.id,
+        title,
+        body,
+        t,
+      );
+    }
+  });
+  tx();
+  audit(actor(c), "collaborator.message", "collaborator", recipients.map((r) => r.id).join(","), {
+    title,
+    recipients: recipients.length,
+  });
+  return c.json({ ok: true, sent: recipients.length }, 201);
+});
+
+admin.delete("/collaborator-messages/:id", async (c) => {
+  const id = c.req.param("id");
+  const message = one<{ id: string; title: string; collaborator_id: string }>(
+    "SELECT id, title, collaborator_id FROM collaborator_messages WHERE id = ?",
+    id,
+  );
+  if (!message) throw new HttpError(404, "Mensagem não encontrada.");
+  run("DELETE FROM collaborator_messages WHERE id = ?", id);
+  audit(actor(c), "collaborator.message.delete", "collaborator", message.collaborator_id, {
+    title: message.title,
+    messageId: id,
+  });
   return c.json({ ok: true });
 });
 

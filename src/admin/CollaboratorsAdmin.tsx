@@ -1,0 +1,795 @@
+import { useState } from "react";
+import { api, dateTimeBR, money } from "@/lib/api";
+import { Icon } from "@/components/icons";
+import { Alert, Button, Chip, Field, Input, Modal, Select, Textarea } from "@/components/ui";
+import { AdminError, AdminLoading, ConfirmAction, StatCard, useAdminData, useSaver } from "./shared";
+
+type Collaborator = {
+  id: string;
+  name: string;
+  userId: string | null;
+  accountEmail: string | null;
+  notes: string | null;
+  status: string;
+  commissionPercent: number;
+  couponId: string;
+  couponCode: string;
+  couponType: string;
+  couponValue: number;
+  couponDiscountLabel: string;
+  couponStatus: string;
+  createdAt: string;
+  confirmedCents: number;
+  confirmedOrders: number;
+  confirmedSalesCents: number;
+  pendingCents: number;
+  pendingOrders: number;
+  pendingSalesCents: number;
+  unreadMessages: number;
+  messageCount: number;
+};
+
+type Award = {
+  month: string;
+  monthLabel: string;
+  collaboratorName: string;
+  salesCents: number;
+  orders: number;
+  couponCode: string;
+  grantedAt: string;
+  collectedAt: string | null;
+};
+
+type Center = {
+  collaborators: Collaborator[];
+  awards: Award[];
+  summary: {
+    active: number;
+    confirmedCents: number;
+    pendingCents: number;
+    confirmedSalesCents: number;
+    confirmedOrders: number;
+  };
+};
+
+type Commission = {
+  id: string;
+  orderCode: string;
+  orderStatus: string;
+  orderStatusLabel: string;
+  customerName: string;
+  orderTotalCents: number;
+  commissionCents: number;
+  percent: number;
+  createdAt: string;
+};
+
+type Detail = { collaborator: Collaborator; commissions: Commission[] };
+
+export default function CollaboratorsAdmin() {
+  const { data, loading, error, reload } = useAdminData<Center>("/admin/collaborators");
+  const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<Collaborator | null>(null);
+  const [viewing, setViewing] = useState<Collaborator | null>(null);
+  const [removing, setRemoving] = useState<Collaborator | null>(null);
+  const [messaging, setMessaging] = useState<Collaborator | null>(null);
+  const [showMessages, setShowMessages] = useState(false);
+  const { save } = useSaver();
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="eyebrow mb-2">Parcerias</p>
+          <h1 className="font-display text-2xl font-bold tracking-tight">Colaboradores</h1>
+          <p className="mt-1 text-xs text-mist">
+            Cada colaborador divulga com o próprio cupom. Toda compra feita com o cupom gera a comissão dele.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button onClick={() => void reload()} className="btn btn-ghost btn-sm">
+            <Icon name="refresh" className="h-3.5 w-3.5" /> Atualizar
+          </button>
+          <Button size="sm" variant="ghost" icon="mail" onClick={() => setShowMessages(true)}>
+            Mensagens
+          </Button>
+          <Button size="sm" icon="plus" onClick={() => setCreating(true)}>
+            Novo colaborador
+          </Button>
+        </div>
+      </div>
+
+      {error && <AdminError message={error} onRetry={() => void reload()} />}
+
+      {loading || !data ? (
+        <AdminLoading rows={4} />
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard
+              label="Comissões confirmadas"
+              value={money(data.summary.confirmedCents)}
+              hint={`${data.summary.confirmedOrders} compras pagas com cupom`}
+              icon="checkCircle"
+              tone="green"
+            />
+            <StatCard
+              label="Comissões pendentes"
+              value={money(data.summary.pendingCents)}
+              hint="Pedidos aguardando pagamento ou análise"
+              icon="clock"
+              tone="flame"
+            />
+            <StatCard
+              label="Vendas com cupom"
+              value={money(data.summary.confirmedSalesCents)}
+              hint="Total já confirmado dos pedidos com cupom de colaborador"
+              icon="cart"
+              tone="violet"
+            />
+            <StatCard
+              label="Colaboradores ativos"
+              value={data.summary.active}
+              hint={`${data.collaborators.length} cadastrados`}
+              icon="users"
+              tone="pink"
+            />
+          </div>
+
+          {data.collaborators.length === 0 ? (
+            <div className="card p-10 text-center">
+              <p className="text-sm text-mist">Nenhum colaborador cadastrado ainda.</p>
+              <div className="mt-4">
+                <Button onClick={() => setCreating(true)} icon="plus">
+                  Cadastrar colaborador
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="tbl-wrap">
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>Colaborador</th>
+                    <th>Cupom</th>
+                    <th>Comissão</th>
+                    <th>Pedidos</th>
+                    <th>Vendas confirmadas</th>
+                    <th>Total a receber</th>
+                    <th>Status</th>
+                    <th>Mensagens</th>
+                    <th className="text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.collaborators.map((collaborator) => (
+                    <tr key={collaborator.id}>
+                      <td>
+                        <p className="font-medium">{collaborator.name}</p>
+                        {collaborator.accountEmail && (
+                          <p className="text-[0.66rem] text-mist">{collaborator.accountEmail}</p>
+                        )}
+                        {collaborator.notes && <p className="text-[0.66rem] text-mist">{collaborator.notes}</p>}
+                      </td>
+                      <td>
+                        <p className="font-display font-semibold tracking-wider">{collaborator.couponCode}</p>
+                        <p className="text-[0.66rem] text-mist">
+                          {collaborator.couponDiscountLabel} de desconto
+                          {collaborator.couponStatus !== "active" ? " · cupom inativo" : ""}
+                        </p>
+                      </td>
+                      <td className="font-medium">{collaborator.commissionPercent}%</td>
+                      <td>
+                        {collaborator.confirmedOrders}
+                        {collaborator.pendingOrders > 0 && (
+                          <p className="text-[0.64rem] text-mist">{collaborator.pendingOrders} aguardando</p>
+                        )}
+                      </td>
+                      <td>{money(collaborator.confirmedSalesCents)}</td>
+                      <td>
+                        <p className="font-semibold">{money(collaborator.confirmedCents)}</p>
+                        {collaborator.pendingCents > 0 && (
+                          <p className="text-[0.64rem] text-mist">+ {money(collaborator.pendingCents)} pendente</p>
+                        )}
+                      </td>
+                      <td>
+                        <Chip tone={collaborator.status === "active" ? "chip-green" : "chip-muted"}>
+                          {collaborator.status === "active" ? "ativo" : "inativo"}
+                        </Chip>
+                      </td>
+                      <td>
+                        {collaborator.unreadMessages > 0 ? (
+                          <>
+                            <Chip tone="chip-flame">{collaborator.unreadMessages} não lida(s)</Chip>
+                            <p className="text-[0.64rem] text-mist">{collaborator.messageCount} enviada(s)</p>
+                          </>
+                        ) : collaborator.messageCount > 0 ? (
+                          <>
+                            <Chip tone="chip-green">tudo lido</Chip>
+                            <p className="text-[0.64rem] text-mist">{collaborator.messageCount} enviada(s)</p>
+                          </>
+                        ) : (
+                          <p className="text-[0.64rem] text-mist">nenhuma enviada</p>
+                        )}
+                      </td>
+                      <td className="text-right">
+                        <div className="flex justify-end gap-1.5">
+                          <button className="btn btn-ghost btn-sm" onClick={() => setViewing(collaborator)}>
+                            Extrato
+                          </button>
+                          <button
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => setMessaging(collaborator)}
+                            title="Enviar mensagem"
+                          >
+                            <Icon name="mail" className="h-3.5 w-3.5" />
+                          </button>
+                          <button className="btn btn-ghost btn-sm" onClick={() => setEditing(collaborator)}>
+                            Editar
+                          </button>
+                          <button
+                            className="btn btn-ghost btn-sm text-pink"
+                            onClick={() => setRemoving(collaborator)}
+                            title="Excluir colaborador"
+                          >
+                            <Icon name="trash" className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className="card p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
+                <Icon name="gift" className="h-4 w-4 text-violet" /> Prêmios mensais
+              </h2>
+              {data.awards.length > 0 && <Chip tone="chip-muted">{data.awards.length} mês(es)</Chip>}
+            </div>
+            <p className="mt-1 text-[0.72rem] text-mist">
+              Em cada mês já fechado, o colaborador que mais vendeu ganha um cupom exclusivo de 25%, de uso único.
+            </p>
+            {data.awards.length === 0 ? (
+              <p className="py-6 text-center text-xs text-mist">
+                Nenhum prêmio entregue ainda. O mês fecha quando o mês seguinte começa.
+              </p>
+            ) : (
+              <div className="tbl-wrap mt-4">
+                <table className="tbl">
+                  <thead>
+                    <tr>
+                      <th>Mês</th>
+                      <th>Vencedor</th>
+                      <th>Valor vendido</th>
+                      <th>Cupom</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.awards.map((award) => (
+                      <tr key={award.month}>
+                        <td className="first-letter:uppercase">{award.monthLabel}</td>
+                        <td className="font-medium">{award.collaboratorName}</td>
+                        <td>
+                          {money(award.salesCents)}
+                          <p className="text-[0.64rem] text-mist">
+                            {award.orders} {award.orders === 1 ? "pedido" : "pedidos"}
+                          </p>
+                        </td>
+                        <td>
+                          <p className="font-display font-semibold tracking-wider">{award.couponCode}</p>
+                          <p className="text-[0.64rem] text-mist">
+                            {award.collectedAt ? "cupom coletado" : "aguardando coleta"}
+                          </p>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      <Alert tone="info">
+        O cupom do colaborador vale para qualquer cliente, novo ou antigo, e continua funcionando enquanto o
+        colaborador estiver ativo. A comissão é calculada sobre o total do pedido já com o desconto do cupom, e só
+        entra no total confirmado quando o pedido é marcado como pago, em processamento ou concluído.
+      </Alert>
+
+      {creating && (
+        <CollaboratorEditor
+          onClose={() => setCreating(false)}
+          onSaved={() => {
+            setCreating(false);
+            void reload();
+          }}
+        />
+      )}
+
+      {editing && (
+        <CollaboratorEditor
+          collaborator={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            void reload();
+          }}
+        />
+      )}
+
+      {viewing && <CollaboratorDetail collaborator={viewing} onClose={() => setViewing(null)} />}
+
+      {(showMessages || messaging) && data && (
+        <CollaboratorMessages
+          collaborators={data.collaborators}
+          preset={messaging?.id ?? null}
+          onChanged={() => void reload()}
+          onClose={() => {
+            setShowMessages(false);
+            setMessaging(null);
+            void reload();
+          }}
+        />
+      )}
+
+      <ConfirmAction
+        open={!!removing}
+        title={`Excluir o colaborador ${removing?.name ?? ""}?`}
+        question="O cupom dele deixa de funcionar imediatamente. Se já houver comissões registradas, o colaborador é apenas desativado para preservar o histórico financeiro."
+        consequences={[
+          removing ? `Cupom ${removing.couponCode} será desativado.` : "",
+          removing ? `Total já confirmado: ${money(removing.confirmedCents)}.` : "",
+          "Comissões de pedidos cancelados ou reembolsados não entram no total.",
+          "A ação é registrada no log de auditoria.",
+        ].filter(Boolean)}
+        confirmWord={removing?.couponCode}
+        confirmLabel="Excluir colaborador"
+        onClose={() => setRemoving(null)}
+        onConfirm={async () => {
+          if (!removing) return;
+          const ok = await save("delete", () =>
+            api(`/admin/collaborators/${removing.id}`, { method: "DELETE" }),
+          );
+          if (ok) {
+            setRemoving(null);
+            await reload();
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+function CollaboratorEditor({
+  collaborator,
+  onClose,
+  onSaved,
+}: {
+  collaborator?: Collaborator;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { save, busy } = useSaver();
+  const [form, setForm] = useState({
+    name: collaborator?.name ?? "",
+    email: collaborator?.accountEmail ?? "",
+    code: collaborator?.couponCode ?? "",
+    discountPercent: "5",
+    commissionPercent: String(collaborator?.commissionPercent ?? 5),
+    status: collaborator?.status ?? "active",
+    notes: collaborator?.notes ?? "",
+  });
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={collaborator ? `Editar ${collaborator.name}` : "Novo colaborador"}
+      description="O cupom é criado junto com o colaborador e é por ele que as vendas são atribuídas."
+      footer={
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button variant="ghost" block onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            block
+            loading={busy === "save"}
+            onClick={async () => {
+              const body = collaborator
+                ? {
+                    name: form.name,
+                    email: form.email,
+                    commissionPercent: form.commissionPercent,
+                    status: form.status,
+                    notes: form.notes,
+                  }
+                : {
+                    name: form.name,
+                    email: form.email,
+                    code: form.code,
+                    discountPercent: form.discountPercent,
+                    commissionPercent: form.commissionPercent,
+                    notes: form.notes,
+                  };
+              const ok = await save("save", () =>
+                api(`/admin/collaborators${collaborator ? `/${collaborator.id}` : ""}`, {
+                  method: collaborator ? "PATCH" : "POST",
+                  body,
+                }),
+              );
+              if (ok) onSaved();
+            }}
+          >
+            {collaborator ? "Salvar alterações" : "Cadastrar colaborador"}
+          </Button>
+        </div>
+      }
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Nome do colaborador" htmlFor="col-name">
+          <Input
+            id="col-name"
+            value={form.name}
+            onChange={(e) => setForm({ ...form, name: e.target.value })}
+            maxLength={80}
+            placeholder="Nome ou @ de quem divulga"
+          />
+        </Field>
+        <Field
+          label="E-mail da conta"
+          htmlFor="col-email"
+          hint="Opcional: a conta com este e-mail vê a aba Colaborador"
+        >
+          <Input
+            id="col-email"
+            type="email"
+            value={form.email}
+            onChange={(e) => setForm({ ...form, email: e.target.value })}
+            maxLength={160}
+            placeholder="colaborador@email.com"
+          />
+        </Field>
+        <Field
+          label="Cupom"
+          htmlFor="col-code"
+          hint={collaborator ? "O código do cupom não muda" : "Somente letras e números"}
+        >
+          <Input
+            id="col-code"
+            value={form.code}
+            disabled={!!collaborator}
+            onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "") })}
+            className="uppercase tracking-widest"
+            maxLength={40}
+            placeholder="Ex.: JOAO5"
+          />
+        </Field>
+        {!collaborator && (
+          <Field label="Desconto do cupom (%)" htmlFor="col-discount" hint="O cliente paga menos e o cupom identifica o colaborador">
+            <Input
+              id="col-discount"
+              type="number"
+              min={1}
+              max={100}
+              value={form.discountPercent}
+              onChange={(e) => setForm({ ...form, discountPercent: e.target.value })}
+            />
+          </Field>
+        )}
+        <Field label="Comissão do colaborador (%)" htmlFor="col-commission" hint="Percentual sobre o total do pedido">
+          <Input
+            id="col-commission"
+            type="number"
+            min={0}
+            max={100}
+            value={form.commissionPercent}
+            onChange={(e) => setForm({ ...form, commissionPercent: e.target.value })}
+          />
+        </Field>
+        {collaborator && (
+          <Field label="Status" htmlFor="col-status" hint="Inativo desliga o cupom na hora">
+            <Select id="col-status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+              <option value="active">Ativo</option>
+              <option value="inactive">Inativo</option>
+            </Select>
+          </Field>
+        )}
+        <div className="sm:col-span-2">
+          <Field label="Observações internas" htmlFor="col-notes" hint="Opcional: contato, rede social, combinados">
+            <Textarea
+              id="col-notes"
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              maxLength={300}
+            />
+          </Field>
+        </div>
+      </div>
+
+      {!collaborator && (
+        <p className="mt-3 rounded-xl border border-white/8 bg-black/25 p-3 text-[0.72rem] leading-relaxed text-mist">
+          O cupom será criado como desconto percentual, sem limite total de usos, válido para qualquer cliente e sem
+          restrição de primeira compra.
+        </p>
+      )}
+    </Modal>
+  );
+}
+
+type SentMessage = {
+  id: string;
+  collaboratorId: string;
+  collaboratorName: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  readAt: string | null;
+};
+
+function CollaboratorMessages({
+  collaborators,
+  preset,
+  onClose,
+  onChanged,
+}: {
+  collaborators: Collaborator[];
+  preset: string | null;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const { data, loading, error, reload } = useAdminData<{ messages: SentMessage[] }>("/admin/collaborator-messages");
+  const { save, busy } = useSaver();
+  const [form, setForm] = useState({ target: preset ?? "all", title: "", body: "" });
+  const [sent, setSent] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState<SentMessage | null>(null);
+
+  const send = async () => {
+    const ok = await save("send", () =>
+      api<{ sent: number }>("/admin/collaborator-messages", {
+        method: "POST",
+        body: {
+          collaboratorIds: form.target === "all" ? [] : [form.target],
+          title: form.title,
+          body: form.body,
+        },
+      }),
+    );
+    if (!ok) return;
+    setSent(form.target === "all" ? collaborators.filter((c) => c.status === "active").length : 1);
+    setForm({ target: form.target, title: "", body: "" });
+    await reload();
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="xl"
+      title="Mensagens para colaboradores"
+      description="Escreva para um colaborador ou para todos os ativos. A mensagem aparece na aba Colaborador da conta dele."
+      footer={
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button variant="ghost" block onClick={onClose}>
+            Fechar
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-5">
+        <div className="space-y-3 rounded-xl border border-white/8 bg-black/20 p-4">
+          <Field label="Destinatário" htmlFor="msg-target">
+            <Select
+              id="msg-target"
+              value={form.target}
+              onChange={(e) => setForm({ ...form, target: e.target.value })}
+            >
+              <option value="all">Todos os colaboradores ativos</option>
+              {collaborators.map((collaborator) => (
+                <option key={collaborator.id} value={collaborator.id}>
+                  {collaborator.name}
+                  {collaborator.userId ? "" : " (sem conta vinculada)"}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Assunto" htmlFor="msg-title">
+            <Input
+              id="msg-title"
+              value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
+              maxLength={120}
+              placeholder="Ex.: Novo material de divulgação"
+            />
+          </Field>
+          <Field label="Mensagem" htmlFor="msg-body">
+            <Textarea
+              id="msg-body"
+              value={form.body}
+              onChange={(e) => setForm({ ...form, body: e.target.value })}
+              maxLength={2000}
+              rows={5}
+              placeholder="Escreva a mensagem para o colaborador"
+            />
+          </Field>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[0.68rem] text-mist">
+              Só o colaborador com conta vinculada vê a mensagem na conta dele.
+            </p>
+            <Button
+              size="sm"
+              icon="mail"
+              loading={busy === "send"}
+              disabled={form.title.trim().length < 2 || !form.body.trim()}
+              onClick={() => void send()}
+            >
+              Enviar mensagem
+            </Button>
+          </div>
+          {sent !== null && (
+            <p className="text-[0.72rem] text-green">
+              Mensagem enviada para {sent} {sent === 1 ? "colaborador" : "colaboradores"}.
+            </p>
+          )}
+        </div>
+
+        <div>
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="font-display text-sm font-semibold">Enviadas recentemente</h3>
+            <button onClick={() => void reload()} className="btn btn-ghost btn-sm">
+              <Icon name="refresh" className="h-3.5 w-3.5" /> Atualizar
+            </button>
+          </div>
+          {error && <AdminError message={error} onRetry={() => void reload()} />}
+          {loading || !data ? (
+            <AdminLoading rows={2} />
+          ) : data.messages.length === 0 ? (
+            <p className="py-6 text-center text-xs text-mist">Nenhuma mensagem enviada ainda.</p>
+          ) : (
+            <div className="space-y-2">
+              {data.messages.map((message) => (
+                <div key={message.id} className="rounded-xl border border-white/8 bg-black/20 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold">{message.title}</p>
+                    <div className="flex items-center gap-2">
+                      <Chip tone={message.readAt ? "chip-green" : "chip-muted"}>
+                        {message.readAt ? "lida" : "não lida"}
+                      </Chip>
+                      <button
+                        className="btn btn-ghost btn-sm text-pink"
+                        onClick={() => setDeleting(message)}
+                        title="Apagar mensagem"
+                      >
+                        <Icon name="trash" className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <p className="mt-1 whitespace-pre-wrap text-[0.75rem] leading-relaxed text-mist">{message.body}</p>
+                  <p className="mt-1.5 text-[0.64rem] text-mist">
+                    Para {message.collaboratorName} · {dateTimeBR(message.createdAt)}
+                  </p>
+                  {deleting?.id === message.id && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-pink/30 bg-pink/5 p-2">
+                      <p className="text-[0.68rem] text-mist">
+                        Apagar esta mensagem? Ela some da conta do colaborador e não volta.
+                      </p>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setDeleting(null)}
+                        disabled={busy === "delete"}
+                      >
+                        Cancelar
+                      </Button>
+                      <Button
+                        size="sm"
+                        loading={busy === "delete"}
+                        onClick={async () => {
+                          const ok = await save("delete", () =>
+                            api(`/admin/collaborator-messages/${message.id}`, { method: "DELETE" }),
+                          );
+                          if (!ok) return;
+                          setDeleting(null);
+                          await reload();
+                          onChanged();
+                        }}
+                      >
+                        Apagar mensagem
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+    </Modal>
+  );
+}
+
+function CollaboratorDetail({ collaborator, onClose }: { collaborator: Collaborator; onClose: () => void }) {
+  const { data, loading, error, reload } = useAdminData<Detail>(`/admin/collaborators/${collaborator.id}`);
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="xl"
+      title={`Extrato de ${collaborator.name}`}
+      description={`Cupom ${collaborator.couponCode} · comissão de ${collaborator.commissionPercent}%`}
+      footer={
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button variant="ghost" block onClick={onClose}>
+            Fechar
+          </Button>
+        </div>
+      }
+    >
+      {error && <AdminError message={error} onRetry={() => void reload()} />}
+      {loading || !data ? (
+        <AdminLoading rows={3} />
+      ) : (
+        <div className="space-y-4">
+          <div className="grid gap-2 sm:grid-cols-3">
+            <div className="rounded-xl border border-white/8 bg-black/20 p-3">
+              <p className="text-[0.6rem] uppercase tracking-wider text-mist">Confirmado</p>
+              <p className="mt-1 font-display text-lg font-bold">{money(data.collaborator.confirmedCents)}</p>
+              <p className="text-[0.64rem] text-mist">{data.collaborator.confirmedOrders} pedidos</p>
+            </div>
+            <div className="rounded-xl border border-white/8 bg-black/20 p-3">
+              <p className="text-[0.6rem] uppercase tracking-wider text-mist">Pendente</p>
+              <p className="mt-1 font-display text-lg font-bold">{money(data.collaborator.pendingCents)}</p>
+              <p className="text-[0.64rem] text-mist">{data.collaborator.pendingOrders} pedidos</p>
+            </div>
+            <div className="rounded-xl border border-white/8 bg-black/20 p-3">
+              <p className="text-[0.6rem] uppercase tracking-wider text-mist">Vendas com cupom</p>
+              <p className="mt-1 font-display text-lg font-bold">{money(data.collaborator.confirmedSalesCents)}</p>
+              <p className="text-[0.64rem] text-mist">pedidos confirmados</p>
+            </div>
+          </div>
+
+          {data.commissions.length === 0 ? (
+            <p className="py-8 text-center text-xs text-mist">Nenhuma compra com este cupom ainda.</p>
+          ) : (
+            <div className="tbl-wrap">
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>Pedido</th>
+                    <th>Cliente</th>
+                    <th>Total</th>
+                    <th>Comissão</th>
+                    <th>Status</th>
+                    <th>Data</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.commissions.map((item) => (
+                    <tr key={item.id}>
+                      <td className="font-display font-semibold">#{item.orderCode}</td>
+                      <td>{item.customerName}</td>
+                      <td>{money(item.orderTotalCents)}</td>
+                      <td className="font-medium">
+                        {money(item.commissionCents)}
+                        <p className="text-[0.62rem] text-mist">{item.percent}%</p>
+                      </td>
+                      <td className="text-[0.72rem] text-mist">{item.orderStatusLabel}</td>
+                      <td className="text-[0.7rem] text-mist">{dateTimeBR(item.createdAt)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}
