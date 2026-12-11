@@ -3,6 +3,7 @@
 // Etapa 1: camada de banco e rotas públicas de leitura.
 // Etapa 2: cadastro, login, sessão por cookie e perfil.
 // Etapa 3: pedidos, assinaturas e cupons.
+// Etapa 4: gamificação, colaboradores e prêmio mensal.
 
 import { Hono } from "hono";
 import { makeDb, now, uuid, type Db } from "./db";
@@ -54,6 +55,8 @@ import {
   upgradeSubscription,
 } from "./commerce";
 import { cartTouch, couponsMine, setCouponsDb } from "./coupons";
+import { gamification, setGamificationDb } from "./gamification";
+import { collaborators, setCollaboratorsDb } from "./collaborators";
 
 type Bindings = {
   DB: any;
@@ -85,6 +88,8 @@ async function boot(env: Bindings): Promise<Db> {
   setAuthDb(db);
   setCommerceDb(db);
   setCouponsDb(db);
+  setGamificationDb(db);
+  setCollaboratorsDb(db);
   if (!ready) {
     ready = prepare(db).catch((err) => {
       ready = null;
@@ -488,6 +493,14 @@ app.post("/api/cart/touch", async (c) => {
   const body = await c.req.json().catch(() => ({}));
   return c.json(await cartTouch(user.id, body?.active === true));
 });
+
+/* ------------------------------ gamification ------------------------------ */
+
+app.route("/api/gamification", gamification);
+
+/* ------------------------------ colaboradores ----------------------------- */
+
+app.route("/api/collaborator", collaborators);
 
 /* --------------------------------- payloads -------------------------------- */
 

@@ -422,6 +422,180 @@ check(
   cartPreview.text.slice(0, 250),
 );
 
+/* ------------------------------- etapa 4 ---------------------------------- */
+
+const anonGami = await call("/api/gamification/me");
+check("gamificação exige sessão", anonGami.status === 401, anonGami.text);
+
+const gami = await call("/api/gamification/me", { cookie: ses });
+check("gamificação/me 200", gami.status === 200, gami.text.slice(0, 200));
+check(
+  "nível e progresso no estado",
+  typeof gami.body?.progress?.level === "number" && gami.body.progress.level >= 1,
+  gami.text.slice(0, 200),
+);
+check("perfil completo rende XP", gami.body?.progress?.xp >= 20, String(gami.body?.progress?.xp));
+check(
+  "conquista de perfil desbloqueada",
+  gami.body?.achievements?.some((a: any) => a.id === "profile-complete" && a.unlocked === true),
+  gami.text.slice(0, 300),
+);
+const xpBefore = gami.body?.progress?.xp ?? 0;
+
+const explore = await call("/api/gamification/explore", { body: { path: "/catalogo" }, cookie: ses });
+check(
+  "descoberta de seção rende XP",
+  explore.status === 200 && explore.body?.awarded === true && explore.body?.state?.progress?.xp > xpBefore,
+  explore.text.slice(0, 250),
+);
+const exploreAgain = await call("/api/gamification/explore", { body: { path: "/catalogo" }, cookie: ses });
+check(
+  "descoberta repetida não rende XP",
+  exploreAgain.body?.duplicate === true && exploreAgain.body?.awarded === false,
+  exploreAgain.text.slice(0, 200),
+);
+const exploreBad = await call("/api/gamification/explore", { body: { path: "/admin/painel" }, cookie: ses });
+check("seção proibida é recusada", exploreBad.status === 400, exploreBad.text);
+
+await call("/api/gamification/explore", { body: { path: "/planos" }, cookie: ses });
+const explore3 = await call("/api/gamification/explore", { body: { path: "/conta" }, cookie: ses });
+const unlockedIds = (explore3.body?.state?.achievements ?? [])
+  .filter((a: any) => a.unlocked)
+  .map((a: any) => a.id);
+check("conquistas de exploração", unlockedIds.includes("first-step") && unlockedIds.includes("explorer-3"), unlockedIds.join(","));
+check(
+  "histórico registra as descobertas",
+  (explore3.body?.state?.history ?? []).some((h: any) => h.kind === "explore"),
+  explore3.text.slice(0, 300),
+);
+
+const off = await call("/api/gamification/preferences", { method: "PATCH", body: { enabled: false }, cookie: ses });
+check("preferência desliga a gamificação", off.status === 200 && off.body?.enabled === false, off.text.slice(0, 200));
+const on = await call("/api/gamification/preferences", { method: "PATCH", body: { enabled: true }, cookie: ses });
+check("preferência religa a gamificação", on.status === 200 && on.body?.enabled === true, on.text.slice(0, 200));
+
+// Nível 10 = 4.320 XP: o marco libera o cupom sorteado (uma vez só).
+const buyerId = (sqlite.query("SELECT id FROM profiles WHERE email = ?").get(EMAIL) as any).id;
+sqlite
+  .query(
+    `INSERT INTO gamification_events (id, user_id, kind, event_key, points, source_id, detail, created_at)
+     VALUES ('xpnivel', ?, 'custom', 'teste-nivel-10', 4400, NULL, 'XP de teste', ?)`,
+  )
+  .run(buyerId, new Date().toISOString());
+
+const levelTen = await call("/api/gamification/me", { cookie: ses });
+check("chega ao nível 10", levelTen.body?.progress?.level === 10, String(levelTen.body?.progress?.level));
+const milestone = (n: number) =>
+  sqlite
+    .query(
+      `SELECT g.milestone_level, c.code, c.value, c.rarity, c.ends_at, c.distribution
+         FROM coupon_grants g JOIN coupons c ON c.id = g.coupon_id
+        WHERE g.user_id = ? AND g.milestone_level = ?`,
+    )
+    .all(buyerId, n) as any[];
+const firstMilestone = milestone(10);
+check("nível 10 libera um cupom de marco", firstMilestone.length === 1, JSON.stringify(firstMilestone));
+check(
+  "cupom de nível tem raridade, validade e código NV10",
+  !!firstMilestone[0] &&
+    ["comum", "raro", "epico"].includes(firstMilestone[0].rarity) &&
+    [5, 10, 15].includes(firstMilestone[0].value) &&
+    !!firstMilestone[0].ends_at &&
+    firstMilestone[0].code.startsWith("NV10-"),
+  JSON.stringify(firstMilestone),
+);
+
+await call("/api/gamification/me", { cookie: ses });
+check("marco de nível não é concedido duas vezes", milestone(10).length === 1, String(milestone(10).length));
+
+const mine3 = await call("/api/coupons/mine", { cookie: ses });
+check(
+  "cupom de nível aparece em cupons/mine",
+  mine3.body?.coupons?.some((c: any) => String(c.code).startsWith("NV10-")),
+  mine3.text.slice(0, 300),
+);
+
+/* --------------------------- colaborador e prêmio -------------------------- */
+
+const noCollab = await call("/api/collaborator/me", { cookie: ses });
+check("sem vínculo devolve colaborador nulo", noCollab.status === 200 && noCollab.body?.collaborator === null, noCollab.text);
+const anonCollab = await call("/api/collaborator/me");
+check("colaborador exige sessão", anonCollab.status === 401, anonCollab.text);
+
+sqlite
+  .query(
+    `INSERT INTO coupons (id, code, type, value, max_uses, max_uses_per_user, min_purchase_cents, eligible,
+       requires_approval, first_purchase_only, status, created_at)
+     VALUES ('cupom-col','COL10','percent',10,1,1,0,'all',0,0,'active',?)`,
+  )
+  .run(t);
+sqlite
+  .query(
+    `INSERT INTO collaborators (id, name, coupon_id, commission_percent, status, created_at, updated_at, user_id)
+     VALUES ('col-1','Colaborador Teste','cupom-col',5,'active',?,?,?)`,
+  )
+  .run(t, t, buyerId);
+sqlite
+  .query(
+    `INSERT INTO collaborator_messages (id, collaborator_id, title, body, created_at)
+     VALUES ('msg-1','col-1','Bem-vindo','Primeira mensagem',?)`,
+  )
+  .run(t);
+
+const paidOrderId = (sqlite.query("SELECT id FROM orders WHERE code = ?").get(orderCode) as any).id;
+sqlite
+  .query(
+    `INSERT INTO collaborator_commissions (id, collaborator_id, order_id, user_id, order_total_cents,
+       commission_cents, percent, created_at)
+     VALUES ('cc-1','col-1',?,?,10000,500,5,?)`,
+  )
+  .run(paidOrderId, buyerId, t);
+sqlite
+  .query("UPDATE orders SET status = 'paid', created_at = ? WHERE id = ?")
+  .run("2026-01-15T12:00:00.000Z", paidOrderId);
+
+const collab = await call("/api/collaborator/me", { cookie: ses });
+check("colaborador/me 200", collab.status === 200 && !!collab.body?.collaborator, collab.text.slice(0, 300));
+check(
+  "faturamento confirmado do colaborador",
+  collab.body?.collaborator?.faturamentoCents === 500 && collab.body?.collaborator?.faturamentoOrders === 1,
+  collab.text.slice(0, 300),
+);
+check(
+  "prêmio do mês fechado é gerado",
+  collab.body?.collaborator?.award?.month === "2026-01" &&
+    String(collab.body?.collaborator?.award?.couponCode).startsWith("TOP25202601") &&
+    collab.body?.collaborator?.award?.discountLabel === "25%",
+  collab.text.slice(0, 400),
+);
+check("mensagem não lida contada", collab.body?.collaborator?.unreadMessages === 1, collab.text.slice(0, 200));
+
+const read = await call("/api/collaborator/messages/msg-1/read", { body: {}, cookie: ses });
+check("mensagem marcada como lida", read.status === 200 && read.body?.ok === true, read.text);
+const collab2 = await call("/api/collaborator/me", { cookie: ses });
+check("sem mensagem não lida", collab2.body?.collaborator?.unreadMessages === 0, collab2.text.slice(0, 200));
+
+const awardRow = (sqlite.query("SELECT coupon_id, collected_at FROM collaborator_month_awards WHERE month = '2026-01'").get() as any);
+check("prêmio do mês no banco", !!awardRow, String(awardRow));
+check("prêmio ainda não coletado", awardRow && awardRow.collected_at === null, String(awardRow?.collected_at));
+const awardGrant = sqlite
+  .query("SELECT c.code, c.value, g.status FROM coupon_grants g JOIN coupons c ON c.id = g.coupon_id WHERE g.coupon_id = ?")
+  .get(awardRow.coupon_id) as any;
+check(
+  "cupom do prêmio liberado para o vencedor",
+  awardGrant?.value === 25 && awardGrant?.status === "available",
+  String(awardGrant),
+);
+
+const collect = await call("/api/collaborator/award/collect", { body: {}, cookie: ses });
+check("coleta do prêmio", collect.status === 200 && !!collect.body?.couponCode, collect.text);
+const collab3 = await call("/api/collaborator/me", { cookie: ses });
+check(
+  "prêmio marcado como coletado",
+  !!collab3.body?.collaborator?.award?.collectedAt,
+  collab3.text.slice(0, 300),
+);
+
 /* --------------------------------- fim ------------------------------------ */
 
 sqlite.close();

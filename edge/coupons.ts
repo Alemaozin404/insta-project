@@ -3,13 +3,23 @@
 // Criação e liberação de cupons são rotas administrativas (etapa 5). Aqui o
 // usuário só consulta o que recebeu e usa o código no checkout.
 //
-// A recompensa de nível (cupom sorteado a cada 10 níveis) entra na etapa 4,
-// junto da gamificação. O desbloqueio de cupons gerais liberados pela
-// administração já funciona aqui, porque depende só de XP e do perfil.
+// A recompensa de nível (cupom sorteado a cada 10 níveis) está em
+// `grantLevelRewardCoupons`, emitida junto da escrita de XP na gamificação e
+// repetida aqui como backfill. O desbloqueio de cupons gerais liberados pela
+// administração depende só de XP e do perfil.
 
 import { now, uuid, type Db } from "./db";
-import { xpToReach } from "../server/gamification-core";
-import { deriveGrantState, CART_COUPON_CODE, CART_COUPON_MIN_HOURS, cartIdleHours, remainingIssues } from "../server/coupon-core";
+import { levelFor, xpToReach } from "../server/gamification-core";
+import {
+  deriveGrantState,
+  CART_COUPON_CODE,
+  CART_COUPON_MIN_HOURS,
+  LEVEL_REWARD_EVERY,
+  cartIdleHours,
+  levelRewardExpiry,
+  pickLevelReward,
+  remainingIssues,
+} from "../server/coupon-core";
 import type { CouponRow } from "./commerce";
 
 let D: Db;
@@ -180,6 +190,65 @@ export async function grantLevelCoupons(userId: string): Promise<void> {
   }
 }
 
+/* --------------- recompensa de nível: cupom sorteado a cada 10 níveis --------------- */
+
+/**
+ * Cada 10 níveis alcançados libera um cupom aleatório (comum 5%, raro 10%, épico 15%).
+ * O marco fica registrado em coupon_grants.milestone_level e nunca é concedido de novo.
+ * O cupom tem validade (LEVEL_REWARD_VALID_DAYS); depois disso ele não pode ser usado.
+ */
+export async function grantLevelRewardCoupons(userId: string): Promise<void> {
+  const level = levelFor(await totalXpFor(userId)).level;
+  const milestones = Math.floor(level / LEVEL_REWARD_EVERY);
+  if (milestones <= 0) return;
+
+  const issued = new Set(
+    (
+      await D.all<{ milestone_level: number }>(
+        "SELECT milestone_level FROM coupon_grants WHERE user_id = ? AND milestone_level IS NOT NULL",
+        userId,
+      )
+    ).map((row) => row.milestone_level),
+  );
+
+  const t = now();
+  const expiresAt = levelRewardExpiry(t);
+  for (let index = 1; index <= milestones; index += 1) {
+    const milestone = index * LEVEL_REWARD_EVERY;
+    if (issued.has(milestone)) continue;
+    const tier = pickLevelReward();
+    const couponId = uuid();
+    const code = `NV${milestone}-${tier.rarity.toUpperCase()}-${couponId.slice(0, 4).toUpperCase()}`;
+
+    await D.run(
+      `INSERT OR IGNORE INTO coupons
+         (id, code, type, value, max_uses, max_uses_per_user, min_purchase_cents, eligible,
+          requires_approval, first_purchase_only, status, description, campaign_name, benefit_type,
+          distribution, eligibility_json, rarity, created_at, updated_at, ends_at)
+       VALUES (?, ?, 'percent', ?, NULL, 1, 0, 'all', 0, 0, 'active', ?, ?, 'percent', 'level', '{}', ?, ?, ?, ?)`,
+      couponId,
+      code,
+      tier.value,
+      `${tier.value}% de desconto — recompensa de nível ${milestone} (${tier.rarity})`,
+      `Recompensa de nível ${milestone}`,
+      tier.rarity,
+      t,
+      t,
+      expiresAt,
+    );
+    const granted = await D.run(
+      "INSERT OR IGNORE INTO coupon_grants (id, coupon_id, user_id, status, issued_at, milestone_level) VALUES (?, ?, ?, 'available', ?, ?)",
+      uuid(),
+      couponId,
+      userId,
+      t,
+      milestone,
+    );
+    // Sem a concessão o cupom fica órfão: apaga para não sujar a central.
+    if (granted.changes === 0) await D.run("DELETE FROM coupons WHERE id = ?", couponId);
+  }
+}
+
 async function couponCounts(couponId: string) {
   const [uses, issued, redeemed, available] = await Promise.all([
     D.first<{ count: number }>("SELECT COUNT(*) AS count FROM coupon_redemptions WHERE coupon_id = ?", couponId),
@@ -205,6 +274,8 @@ async function couponCounts(couponId: string) {
 
 export async function couponsMine(userId: string) {
   await grantLevelCoupons(userId);
+  // Só backfill: a emissão normal acontece junto da escrita de XP, na gamificação.
+  await grantLevelRewardCoupons(userId);
   const cartActivity = await D.first<{ started_at: string }>(
     "SELECT started_at FROM cart_activity WHERE user_id = ?",
     userId,
