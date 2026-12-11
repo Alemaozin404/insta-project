@@ -8,6 +8,6 @@
       "path": "./sites-worker.js"
     }
   ],
-  "assetsDirectory": "./freebuff-sites-build/assets",
+  "assetsDirectory": "./prod-site",
   "spa": true
 }
