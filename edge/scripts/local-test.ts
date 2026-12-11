@@ -205,8 +205,12 @@ sqlite
 const argonLogin = await call("/api/auth/login", { body: { email: ARGON_EMAIL, password: ARGON_PASSWORD } });
 check("login argon2 (conta antiga) 200", argonLogin.status === 200, argonLogin.text.slice(0, 200));
 check("cookie emitido para conta antiga", !!argonLogin.cookie);
-const upgraded = (sqlite.query("SELECT password_hash h FROM profiles WHERE id = 'legado-1'").get() as any).h;
-check("hash argon2 migrado para PBKDF2 no login", upgraded.startsWith("pbkdf2$"), upgraded.slice(0, 20));
+const kept = (sqlite.query("SELECT password_hash h FROM profiles WHERE id = 'legado-1'").get() as any).h;
+check(
+  "hash argon2 é preservado no login (sem rehash pesado)",
+  kept.startsWith("$argon2id$"),
+  kept.slice(0, 20),
+);
 
 const argonAgain = await call("/api/auth/login", { body: { email: ARGON_EMAIL, password: ARGON_PASSWORD } });
 check("login repetido após migração", argonAgain.status === 200, argonAgain.text.slice(0, 160));

@@ -43,7 +43,7 @@ import {
   str,
   twoFactorEnabled,
 } from "./auth";
-import { hashPassword, isLegacyArgon2, verifyPassword } from "./passwords";
+import { hashPassword, verifyPassword } from "./passwords";
 import {
   cancelSubscription,
   computeOrder,
@@ -278,10 +278,9 @@ app.post("/api/auth/login", async (c) => {
     );
   }
 
-  // Rehash de contas antigas (argon2id do Bun) para o formato novo.
-  if (isLegacyArgon2(user.password_hash)) {
-    await db.run("UPDATE profiles SET password_hash = ? WHERE id = ?", await hashPassword(String(body.password)), user.id);
-  }
+  // Contas antigas (argon2id do Bun) continuam com o hash original: no Workers
+  // a verificação usa 64 MiB de memória e somar o rehash na mesma requisição
+  // pode derrubar a instância (502). Um passo pesado por login é o limite seguro.
 
   await createSession(c, user.id);
   return c.json({ user: publicUser(user) });
@@ -291,7 +290,7 @@ app.get("/api/auth/me", async (c) => {
   const db = await boot(c.env);
   const user = await currentUser(c);
   if (!user) return c.json({ user: null, subscription: null });
-  return c.json({ user: publicUser(user), subscription: await subscriptionPayload(db, user.id) });
+  return c.json({ user: publicUser(user), subscription: await subscriptionPayload(user.id) });
 });
 
 app.post("/api/auth/logout", async (c) => {
