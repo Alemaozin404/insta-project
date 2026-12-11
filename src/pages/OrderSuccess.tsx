@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { api, ApiError, dateTimeBR } from "@/lib/api";
+import { api, ApiError, dateTimeBR, money } from "@/lib/api";
 import { useApp } from "@/lib/store";
 import type { OrderView } from "@/lib/types";
 import { Icon, WhatsAppIcon } from "@/components/icons";
@@ -184,13 +184,13 @@ export default function OrderSuccess() {
                     <dt>
                       Plano {order.planName} ({order.subscriptionDiscountPercent}%)
                     </dt>
-                    <dd>−{order.planDiscount}</dd>
+                    <dd>−{money(order.planDiscountCents)}</dd>
                   </div>
                 )}
                 {order.couponCode && (
                   <div className="flex justify-between text-[#9df3cd]">
                     <dt>Cupom {order.couponCode}</dt>
-                    <dd>−{order.couponDiscount}</dd>
+                    <dd>−{money(order.couponDiscountCents)}</dd>
                   </div>
                 )}
                 <div className="flex items-end justify-between border-t border-white/8 pt-2">
