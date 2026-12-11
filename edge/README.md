@@ -10,7 +10,10 @@ O backend antigo (`server/`) continua no ar e não depende desta pasta.
 - [x] Etapa 2 — cadastro, login, sessão por cookie, perfil e troca de senha
       (`/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`,
       `PATCH /api/auth/profile`, `PATCH /api/auth/instagram`, `POST /api/auth/password`)
-- [ ] Etapa 3 — pedidos, assinaturas e cupons
+- [x] Etapa 3 — pedidos, assinaturas e cupons (`/api/orders/preview`,
+      `POST /api/orders`, `GET /api/orders`, `GET /api/orders/:code`,
+      `POST /api/orders/:code/whatsapp`, `/api/subscriptions` (consulta, pedido,
+      quote, upgrade, cancelar), `/api/coupons/mine` e `/api/cart/touch`)
 - [ ] Etapa 4 — gamificação, colaboradores e prêmio mensal
 - [ ] Etapa 5 — admin
 - [ ] Etapa 6 — migrar dados de produção e trocar o site
@@ -23,6 +26,8 @@ O backend antigo (`server/`) continua no ar e não depende desta pasta.
 | `auth.ts` | Sessão por cookie, validadores, limite de tentativas e auditoria. |
 | `passwords.ts` | Verificação argon2id (contas antigas) e PBKDF2 (contas novas). |
 | `core.ts` | Regras públicas portadas (settings, catálogo, planos, preços). |
+| `commerce.ts` | Etapa 3: cálculo do pedido, mensagem do WhatsApp, pedidos e assinaturas. |
+| `coupons.ts` | Etapa 3: cupons do usuário e cupom do carrinho parado. |
 | `index.ts` | Worker Hono: rotas `/api/*` e entrega dos assets do site. |
 | `generated.ts` | Gerado: schema e seed vindos do SQLite atual. Não vai para o git. |
 | `scripts/gen.ts` | Gera `generated.ts` a partir de `data/app.db`. |
@@ -50,6 +55,11 @@ conteúdo dessa pasta para a raiz, então ela precisa ter `index.html` e
 - A D1 não aceita várias instruções no mesmo comando (`exec` divide por linha).
   Por isso `Db.exec` usa `prepare().run()`.
 - Cada consulta é uma ida ao banco. Use `Promise.all` em consultas independentes.
+- A D1 não tem transações. A criação do pedido valida tudo antes de gravar e
+  apaga o pedido se um passo seguinte falha (as tabelas filhas têm cascata).
+- A recompensa de cupom por nível (sorteio a cada 10 níveis) entra na etapa 4,
+  com a gamificação. Cupons gerais liberados pela administração já são
+  concedidos em `/api/coupons/mine`.
 
 ## Senhas na borda
 

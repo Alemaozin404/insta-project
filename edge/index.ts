@@ -2,6 +2,7 @@
 //
 // Etapa 1: camada de banco e rotas públicas de leitura.
 // Etapa 2: cadastro, login, sessão por cookie e perfil.
+// Etapa 3: pedidos, assinaturas e cupons.
 
 import { Hono } from "hono";
 import { makeDb, now, uuid, type Db } from "./db";
@@ -41,6 +42,18 @@ import {
   twoFactorEnabled,
 } from "./auth";
 import { hashPassword, isLegacyArgon2, verifyPassword } from "./passwords";
+import {
+  cancelSubscription,
+  computeOrder,
+  createOrder,
+  orderWithItems,
+  quoteUpgrade,
+  requestSubscription,
+  setCommerceDb,
+  subscriptionPayload,
+  upgradeSubscription,
+} from "./commerce";
+import { cartTouch, couponsMine, setCouponsDb } from "./coupons";
 
 type Bindings = {
   DB: any;
@@ -70,6 +83,8 @@ async function boot(env: Bindings): Promise<Db> {
   const db = makeDb(env.DB);
   setDb(db);
   setAuthDb(db);
+  setCommerceDb(db);
+  setCouponsDb(db);
   if (!ready) {
     ready = prepare(db).catch((err) => {
       ready = null;
@@ -337,88 +352,144 @@ app.post("/api/auth/password", async (c) => {
   return c.json({ ok: true });
 });
 
+/* -------------------------------- checkout -------------------------------- */
+
+app.post("/api/orders/preview", async (c) => {
+  await boot(c.env);
+  const user = await requireUser(c);
+  const body = await c.req.json().catch(() => ({}));
+  const sub = await activeSubscription(user.id);
+  try {
+    const computed = await computeOrder(user, sub, body.items ?? [], body.couponCode, !!body.insurance);
+    return c.json({
+      ok: true,
+      subtotal: toBRL(computed.subtotal),
+      subtotalCents: computed.subtotal,
+      planDiscount: toBRL(computed.planDiscountCents),
+      planDiscountPercent: computed.planDiscountPercent,
+      couponDiscount: toBRL(computed.couponDiscountCents),
+      couponCode: computed.coupon?.code ?? null,
+      couponHint: computed.rejectedCoupon
+        ? "O desconto do plano é mais vantajoso que o cupom, então o cupom não foi aplicado."
+        : null,
+      total: toBRL(computed.total),
+      totalCents: computed.total,
+      insuranceCents: computed.insuranceCents,
+      insurancePercent: computed.insurancePercent,
+      planName: sub?.plan_name ?? null,
+      items: computed.lines.map((l) => ({
+        packageId: l.pkg.id,
+        categoryName: l.pkg.category_name,
+        productName: l.pkg.product_name,
+        quantity: l.qty,
+        unitBase: toBRL(l.base),
+        unitFinal: toBRL(Math.round(l.lineFinal / l.qty)),
+        lineTotal: toBRL(l.lineFinal),
+      })),
+    });
+  } catch (error) {
+    if (error instanceof HttpError) {
+      return c.json({ ok: false, error: error.message }, 200);
+    }
+    throw error;
+  }
+});
+
+app.post("/api/orders", async (c) => {
+  await boot(c.env);
+  const user = await requireUser(c);
+  const body = await c.req.json().catch(() => ({}));
+  const created = await createOrder(user, body);
+  return c.json(created, created.duplicate ? 200 : 201);
+});
+
+app.get("/api/orders", async (c) => {
+  const db = await boot(c.env);
+  const user = await requireUser(c);
+  const rows = await db.all<{ id: string }>(
+    "SELECT id FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 50",
+    user.id,
+  );
+  const orders = [];
+  for (const row of rows) orders.push(await orderWithItems(row.id));
+  return c.json({ orders });
+});
+
+app.get("/api/orders/:code", async (c) => {
+  const db = await boot(c.env);
+  const user = await requireUser(c);
+  const row = await db.first<{ id: string; user_id: string }>(
+    "SELECT id, user_id FROM orders WHERE code = ?",
+    c.req.param("code").toUpperCase(),
+  );
+  if (!row) throw new HttpError(404, "Pedido não encontrado.");
+  if (row.user_id !== user.id && user.role === "user") throw new HttpError(403, "Acesso negado.");
+  return c.json({ order: await orderWithItems(row.id) });
+});
+
+app.post("/api/orders/:code/whatsapp", async (c) => {
+  const db = await boot(c.env);
+  const user = await requireUser(c);
+  const row = await db.first<any>("SELECT * FROM orders WHERE code = ?", c.req.param("code").toUpperCase());
+  if (!row) throw new HttpError(404, "Pedido não encontrado.");
+  if (row.user_id !== user.id && user.role === "user") throw new HttpError(403, "Acesso negado.");
+  const url = whatsappLink((await getSettings()).whatsapp_number, row.whatsapp_message);
+  if (!url) throw new HttpError(400, "WhatsApp comercial não configurado.");
+  await db.run("UPDATE orders SET whatsapp_sent_at = ? WHERE id = ?", now(), row.id);
+  return c.json({ whatsappUrl: url });
+});
+
+/* ------------------------------ subscriptions ----------------------------- */
+
+app.get("/api/subscriptions", async (c) => {
+  await boot(c.env);
+  const user = await requireUser(c);
+  return c.json(await subscriptionPayload(user.id));
+});
+
+app.post("/api/subscriptions/quote", async (c) => {
+  await boot(c.env);
+  const user = await requireUser(c);
+  const body = await c.req.json().catch(() => ({}));
+  return c.json(await quoteUpgrade(user, body.planId));
+});
+
+app.post("/api/subscriptions", async (c) => {
+  await boot(c.env);
+  const user = await requireUser(c);
+  const body = await c.req.json().catch(() => ({}));
+  return c.json(await requestSubscription(user, body.planId), 201);
+});
+
+app.post("/api/subscriptions/upgrade", async (c) => {
+  await boot(c.env);
+  const user = await requireUser(c);
+  const body = await c.req.json().catch(() => ({}));
+  return c.json(await upgradeSubscription(user, body.planId), 201);
+});
+
+app.post("/api/subscriptions/cancel", async (c) => {
+  await boot(c.env);
+  const user = await requireUser(c);
+  return c.json(await cancelSubscription(user));
+});
+
+/* --------------------------------- coupons -------------------------------- */
+
+app.get("/api/coupons/mine", async (c) => {
+  await boot(c.env);
+  const user = await requireUser(c);
+  return c.json(await couponsMine(user.id));
+});
+
+app.post("/api/cart/touch", async (c) => {
+  await boot(c.env);
+  const user = await requireUser(c);
+  const body = await c.req.json().catch(() => ({}));
+  return c.json(await cartTouch(user.id, body?.active === true));
+});
+
 /* --------------------------------- payloads -------------------------------- */
-
-async function subscriptionPayload(db: Db, userId: string) {
-  const [current, pending, history, payments] = await Promise.all([
-    activeSubscription(userId),
-    pendingSubscription(userId),
-    db.all<any>(
-      `SELECT s.*, p.name AS plan_name, p.slug AS plan_slug
-         FROM subscriptions s JOIN subscription_plans p ON p.id = s.plan_id
-        WHERE s.user_id = ? ORDER BY s.created_at DESC LIMIT 40`,
-      userId,
-    ),
-    db.all<any>("SELECT * FROM subscription_payments WHERE user_id = ? ORDER BY created_at DESC LIMIT 40", userId),
-  ]);
-  const pendingPayments = pending
-    ? await db.all<any>(
-        "SELECT * FROM subscription_payments WHERE subscription_id = ? ORDER BY amount_cents DESC",
-        pending.id,
-      )
-    : [];
-
-  return {
-    current: current
-      ? {
-          id: current.id,
-          planName: current.plan_name,
-          planSlug: current.plan_slug,
-          planId: current.plan_id,
-          priceCents: current.price_cents,
-          price: toBRL(current.price_cents),
-          discountPercent: current.discount_percent,
-          status: current.status,
-          startedAt: current.current_period_start,
-          periodEnd: current.current_period_end,
-          nextRenewalAt: current.next_renewal_at,
-          cancelledAt: current.cancelled_at,
-        }
-      : null,
-    pending: pending
-      ? {
-          id: pending.id,
-          planId: pending.plan_id,
-          planName: pending.plan_name,
-          planSlug: pending.plan_slug,
-          changeType: pending.change_type,
-          priceCents: pending.price_cents,
-          price: toBRL(pending.price_cents),
-          status: pending.status,
-          createdAt: pending.created_at,
-          payments: pendingPayments.map((p) => ({
-            id: p.id,
-            amountCents: p.amount_cents,
-            amount: toBRL(p.amount_cents),
-            kind: p.kind,
-            status: p.status,
-            dueAt: p.due_at,
-          })),
-        }
-      : null,
-    history: history.map((h) => ({
-      id: h.id,
-      planName: h.plan_name,
-      planSlug: h.plan_slug,
-      status: h.status,
-      changeType: h.change_type,
-      price: toBRL(h.price_cents),
-      startedAt: h.current_period_start,
-      periodEnd: h.current_period_end,
-      cancelledAt: h.cancelled_at,
-      createdAt: h.created_at,
-    })),
-    payments: payments.map((p) => ({
-      id: p.id,
-      amount: toBRL(p.amount_cents),
-      kind: p.kind,
-      status: p.status,
-      dueAt: p.due_at,
-      paidAt: p.paid_at,
-      createdAt: p.created_at,
-    })),
-  };
-}
 
 app.all("/api/*", (c) => c.json({ error: "Rota não encontrada." }, 404));
 

@@ -239,6 +239,189 @@ for (let i = 0; i < 9; i++) {
 }
 check("limite de tentativas de login", limited === 429, String(limited));
 
+/* ------------------------------- etapa 3 ---------------------------------- */
+
+const buyer = await call("/api/auth/login", { body: { email: EMAIL, password: "NovaSenha2026" } });
+check("login para checkout", buyer.status === 200 && !!buyer.cookie, buyer.text.slice(0, 160));
+const ses = buyer.cookie;
+
+const pkg = sqlite
+  .query(
+    `SELECT pkg.id, pkg.promo_price_cents, pkg.original_price_cents
+       FROM catalog_packages pkg JOIN catalog_products pr ON pr.id = pkg.product_id
+      WHERE pkg.active = 1 ORDER BY pkg.original_price_cents LIMIT 1`,
+  )
+  .get() as any;
+check("pacote do catálogo disponível", !!pkg);
+const unit =
+  pkg.promo_price_cents && pkg.promo_price_cents > 0 && pkg.promo_price_cents < pkg.original_price_cents
+    ? pkg.promo_price_cents
+    : pkg.original_price_cents;
+
+const preview = await call("/api/orders/preview", {
+  body: { items: [{ packageId: pkg.id, quantity: 2 }] },
+  cookie: ses,
+});
+check(
+  "preview calcula o total",
+  preview.status === 200 && preview.body?.ok === true && preview.body?.totalCents === unit * 2,
+  preview.text.slice(0, 300),
+);
+
+const previewBad = await call("/api/orders/preview", {
+  body: { items: [{ packageId: "nao-existe", quantity: 1 }] },
+  cookie: ses,
+});
+check("preview recusa pacote inválido", previewBad.body?.ok === false && !!previewBad.body?.error, previewBad.text);
+
+const anonOrder = await call("/api/orders", { body: { items: [{ packageId: pkg.id, quantity: 1 }] } });
+check("pedido sem sessão 401", anonOrder.status === 401, anonOrder.text);
+
+const IDEM = "teste-idem-123456";
+const created = await call("/api/orders", {
+  body: { items: [{ packageId: pkg.id, quantity: 2 }], insurance: true, idempotencyKey: IDEM },
+  cookie: ses,
+});
+check(
+  "pedido com seguro 201",
+  created.status === 201 &&
+    !!created.body?.order?.code &&
+    created.body?.order?.totalCents === unit * 2 + Math.round((unit * 2 * 15) / 100),
+  created.text.slice(0, 300),
+);
+check("pedido devolve link do WhatsApp", !!created.body?.whatsappUrl, created.text.slice(0, 200));
+const orderCode = created.body?.order?.code;
+
+const dupOrder = await call("/api/orders", {
+  body: { items: [{ packageId: pkg.id, quantity: 2 }], insurance: true, idempotencyKey: IDEM },
+  cookie: ses,
+});
+check(
+  "chave de idempotência devolve o mesmo pedido",
+  dupOrder.status === 200 && dupOrder.body?.duplicate === true && dupOrder.body?.order?.code === orderCode,
+  dupOrder.text.slice(0, 200),
+);
+
+const list = await call("/api/orders", { cookie: ses });
+check("lista de pedidos traz o pedido", list.status === 200 && list.body?.orders?.[0]?.code === orderCode, list.text.slice(0, 200));
+
+const one = await call(`/api/orders/${orderCode}`, { cookie: ses });
+check("pedido por código", one.status === 200 && one.body?.order?.items?.length === 1, one.text.slice(0, 200));
+
+const otherUser = await call(`/api/orders/${orderCode}`, { cookie: argonAgain.cookie });
+check("pedido de outro usuário 403", otherUser.status === 403, otherUser.text);
+
+const wa = await call(`/api/orders/${orderCode}/whatsapp`, { method: "POST", cookie: ses });
+check("link do WhatsApp do pedido", wa.status === 200 && !!wa.body?.whatsappUrl, wa.text.slice(0, 200));
+
+sqlite
+  .query(
+    `INSERT INTO coupons (id, code, type, value, max_uses, max_uses_per_user, min_purchase_cents, eligible,
+       requires_approval, first_purchase_only, status, created_at)
+     VALUES ('cupom-10','TESTE10','percent',10,NULL,1,0,'all',0,0,'active',?)`,
+  )
+  .run(t);
+
+const couponPreview = await call("/api/orders/preview", {
+  body: { items: [{ packageId: pkg.id, quantity: 2 }], couponCode: "teste10" },
+  cookie: ses,
+});
+check(
+  "cupom aparece no preview",
+  couponPreview.body?.ok === true &&
+    couponPreview.body?.couponCode === "TESTE10" &&
+    couponPreview.body?.totalCents < couponPreview.body?.subtotalCents,
+  couponPreview.text.slice(0, 300),
+);
+
+const couponOrder = await call("/api/orders", {
+  body: { items: [{ packageId: pkg.id, quantity: 1 }], couponCode: "TESTE10" },
+  cookie: ses,
+});
+check("pedido com cupom 201", couponOrder.status === 201, couponOrder.text.slice(0, 250));
+const redemptions = sqlite.query("SELECT COUNT(*) c FROM coupon_redemptions WHERE coupon_id = 'cupom-10'").get() as any;
+check("cupom registra o resgate", redemptions.c === 1, String(redemptions.c));
+
+const reuseCoupon = await call("/api/orders/preview", {
+  body: { items: [{ packageId: pkg.id, quantity: 1 }], couponCode: "TESTE10" },
+  cookie: ses,
+});
+check("cupom de uso único é recusado depois", reuseCoupon.body?.ok === false, reuseCoupon.text.slice(0, 200));
+
+const plan = sqlite
+  .query("SELECT id, price_cents FROM subscription_plans WHERE active = 1 AND archived = 0 ORDER BY price_cents LIMIT 1")
+  .get() as any;
+check("plano disponível", !!plan);
+
+const requested = await call("/api/subscriptions", { body: { planId: plan.id }, cookie: ses });
+check(
+  "assinatura registrada como pendente",
+  requested.status === 201 && requested.body?.subscription?.pending?.planId === plan.id,
+  requested.text.slice(0, 250),
+);
+check(
+  "assinatura pendente gera pagamento",
+  requested.body?.subscription?.pending?.payments?.[0]?.amountCents === plan.price_cents,
+  requested.text.slice(0, 250),
+);
+
+const requestedAgain = await call("/api/subscriptions", { body: { planId: plan.id }, cookie: ses });
+check("assinatura duplicada 409", requestedAgain.status === 409, requestedAgain.text);
+
+const subs = await call("/api/subscriptions", { cookie: ses });
+check("assinatura aparece na consulta", subs.status === 200 && subs.body?.pending?.planId === plan.id, subs.text.slice(0, 250));
+
+const quote = await call("/api/subscriptions/quote", { body: { planId: plan.id }, cookie: ses });
+check("quote exige plano ativo", quote.status === 400, quote.text);
+
+const cancel = await call("/api/subscriptions/cancel", { method: "POST", cookie: ses });
+check("cancelar sem plano ativo 400", cancel.status === 400, cancel.text);
+
+sqlite
+  .query(
+    `INSERT INTO coupons (id, code, type, value, max_uses, max_uses_per_user, min_purchase_cents, eligible,
+       requires_approval, first_purchase_only, status, distribution, eligibility_json, created_at, released_at)
+     VALUES ('cupom-geral','GERAL5','percent',5,NULL,1,0,'all',0,0,'released','general','{"minLevel":1}',?,?)`,
+  )
+  .run(t, t);
+
+const mine = await call("/api/coupons/mine", { cookie: ses });
+check(
+  "cupons/mine libera cupom geral",
+  mine.status === 200 && mine.body?.coupons?.some((c: any) => c.code === "GERAL5"),
+  mine.text.slice(0, 300),
+);
+
+const touch = await call("/api/cart/touch", { body: { active: true }, cookie: ses });
+check("cart/touch registra o carrinho", touch.status === 200 && touch.body?.ok === true, touch.text.slice(0, 200));
+
+sqlite
+  .query("UPDATE cart_activity SET started_at = ? WHERE user_id = (SELECT id FROM profiles WHERE email = ?)")
+  .run(new Date(Date.now() - 49 * 3_600_000).toISOString(), EMAIL);
+const touch2 = await call("/api/cart/touch", { body: { active: true }, cookie: ses });
+check(
+  "carrinho parado libera o cupom de 2%",
+  touch2.body?.unlocked === true && touch2.body?.coupon?.code === "CARRINHO2",
+  touch2.text.slice(0, 200),
+);
+
+const mine2 = await call("/api/coupons/mine", { cookie: ses });
+check(
+  "cupom do carrinho aparece em cupons/mine",
+  mine2.body?.coupons?.some((c: any) => c.code === "CARRINHO2"),
+  mine2.text.slice(0, 300),
+);
+
+const cartPreview = await call("/api/orders/preview", {
+  body: { items: [{ packageId: pkg.id, quantity: 1 }], couponCode: "CARRINHO2" },
+  cookie: ses,
+});
+check(
+  "cupom do carrinho aplica no checkout",
+  cartPreview.body?.ok === true && cartPreview.body?.couponCode === "CARRINHO2",
+  cartPreview.text.slice(0, 250),
+);
+
 /* --------------------------------- fim ------------------------------------ */
 
 sqlite.close();
