@@ -7,7 +7,9 @@ O backend antigo (`server/`) continua no ar e não depende desta pasta.
 
 - [x] Etapa 1 — camada de banco assíncrona (`db.ts`) e rotas públicas de leitura
       (`/api/health`, `/api/bootstrap`). D1 com schema e dados de catálogo.
-- [ ] Etapa 2 — autenticação (login, sessão, cadastro, perfil)
+- [x] Etapa 2 — cadastro, login, sessão por cookie, perfil e troca de senha
+      (`/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`,
+      `PATCH /api/auth/profile`, `PATCH /api/auth/instagram`, `POST /api/auth/password`)
 - [ ] Etapa 3 — pedidos, assinaturas e cupons
 - [ ] Etapa 4 — gamificação, colaboradores e prêmio mensal
 - [ ] Etapa 5 — admin
@@ -18,6 +20,8 @@ O backend antigo (`server/`) continua no ar e não depende desta pasta.
 | Arquivo | Função |
 | --- | --- |
 | `db.ts` | Camada assíncrona sobre D1 (`all`, `first`, `run`, `exec`). |
+| `auth.ts` | Sessão por cookie, validadores, limite de tentativas e auditoria. |
+| `passwords.ts` | Verificação argon2id (contas antigas) e PBKDF2 (contas novas). |
 | `core.ts` | Regras públicas portadas (settings, catálogo, planos, preços). |
 | `index.ts` | Worker Hono: rotas `/api/*` e entrega dos assets do site. |
 | `generated.ts` | Gerado: schema e seed vindos do SQLite atual. Não vai para o git. |
@@ -40,3 +44,20 @@ atual continuar no ar.
 - A D1 não aceita várias instruções no mesmo comando (`exec` divide por linha).
   Por isso `Db.exec` usa `prepare().run()`.
 - Cada consulta é uma ida ao banco. Use `Promise.all` em consultas independentes.
+
+## Senhas na borda
+
+Medido no Workers de preview (m=65536, t=2, p=1, 64 MiB):
+
+- Uma verificação argon2id por requisição funciona: 8 de 8 chamadas com 200.
+- **Duas** verificações na mesma requisição derrubam a instância (502). O login
+  faz só uma.
+- `performance.now()` fica congelado em CPU, então a medição confiável é o tempo
+  de parede: ~0,9 s no computador local.
+
+Regras:
+
+- Conta nova: PBKDF2-SHA256 com 100.000 iterações. O Workers recusa mais que isso.
+- Conta antiga: verificação argon2id e rehash para PBKDF2 no login seguinte.
+- Conta com autenticador (2FA) não entra nesta versão: o login devolve 409.
+  Nunca emitimos sessão sem o segundo fator.

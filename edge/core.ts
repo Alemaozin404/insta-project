@@ -118,6 +118,15 @@ export async function activeSubscription(userId: string | null | undefined): Pro
   return sub;
 }
 
+export async function pendingSubscription(userId: string): Promise<Subscription | null> {
+  return D.first<Subscription>(
+    `SELECT s.*, p.name AS plan_name, p.slug AS plan_slug, p.insurance_percent AS insurance_percent
+       FROM subscriptions s JOIN subscription_plans p ON p.id = s.plan_id
+      WHERE s.user_id = ? AND s.status = 'pending_payment' LIMIT 1`,
+    userId,
+  );
+}
+
 export type Plan = {
   id: string;
   slug: string;
@@ -220,10 +229,10 @@ export function pricePackage(pkg: PackageRow, sub: Subscription | null) {
   return { base, discountPercent, discountCents, final: base - discountCents };
 }
 
-export async function buildCatalog(user: User | null) {
+export async function buildCatalog(user: User | null, knownSub?: Subscription | null) {
   // A D1 cobra uma ida ao banco por consulta: rodar em paralelo corta a latência.
   const [sub, categories, products, packages] = await Promise.all([
-    activeSubscription(user?.id),
+    knownSub === undefined ? activeSubscription(user?.id) : Promise.resolve(knownSub),
     D.all<any>("SELECT * FROM catalog_categories WHERE active = 1 ORDER BY sort_order, name"),
     D.all<any>("SELECT * FROM catalog_products WHERE active = 1 ORDER BY sort_order, name"),
     D.all<PackageRow>("SELECT * FROM catalog_packages WHERE active = 1 ORDER BY quantity, sort_order"),
