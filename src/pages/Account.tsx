@@ -69,18 +69,15 @@ export default function Account() {
   const [confirmCancel, setConfirmCancel] = useState(false);
 
   const loadData = useCallback(async () => {
-    try {
-      const [me, myOrders, mine] = await Promise.all([
-        api<{ subscription: SubscriptionPayload }>("/auth/me"),
-        api<{ orders: OrderView[] }>("/orders"),
-        api<{ collaborator: CollaboratorView | null }>("/collaborator/me"),
-      ]);
-      setSub(me.subscription);
-      setOrders(myOrders.orders);
-      setCollab(mine.collaborator);
-    } catch {
-      setOrders([]);
-    }
+    // Uma rota fora do ar não pode esvaziar as outras abas.
+    const [me, myOrders, mine] = await Promise.allSettled([
+      api<{ subscription: SubscriptionPayload }>("/auth/me"),
+      api<{ orders: OrderView[] }>("/orders"),
+      api<{ collaborator: CollaboratorView | null }>("/collaborator/me"),
+    ]);
+    if (me.status === "fulfilled") setSub(me.value.subscription);
+    setOrders(myOrders.status === "fulfilled" ? myOrders.value.orders : []);
+    setCollab(mine.status === "fulfilled" ? mine.value.collaborator : null);
   }, []);
 
   useEffect(() => {
@@ -93,6 +90,11 @@ export default function Account() {
   useEffect(() => {
     document.title = `Minha conta · ${boot?.settings.platformName ?? "postsallay"}`;
   }, [boot]);
+
+  // Precisa ficar antes dos returns: a ordem dos hooks não pode mudar entre renders.
+  useEffect(() => {
+    if (tab === "colaborador" && collab?.award && !collab.award.collectedAt) setAwardOpen(true);
+  }, [tab, collab?.award]);
 
   if (loading) {
     return (
@@ -203,10 +205,6 @@ export default function Account() {
       toast(err instanceof ApiError ? err.message : "Não foi possível marcar a mensagem.", "error");
     }
   };
-
-  useEffect(() => {
-    if (tab === "colaborador" && collab?.award && !collab.award.collectedAt) setAwardOpen(true);
-  }, [tab, collab?.award]);
 
   const collectAward = async () => {
     setCollectingAward(true);

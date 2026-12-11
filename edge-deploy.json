@@ -8,6 +8,6 @@
       "path": "./edge-build/worker.js"
     }
   ],
-  "assetsDirectory": "./freebuff-sites-build/assets",
+  "assetsDirectory": "./edge-site",
   "spa": true
 }

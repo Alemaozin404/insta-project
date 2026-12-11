@@ -14,3 +14,4 @@ data/
 # API de borda: dados e build gerados
 edge/generated.ts
 edge-build/
+edge-site/

@@ -34,10 +34,16 @@ O backend antigo (`server/`) continua no ar e não depende desta pasta.
 bun edge/scripts/gen.ts        # atualiza schema e seed
 bun edge/scripts/local-test.ts # testes locais
 bun build edge/index.ts --target browser --format esm --outfile edge-build/worker.js
+
+# site (front): gera dist e copia para a pasta sem arquivos internos
+bun x vite build
+rm -rf edge-site && mkdir edge-site && cp -r dist/. edge-site/ && rm -f edge-site/.nojekyll
 ```
 
 O deploy usa `edge-deploy.json` no ambiente **preview** do site, para o site
-atual continuar no ar.
+atual continuar no ar. O `assetsDirectory` é `./edge-site`: o Sites envia o
+conteúdo dessa pasta para a raiz, então ela precisa ter `index.html` e
+`assets/`. Arquivos ocultos, como `.nojekyll`, fazem o deploy falhar.
 
 ## Atenção
 
