@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useApp, useCart, useToast } from "@/lib/store";
-import { dateBR, money } from "@/lib/api";
+import { money } from "@/lib/api";
 import type { Popup } from "@/lib/types";
 import { Icon, InstagramIcon, LogoMark, WhatsAppIcon } from "./icons";
-import { Alert, Button, Modal } from "./ui";
+import { Alert, Button } from "./ui";
+import { CinemaPopup } from "./CinemaPopup";
 import { PaugeAssistant } from "@/lib/pauge";
+import { UmeeHost } from "@/lib/umee";
 
 /* ---------------------------------- header --------------------------------- */
 
@@ -16,6 +19,36 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
   const [menu, setMenu] = useState(false);
   const [account, setAccount] = useState(false);
   const location = useLocation();
+  const navRef = useRef<HTMLElement>(null);
+  const [navPill, setNavPill] = useState({ left: 0, top: 0, width: 0, height: 0, opacity: 0 });
+  const moveNavPill = (el: HTMLElement | null) => {
+    const nav = navRef.current;
+    if (!nav || !el) {
+      setNavPill((p) => ({ ...p, opacity: 0 }));
+      return;
+    }
+    const nr = nav.getBoundingClientRect();
+    const er = el.getBoundingClientRect();
+    const px = 14;
+    const py = 6;
+    setNavPill({
+      left: er.left - nr.left - px,
+      top: er.top - nr.top - py,
+      width: er.width + px * 2,
+      height: er.height + py * 2,
+      opacity: 1,
+    });
+  };
+  const resetNavPill = () => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const active = nav.querySelector('a[aria-current="page"]') as HTMLElement | null;
+    moveNavPill(active);
+  };
+  useEffect(() => {
+    const id = window.setTimeout(() => resetNavPill(), 60);
+    return () => window.clearTimeout(id);
+  }, [location.pathname, boot]);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -29,6 +62,21 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
     setMenu(false);
     setAccount(false);
   }, [location.pathname]);
+
+  // menu mobile: trava o scroll do fundo e fecha com Esc
+  useEffect(() => {
+    if (!menu) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenu(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [menu]);
 
   const settings = boot?.settings;
   const user = boot?.user;
@@ -62,18 +110,43 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
               <LogoMark className="h-8 w-8" />
             )}
             <span className="font-display text-[0.95rem] font-extrabold tracking-[0.22em] text-white">
-              {settings?.platformName ?? "CINEFLUX"}
+              {settings?.platformName ?? "postsallay"}
             </span>
           </Link>
 
-          <nav className="hidden items-center gap-7 md:flex">
+          <nav
+            ref={navRef}
+            onMouseLeave={resetNavPill}
+            className="relative hidden items-center gap-7 md:flex"
+          >
+            <span
+              aria-hidden
+              className="pointer-events-none absolute rounded-full border border-white/20 bg-white/[0.09] shadow-[0_0_0_1px_rgba(255,255,255,0.04),0_8px_24px_-12px_rgba(129,46,255,0.6)] backdrop-blur-md transition-all duration-300 ease-out"
+              style={{
+                left: navPill.left,
+                top: navPill.top,
+                width: navPill.width,
+                height: navPill.height,
+                opacity: navPill.opacity,
+              }}
+            />
             {links.map((link) => (
-              <NavLink key={link.to} to={link.to} end={link.end} className="nav-link">
+              <NavLink
+                key={link.to}
+                to={link.to}
+                end={link.end}
+                className="nav-link relative z-10"
+                onMouseEnter={(e) => moveNavPill(e.currentTarget)}
+              >
                 {({ isActive }) => <span data-active={isActive}>{link.label}</span>}
               </NavLink>
             ))}
             {isAdmin && (
-              <Link to="/admin" className="nav-link flex items-center gap-1.5 text-flame">
+              <Link
+                to="/admin"
+                className="nav-link relative z-10 flex items-center gap-1.5 text-flame"
+                onMouseEnter={(e) => moveNavPill(e.currentTarget)}
+              >
                 <Icon name="shield" className="h-3.5 w-3.5" /> Painel
               </Link>
             )}
@@ -98,15 +171,15 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
               <div className="relative hidden sm:block">
                 <button
                   onClick={() => setAccount((v) => !v)}
-                  className="flex h-10 items-center gap-2 rounded-full border border-white/10 bg-white/5 pl-1 pr-3 text-sm transition hover:border-white/20"
+                  className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/5 transition hover:border-white/20"
                   aria-haspopup="menu"
                   aria-expanded={account}
+                  aria-label="Abrir menu da conta"
+                  title="Minha conta"
                 >
                   <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-violet/70 to-pink/60 text-xs font-bold">
                     {user.name.slice(0, 1).toUpperCase()}
                   </span>
-                  <span className="max-w-24 truncate text-xs font-medium">{user.name.split(" ")[0]}</span>
-                  <Icon name="chevronDown" className="h-3.5 w-3.5 text-mist" />
                 </button>
                 {account && (
                   <>
@@ -114,7 +187,7 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
                     <div
                       className="absolute right-0 top-12 z-50 w-60 overflow-hidden rounded-2xl border border-white/12 bg-[#120c20] p-1.5 shadow-[0_30px_80px_-20px_rgba(0,0,0,.9)]"
                       role="menu"
-                      style={{ animation: "fadeUp .2s ease both" }}
+                      style={{ animation: "floatIn .2s ease both" }}
                     >
                       <div className="px-3 py-2.5">
                         <p className="truncate text-sm font-semibold">{user.name}</p>
@@ -133,11 +206,11 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
                       >
                         <Icon name="user" className="h-4 w-4" /> Minha conta
                       </Link>
-                      <Link
-                        to="/conta#pedidos"
-                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-white/80 hover:bg-white/6 hover:text-white"
-                      >
+                                            <Link to="/conta#pedidos" className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-white/80 hover:bg-white/6 hover:text-white">
                         <Icon name="box" className="h-4 w-4" /> Meus pedidos
+                      </Link>
+                      <Link to="/progresso" className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-white/80 hover:bg-white/6 hover:text-white">
+                        <Icon name="crown" className="h-4 w-4" /> Meu progresso
                       </Link>
                       {isAdmin && (
                         <Link
@@ -173,8 +246,10 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
 
             <button
               onClick={() => setMenu(true)}
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/5 md:hidden"
+              className="mnav-trigger md:hidden"
               aria-label="Abrir menu"
+              aria-haspopup="dialog"
+              aria-expanded={menu}
             >
               <Icon name="menu" className="h-5 w-5" />
             </button>
@@ -183,53 +258,106 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
       </header>
 
       {menu && (
-        <div className="fixed inset-0 z-60 md:hidden">
-          <div className="absolute inset-0 bg-ink/85 backdrop-blur-md" onClick={() => setMenu(false)} />
-          <div
-            className="absolute inset-y-0 right-0 flex w-[85%] max-w-sm flex-col border-l border-white/10 bg-[#0d0918] p-6"
-            style={{ animation: "fadeUp .25s cubic-bezier(.22,.61,.36,1) both" }}
-          >
-            <div className="mb-8 flex items-center justify-between">
-              <span className="font-display text-sm font-extrabold tracking-[0.22em]">
-                {settings?.platformName ?? "CINEFLUX"}
-              </span>
+        <div className="mnav-root md:hidden" role="dialog" aria-modal="true" aria-label="Menu de navegação">
+          <div className="mnav-backdrop" onClick={() => setMenu(false)} aria-hidden="true" />
+          <div className="mnav-aurora" aria-hidden="true" />
+          <div className="mnav-grain" aria-hidden="true" />
+
+          <div className="mnav-panel">
+            <div className="mnav-head">
+              <Link to="/" onClick={() => setMenu(false)} className="mnav-brand">
+                {settings?.logoUrl ? (
+                  <img src={settings.logoUrl} alt="" className="h-8 w-auto object-contain" />
+                ) : (
+                  <LogoMark className="h-8 w-8" />
+                )}
+                <span className="mnav-brand-text">
+                  <span className="mnav-brand-name">{settings?.platformName ?? "postsallay"}</span>
+                  <span className="mnav-brand-sub">experiência cinematográfica</span>
+                </span>
+              </Link>
               <button
+                type="button"
                 onClick={() => setMenu(false)}
-                className="rounded-full border border-white/10 bg-white/5 p-2"
+                className="mnav-close"
                 aria-label="Fechar menu"
               >
                 <Icon name="close" className="h-4 w-4" />
               </button>
             </div>
 
-            <nav className="flex flex-col gap-1">
-              {links.map((link) => (
-                <Link
+            <div className="mnav-film" aria-hidden="true">
+              {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((hole) => (
+                <i key={hole} />
+              ))}
+            </div>
+
+            <nav className="mnav-nav" aria-label="Navegação principal">
+              <p className="mnav-eyebrow">
+                <span className="mnav-eyebrow-line" />
+                sessão
+              </p>
+
+              {links.map((link, i) => (
+                <NavLink
                   key={link.to}
                   to={link.to}
-                  className="flex items-center justify-between rounded-xl px-3 py-3 text-base font-medium text-white/85 hover:bg-white/6"
+                  end={link.end}
+                  onClick={() => setMenu(false)}
+                  className={({ isActive }) => `mnav-link${isActive ? " is-active" : ""}`}
+                  style={{ "--i": i } as CSSProperties}
                 >
-                  {link.label}
-                  <Icon name="chevronRight" className="h-4 w-4 text-mist" />
-                </Link>
+                  <span className="mnav-index">{String(i + 1).padStart(2, "0")}</span>
+                  <span className="mnav-label">{link.label}</span>
+                  <Icon name="arrowRight" className="mnav-arrow" />
+                </NavLink>
               ))}
-              {isAdmin && (
-                <Link
-                  to="/admin"
-                  className="flex items-center justify-between rounded-xl px-3 py-3 text-base font-medium text-flame hover:bg-flame/10"
+
+              {user && (
+                <NavLink
+                  to="/progresso"
+                  onClick={() => setMenu(false)}
+                  className={({ isActive }) => `mnav-link${isActive ? " is-active" : ""}`}
+                  style={{ "--i": links.length } as CSSProperties}
                 >
-                  Painel administrativo
-                  <Icon name="chevronRight" className="h-4 w-4" />
-                </Link>
+                  <span className="mnav-index">{String(links.length + 1).padStart(2, "0")}</span>
+                  <span className="mnav-label">Meu progresso</span>
+                  <Icon name="arrowRight" className="mnav-arrow" />
+                </NavLink>
+              )}
+
+              {isAdmin && (
+                <NavLink
+                  to="/admin"
+                  onClick={() => setMenu(false)}
+                  className={({ isActive }) => `mnav-link mnav-link-admin${isActive ? " is-active" : ""}`}
+                  style={{ "--i": links.length + (user ? 1 : 0) } as CSSProperties}
+                >
+                  <span className="mnav-index">
+                    <Icon name="shield" className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="mnav-label">Painel administrativo</span>
+                  <Icon name="arrowRight" className="mnav-arrow" />
+                </NavLink>
               )}
             </nav>
 
-            <div className="mt-auto space-y-3 border-t border-white/8 pt-6">
+            <div className="mnav-foot">
               {user ? (
                 <>
-                  <p className="text-xs text-mist">
-                    Conectado como <span className="text-white">{user.email}</span>
-                  </p>
+                  <div className="mnav-user">
+                    <span className="mnav-avatar">{user.name.slice(0, 1).toUpperCase()}</span>
+                    <span className="mnav-user-info">
+                      <span className="mnav-user-name">{user.name}</span>
+                      <span className="mnav-user-mail">{user.email}</span>
+                    </span>
+                    {boot?.subscription && (
+                      <span className="chip chip-violet shrink-0">
+                        <Icon name="crown" className="h-3 w-3" />
+                        {boot.subscription.planName}
+                      </span>
+                    )}
+                  </div>
                   <Button
                     variant="ghost"
                     block
@@ -245,10 +373,10 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
                 </>
               ) : (
                 <>
-                  <Link to="/entrar" className="btn btn-ghost btn-block">
+                  <Link to="/entrar" onClick={() => setMenu(false)} className="btn btn-ghost btn-block">
                     Entrar
                   </Link>
-                  <Link to="/criar-conta" className="btn btn-primary btn-block">
+                  <Link to="/criar-conta" onClick={() => setMenu(false)} className="btn btn-primary btn-block">
                     Criar conta
                   </Link>
                 </>
@@ -280,7 +408,7 @@ export function Footer() {
                 <LogoMark className="h-8 w-8" />
               )}
               <span className="font-display text-sm font-extrabold tracking-[0.22em]">
-                {settings?.platformName ?? "CINEFLUX"}
+                {settings?.platformName ?? "postsallay"}
               </span>
             </div>
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-mist">
@@ -388,7 +516,7 @@ export function Footer() {
 
         <div className="mt-12 flex flex-col gap-3 border-t border-white/8 pt-6 text-[0.72rem] text-mist sm:flex-row sm:items-center sm:justify-between">
           <p>
-            © {year} {settings?.platformName ?? "CINEFLUX"}. Todos os direitos reservados.
+            © {year} {settings?.platformName ?? "postsallay"}. Todos os direitos reservados.
           </p>
           <p>
             Pedidos são registrados no sistema e confirmados por atendimento humano. Nenhuma cobrança é feita
@@ -403,7 +531,7 @@ export function Footer() {
 /* -------------------------------- cart drawer ------------------------------ */
 
 export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { lines, subtotalCents, setQty, remove, count } = useCart();
+  const { lines, subtotalCents, setQty, remove, count, recoveryCoupon } = useCart();
   const { boot } = useApp();
   const toast = useToast();
   const navigate = useNavigate();
@@ -429,7 +557,7 @@ export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => vo
       <div className="absolute inset-0 bg-ink/80 backdrop-blur-sm" onClick={onClose} />
       <aside
         className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col border-l border-white/10 bg-[#0c0817]"
-        style={{ animation: "fadeUp .3s cubic-bezier(.22,.61,.36,1) both" }}
+        style={{ animation: "floatIn .3s cubic-bezier(.22,.61,.36,1) both" }}
         aria-label="Carrinho"
       >
         <div className="flex items-center justify-between border-b border-white/8 px-5 py-4">
@@ -525,6 +653,22 @@ export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => vo
 
         {lines.length > 0 && (
           <div className="border-t border-white/8 bg-black/25 px-5 py-4">
+            {recoveryCoupon && (
+              <button
+                onClick={() => {
+                  onClose();
+                  navigate(`/checkout?cupom=${recoveryCoupon.code}`);
+                }}
+                className="mb-3 flex w-full items-center gap-3 rounded-2xl border border-[#9df3cd]/30 bg-[#9df3cd]/10 p-3 text-left transition hover:border-[#9df3cd]/50"
+              >
+                <Icon name="gift" className="h-4 w-4 shrink-0 text-[#9df3cd]" />
+                <span className="text-[0.72rem] leading-snug text-[#c9f7e5]">
+                  <strong className="font-semibold">Cupom de {recoveryCoupon.value}% liberado</strong> — seu carrinho está
+                  parado há mais de 2 dias. Use <strong className="tracking-wider">{recoveryCoupon.code}</strong>.
+                </span>
+                <Icon name="chevronRight" className="ml-auto h-3.5 w-3.5 shrink-0 text-[#9df3cd]" />
+              </button>
+            )}
             {savings > 0 && (
               <div className="mb-2 flex items-center justify-between text-xs text-[#9df3cd]">
                 <span>Economia da assinatura</span>
@@ -568,7 +712,7 @@ export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => vo
 
 /* -------------------------------- popup host ------------------------------- */
 
-const seenKey = (id: string) => `cineflux_popup_${id}`;
+const seenKey = (id: string) => `postsallay_popup_${id}`;
 
 function shouldShow(popup: Popup): boolean {
   if (popup.frequency === "always") return true;
@@ -637,31 +781,14 @@ export function PopupHost() {
   return (
     <>
       {current && (
-        <Modal open onClose={() => close(current)} size="md" title={current.title} description={current.description ?? undefined}>
-          {current.imageUrl && (
-            <img src={current.imageUrl} alt="" className="mb-5 w-full rounded-2xl border border-white/10 object-cover" />
-          )}
-          <div className="flex flex-col gap-2 sm:flex-row">
-            {current.ctaLabel && (
-              <Button block size="lg" onClick={() => go(current)} iconRight="arrowRight">
-                {current.ctaLabel}
-              </Button>
-            )}
-            <Button variant="ghost" size="lg" block onClick={() => close(current)}>
-              Agora não
-            </Button>
-          </div>
-          {current.endsAt && (
-            <p className="mt-3 text-center text-[0.7rem] text-mist">Válido até {dateBR(current.endsAt)}</p>
-          )}
-        </Modal>
+        <CinemaPopup popup={current} onClose={() => close(current)} onGo={() => go(current)} />
       )}
 
       {banner && !current && (
         <div className="fixed bottom-4 left-1/2 z-90 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 sm:left-6 sm:translate-x-0">
           <div
             className="flex items-start gap-3 rounded-2xl border border-violet/35 bg-[#140c26]/95 p-4 shadow-[0_25px_70px_-20px_rgba(129,46,255,.7)] backdrop-blur-xl"
-            style={{ animation: "fadeUp .4s cubic-bezier(.22,.61,.36,1) both" }}
+            style={{ animation: "floatIn .4s cubic-bezier(.22,.61,.36,1) both" }}
           >
             <div className="rounded-xl bg-gradient-to-br from-violet to-pink p-2 text-white">
               <Icon name="megaphone" className="h-4 w-4" />
@@ -690,21 +817,93 @@ export function PopupHost() {
 export function SiteLayout() {
   const [cartOpen, setCartOpen] = useState(false);
   const location = useLocation();
+  const { boot } = useApp();
+  const isAdminOrCeo = boot?.user?.role === "admin" || boot?.user?.role === "superadmin";
+
+  // cortina de entrada, exibida uma única vez por sessão (desativada se o
+  // usuário pediu menos movimento)
+  const [curtain, setCurtain] = useState(() => {
+    try {
+      return !sessionStorage.getItem("postsallay-entered");
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    if (!curtain) return;
+    const t = window.setTimeout(() => {
+      setCurtain(false);
+      try {
+        sessionStorage.setItem("postsallay-entered", "1");
+      } catch {
+        /* ignore */
+      }
+    }, 5000);
+    return () => window.clearTimeout(t);
+  }, [curtain]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
   }, [location.pathname]);
 
+  useEffect(() => {
+    const main = document.querySelector("main");
+    if (!main) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) {
+            e.target.classList.add("is-visible");
+            io.unobserve(e.target);
+          }
+        }
+      },
+      { threshold: 0.12, rootMargin: "0px 0px -40px 0px" },
+    );
+    const revealAll = () => {
+      const sections = Array.from(main.querySelectorAll("section"));
+      sections.forEach((el, i) => {
+        // painéis fixos (ex.: filtro do catálogo) não devem entrar no
+        // sistema de scroll-reveal: precisam ficar sempre visíveis
+        if (el.classList.contains("cine-panel") || el.querySelector(":scope > .cine-panel") || el.querySelector(".cine-panel")) return;
+        if (!el.classList.contains("reveal")) el.classList.add("reveal");
+        if (!el.style.getPropertyValue("--reveal-delay"))
+          (el as HTMLElement).style.setProperty("--reveal-delay", `${Math.min(i, 6) * 70}ms`);
+        if (!el.classList.contains("is-visible")) io.observe(el);
+      });
+    };
+    revealAll();
+    const mo = new MutationObserver(() => revealAll());
+    mo.observe(main, { childList: true, subtree: true });
+    return () => {
+      mo.disconnect();
+      io.disconnect();
+    };
+  }, [location.pathname]);
+
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-screen flex-col overflow-x-clip">
+      {curtain && (
+        <div className="site-curtain" aria-hidden="true">
+          <div className="site-curtain-vignette" />
+          <div className="site-curtain-grain" />
+          <div className="site-curtain-content">
+            <span className="site-curtain-eyebrow">apresenta</span>
+            <h1 className="site-curtain-title">postsallay</h1>
+            <span className="site-curtain-tag">A experiência cinematográfica que você merece</span>
+            <div className="site-curtain-bar" />
+          </div>
+        </div>
+      )}
       <Header onOpenCart={() => setCartOpen(true)} />
-      <main key={location.pathname} className="flex-1" style={{ animation: "fadeUp .45s cubic-bezier(.22,.61,.36,1) both" }}>
+      <main key={location.pathname} className="flex-1" style={{ animation: "floatIn .45s cubic-bezier(.22,.61,.36,1) both" }}>
         <Outlet context={{ openCart: () => setCartOpen(true) }} />
       </main>
       <Footer />
       <CartDrawer open={cartOpen} onClose={() => setCartOpen(false)} />
       <PopupHost />
-      <PaugeAssistant />
+      {isAdminOrCeo && <PaugeAssistant />}
+      <UmeeHost />
     </div>
   );
 }

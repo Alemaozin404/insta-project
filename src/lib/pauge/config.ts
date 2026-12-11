@@ -62,7 +62,7 @@ export const DEFAULT_PAUGE_CONFIG: PaugeConfig = {
     'a,button,[role="button"],input,select,textarea,summary,[tabindex]:not([tabindex="-1"])',
   pollMs: 1_500,
   persist: true,
-  storageKey: "cineflux:pauge:v1",
+  storageKey: "postsallay:pauge:v1",
   guides: {},
   resolve: {},
 };

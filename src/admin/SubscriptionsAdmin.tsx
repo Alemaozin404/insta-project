@@ -19,6 +19,9 @@ type SubRow = {
   userName: string;
   email: string;
   planName: string;
+  benefits: string[];
+  discountPercent: number;
+  insurancePercent: number;
   status: string;
   changeType: string;
   price: string;
@@ -45,6 +48,7 @@ export default function SubscriptionsAdmin() {
   const [pendingPay, setPendingPay] = useState<string | null>(null);
   const [pendingActivate, setPendingActivate] = useState<SubRow | null>(null);
   const [pendingCancel, setPendingCancel] = useState<SubRow | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<SubRow | null>(null);
 
   const rows = (data?.subscriptions ?? []).filter((s) => !filter || s.status === filter);
 
@@ -98,6 +102,7 @@ export default function SubscriptionsAdmin() {
               <tr>
                 <th>Cliente</th>
                 <th>Plano</th>
+                <th>Benefícios</th>
                 <th>Tipo</th>
                 <th>Status</th>
                 <th>Período</th>
@@ -117,6 +122,23 @@ export default function SubscriptionsAdmin() {
                     <td>
                       <p className="font-medium">{sub.planName}</p>
                       <p className="text-[0.66rem] text-mist">{sub.price}/mês</p>
+                    </td>
+                    <td>
+                      {sub.benefits.length === 0 ? (
+                        <span className="text-[0.7rem] text-mist">—</span>
+                      ) : (
+                        <ul className="max-w-[17rem] space-y-0.5">
+                          {sub.benefits.slice(0, 3).map((b) => (
+                            <li key={b} className="flex items-start gap-1 text-[0.66rem] leading-snug text-white/75">
+                              <Icon name="check" className="mt-0.5 h-2.5 w-2.5 shrink-0 text-[#5ee7b0]" strokeWidth={2.5} />
+                              {b}
+                            </li>
+                          ))}
+                          {sub.benefits.length > 3 && (
+                            <li className="text-[0.6rem] text-mist">+{sub.benefits.length - 3} em Detalhes</li>
+                          )}
+                        </ul>
+                      )}
                     </td>
                     <td className="capitalize text-mist">{sub.changeType}</td>
                     <td>
@@ -168,6 +190,13 @@ export default function SubscriptionsAdmin() {
                             Cancelar
                           </Button>
                         )}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setPendingDelete(sub)}
+                        >
+                          Apagar
+                        </Button>
                       </div>
                     </td>
                   </tr>
@@ -203,6 +232,32 @@ export default function SubscriptionsAdmin() {
               <p className="flex justify-between gap-3">
                 <span className="text-mist">Fim do período</span>
                 <span>{dateBR(detail.periodEnd)}</span>
+              </p>
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
+              <p className="mb-2 text-[0.7rem] font-semibold uppercase tracking-wider text-mist">
+                Benefícios do plano
+              </p>
+              <div className="mb-3 flex flex-wrap gap-1.5">
+                <span className="chip chip-violet">{detail.discountPercent}% off no catálogo</span>
+                <span className="chip chip-green">Seguro de reposição {detail.insurancePercent}%</span>
+              </div>
+              {detail.benefits.length === 0 ? (
+                <p className="text-xs text-mist">Este plano não tem benefícios cadastrados.</p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {detail.benefits.map((b) => (
+                    <li key={b} className="flex items-start gap-2 text-xs text-white/80">
+                      <Icon name="check" className="mt-0.5 h-3 w-3 shrink-0 text-[#5ee7b0]" strokeWidth={2.5} />
+                      {b}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="mt-3 text-[0.66rem] leading-relaxed text-mist">
+                {detail.status === "active"
+                  ? "Direitos vigentes enquanto a assinatura estiver ativa. A lista acompanha o cadastro do plano."
+                  : "Benefícios liberados somente após a ativação da assinatura."}
               </p>
             </div>
             <div>
@@ -275,6 +330,20 @@ export default function SubscriptionsAdmin() {
         onConfirm={async () => {
           if (pendingCancel) await act(`cancel-${pendingCancel.id}`, `/subscriptions/${pendingCancel.id}/cancel`, "POST", "Assinatura cancelada.");
           setPendingCancel(null);
+        }}
+      />
+
+      <ConfirmAction
+        open={!!pendingDelete}
+        title={`Apagar assinatura de ${pendingDelete?.userName}?`}
+        question="A assinatura e seus pagamentos serão removidos permanentemente."
+        consequences={["Pedidos e demais dados do usuário não são afetados.", "A ação é registrada no log de auditoria."]}
+        confirmLabel="Apagar"
+        variant="danger"
+        onClose={() => setPendingDelete(null)}
+        onConfirm={async () => {
+          if (pendingDelete) await act(`delete-${pendingDelete.id}`, `/subscriptions/${pendingDelete.id}`, "DELETE", "Assinatura apagada.");
+          setPendingDelete(null);
         }}
       />
     </div>

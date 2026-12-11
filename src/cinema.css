@@ -1,5 +1,5 @@
 /* ============================================================================
-   CINEFLUX · CATÁLOGO — camada visual "cinema"
+   postsallay · CATÁLOGO — camada visual "cinema"
    Escopo exclusivo da página /catalogo (todas as classes usam o prefixo .cine-)
    ========================================================================== */
 
@@ -89,7 +89,7 @@
 
 .cine-hero {
   position: relative;
-  animation: fadeUp 0.6s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation: floatIn 0.6s cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
 
 .cine-eyebrow {
@@ -207,6 +207,55 @@
   animation: cineHairline 9s ease-in-out infinite;
 }
 
+/* ------------------------------ troca de aba (categoria) ------------------ */
+.cine-tab-enter {
+  animation: cineTabEnter 0.45s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+@keyframes cineTabEnter {
+  from { opacity: 0; transform: translate3d(0, 14px, 0); filter: blur(4px); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); filter: blur(0); }
+}
+
+/* ------------------------------ efeito água (distorção) ------------------ */
+.cine-panel-water {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+  opacity: 0.55;
+  mix-blend-mode: soft-light;
+  filter: url(#cineWater);
+  background:
+    radial-gradient(ellipse 60% 40% at 20% 30%, rgba(129, 46, 255, 0.35), transparent 60%),
+    radial-gradient(ellipse 50% 35% at 80% 70%, rgba(241, 47, 155, 0.3), transparent 60%),
+    radial-gradient(ellipse 45% 40% at 50% 50%, rgba(255, 255, 255, 0.08), transparent 60%);
+  animation: cineWater 12s ease-in-out infinite alternate;
+}
+.cine-panel-water::after {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  background:
+    radial-gradient(ellipse 40% 30% at 30% 60%, rgba(129, 46, 255, 0.25), transparent 65%),
+    radial-gradient(ellipse 35% 25% at 70% 35%, rgba(241, 47, 155, 0.22), transparent 65%);
+  filter: url(#cineWater);
+  animation: cineWater2 16s ease-in-out infinite alternate;
+}
+@keyframes cineWater {
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(-3%, 2%) scale(1.05); }
+  100% { transform: translate(2%, -3%) scale(1); }
+}
+@keyframes cineWater2 {
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(4%, -2%) scale(1.08); }
+  100% { transform: translate(-2%, 4%) scale(1); }
+}
+.cine-panel-compact .cine-panel-water { opacity: 0.35; }
+.cine-panel > :not(.cine-panel-water) { position: relative; z-index: 1; }
+
 /* ------------------------------ filter panel ------------------------------ */
 
 .cine-panel {
@@ -226,13 +275,37 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
   transition:
     border-color 0.35s ease,
-    box-shadow 0.35s ease;
+    box-shadow 0.35s ease,
+    padding 0.3s ease,
+    margin 0.3s ease;
 }
 .cine-panel:focus-within {
   border-color: rgba(255, 255, 255, 0.16);
   box-shadow:
     0 30px 80px -55px rgba(129, 46, 255, 0.95),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.cine-panel-compact {
+  padding: 0.55rem 0.85rem;
+  margin-bottom: 1rem;
+  background:
+    linear-gradient(165deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.008)),
+    rgba(9, 7, 17, 0.32);
+  border-color: rgba(255, 255, 255, 0.06);
+  box-shadow:
+    0 18px 50px -40px rgba(129, 46, 255, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
+  opacity: 0.78;
+}
+.cine-panel-compact .cine-pills-wrap,
+.cine-panel-compact .cine-meta {
+  display: none;
+}
+.cine-panel-compact .cine-search-input {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
 }
 .cine-panel-live {
   border-color: rgba(241, 47, 155, 0.34);
@@ -684,11 +757,29 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.05);
   cursor: pointer;
   opacity: 0;
-  animation: fadeUp 0.55s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation: floatIn 0.55s cubic-bezier(0.22, 0.61, 0.36, 1) both;
   transition:
     transform 0.3s cubic-bezier(0.22, 0.61, 0.36, 1),
     border-color 0.3s ease,
     box-shadow 0.3s ease;
+}
+.cine-tile-offer {
+  border: 1.25px solid rgba(255, 123, 53, 0.55);
+  box-shadow:
+    0 18px 40px -34px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 4px rgba(255, 123, 53, 0.18);
+}
+.cine-tile-offer .cine-tile-sheen {
+  opacity: 1;
+}
+.cine-tile-offer:hover,
+.cine-tile-offer:focus-visible {
+  border-color: rgba(255, 123, 53, 0.75);
+  box-shadow:
+    0 28px 60px -34px rgba(241, 47, 155, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 0 0 4px rgba(255, 123, 53, 0.32);
 }
 @media (min-width: 640px) {
   .cine-tile {
@@ -1153,6 +1244,11 @@
     opacity: 1;
     transform: none;
     transition: none;
+  }
+  .cine-tile {
+    opacity: 1;
+    transform: none;
+    animation: none !important;
   }
   .cine-tile:hover {
     transform: none;

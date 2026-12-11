@@ -38,7 +38,7 @@ O botão **Ajuda** manual continua disponível mesmo com a automação desligada
 
 ## Conteúdo e honestidade
 
-- `CINEFLUX_GUIDES` descreve apenas o que existe nas páginas reais (catálogo, planos, checkout, conta, autenticação).
+- `postsallay_GUIDES` descreve apenas o que existe nas páginas reais (catálogo, planos, checkout, conta, autenticação).
 - Sem guia cadastrado, a resposta usa **opções visíveis no DOM** e avisa que são as opções encontradas.
 - Sem guia nem opções, devolve `null`: a interface diz “não há orientação específica cadastrada” — não inventa funcionalidade.
 - Erros vêm do ADRE com mensagem real e confiança declarada; a interface afirma explicitamente que não há correção automática.
@@ -54,7 +54,7 @@ O botão **Ajuda** manual continua disponível mesmo com a automação desligada
 
 ```ts
 startPAUGE({
-  guides: CINEFLUX_GUIDES,
+  guides: postsallay_GUIDES,
   resolve: { page: () => location.pathname, section: () => location.pathname },
 });
 ```
@@ -71,7 +71,7 @@ A interface é montada uma vez em `SiteLayout` (`<PaugeAssistant />`). Nenhum co
 | Navegador — erro real | ✅ card com confiança 0,85, **“Explicar o erro”** abriu a mensagem real `Uncaught Error: PAUGE teste erro real` e confiança “desconhecida”, com aviso de que não há correção automática |
 | Navegador — formulário abandonado | ✅ `abandoned-form`, confiança 0,94; guia com passos reais + campo obrigatório identificado (`E-mail de teste`) + opções reais da tela |
 | Navegador — dispensa | ✅ painel fechou, histórico `dismissed`, botão flutuante voltou |
-| Navegador — desativar | ✅ `disabled: true` persistido em `cineflux:pauge:v1`; nenhuma nova oferta automática |
+| Navegador — desativar | ✅ `disabled: true` persistido em `postsallay:pauge:v1`; nenhuma nova oferta automática |
 | Navegador — ajuda manual desativada | ✅ painel abriu, guia real, botão “Reativar ajuda automática”; reativação funcionou |
 | Navegador — `/checkout` | ✅ formulário abandonado (confiança 0,62) **não** gerou card: `operação crítica (login/pagamento) em andamento` |
 | Mobile 390×844 | ✅ painel 356 px dentro do viewport (12–368 px), sem overflow horizontal |
@@ -81,5 +81,5 @@ A interface é montada uma vez em `SiteLayout` (`<PaugeAssistant />`). Nenhum co
 - A verificação usou eventos e elementos sintéticos no navegador de preview; não houve teste com usuário real nem leitor de tela.
 - A conversa é determinística (respostas rápidas + correspondência simples de palavras). Não é um modelo de linguagem e não responde perguntas fora dos guias/DOM.
 - Não há focus trap no painel: ele não bloqueia a página e não deve prender o foco.
-- Registro de processos (`registerProcess`) existe na API, mas o CINEFLUX não declarou etapas — não há detecção de etapa incompleta neste app.
+- Registro de processos (`registerProcess`) existe na API, mas o postsallay não declarou etapas — não há detecção de etapa incompleta neste app.
 - O painel não foi revisado visualmente por screenshot; a checagem foi de estrutura, limites e viewport.

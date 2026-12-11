@@ -19,6 +19,12 @@ type Stats = {
     orderRevenueLabel: string;
     couponsUsed: number;
     activeOffers: number;
+    collaboratorCommission: number;
+    collaboratorCommissionLabel: string;
+    collaboratorCommissionPending: number;
+    collaboratorCommissionPendingLabel: string;
+    collaboratorSales: number;
+    collaboratorSalesLabel: string;
   };
   revenueDaily: { day: string; value: number }[];
   subscriptionDaily: { day: string; value: number }[];
@@ -86,6 +92,20 @@ export default function Dashboard() {
             <StatCard label="Campanhas ativas" value={numberBR(data.cards.activeOffers)} icon="megaphone" />
             <StatCard label="Assinaturas vencidas" value={numberBR(data.cards.expired)} icon="clock" />
             <StatCard label="Assinaturas confirmadas" value={data.cards.subscriptionRevenueLabel} icon="card" />
+            <StatCard
+              label="Comissões de colaboradores"
+              value={data.cards.collaboratorCommissionLabel}
+              hint={`${data.cards.collaboratorCommissionPendingLabel} pendentes · ${data.cards.collaboratorSalesLabel} em vendas`}
+              icon="heart"
+              tone="pink"
+            />
+            <Link to="/admin/colaboradores" className="card flex items-center justify-between p-4 transition hover:bg-white/5">
+              <div>
+                <p className="text-[0.66rem] font-semibold uppercase tracking-[0.1em] text-mist">Colaboradores</p>
+                <p className="mt-3 font-display text-sm font-bold">Ver totais por cupom</p>
+              </div>
+              <Icon name="arrowRight" className="h-4 w-4 text-mist" />
+            </Link>
           </div>
 
           <div className="grid gap-3 lg:grid-cols-2">

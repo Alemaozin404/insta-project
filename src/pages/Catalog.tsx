@@ -31,10 +31,9 @@ export default function Catalog() {
   // não pediu menos movimento; caso contrário o conteúdo permanece visível
   // (decidido no primeiro render para não piscar conteúdo escondido)
   const [revealReady] = useState(
-    () =>
-      typeof IntersectionObserver !== "undefined" &&
-      !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    () => typeof IntersectionObserver !== "undefined",
   );
+  const [panelCompact, setPanelCompact] = useState(false);
   const firstCatPaint = useRef(true);
 
   const activeCat = params.get("cat") ?? "all";
@@ -44,18 +43,17 @@ export default function Catalog() {
     if (boot) document.title = `Catálogo · ${boot.settings.platformName}`;
   }, [boot]);
 
-  // Sem a API, tenta de novo sozinho: recarregar a página não é necessário e a
-  // conexão que volta (evento online) dispara uma tentativa imediata.
+  // recolhe o painel de filtros ao rolar para baixo, devolvendo espaço à lista
   useEffect(() => {
-    if (boot || loading) return;
-    const id = window.setInterval(() => void refresh(), 20_000);
-    const onOnline = () => void refresh();
-    window.addEventListener("online", onOnline);
-    return () => {
-      window.clearInterval(id);
-      window.removeEventListener("online", onOnline);
-    };
-  }, [boot, loading, refresh]);
+    const onScroll = () => setPanelCompact(window.scrollY > 90);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // A reconexão automática vive no store (uma tentativa por vez, a cada 20s,
+  // compartilhada por toda a aplicação). Aqui não duplicamos o intervalo — o
+  // botão abaixo continua servindo para tentar na hora.
 
   const retry = async () => {
     setRetrying(true);
@@ -127,19 +125,40 @@ export default function Catalog() {
     );
     if (nodes.length === 0) return;
 
+    const reveal = (node: HTMLElement) => {
+      node.classList.add("is-in");
+      observer.unobserve(node);
+    };
+
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           if (!entry.isIntersecting) continue;
-          entry.target.classList.add("is-in");
-          observer.unobserve(entry.target);
+          reveal(entry.target as HTMLElement);
         }
       },
-      { rootMargin: "0px 0px -6% 0px", threshold: 0.05 },
+      { rootMargin: "0px 0px 10% 0px", threshold: 0 },
     );
 
     nodes.forEach((node) => observer.observe(node));
-    return () => observer.disconnect();
+
+    // Fallback: se o observer não disparar para alguma seção (ex.: scroll
+    // rápido/arrasto), revela todas após 1,5s para evitar conteúdo invisível.
+    const fallback = window.setTimeout(() => {
+      nodes.forEach((node) => {
+        if (!node.classList.contains("is-in")) node.classList.add("is-in");
+      });
+      // Garante que os tiles individuais também fiquem visíveis.
+      document.querySelectorAll<HTMLElement>(".cine-tile").forEach((tile) => {
+        tile.style.opacity = "1";
+        tile.style.transform = "none";
+      });
+    }, 1500);
+
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(fallback);
+    };
   }, [revealReady, visible]);
 
   // ao trocar de categoria, conduz o olhar até a seção correspondente
@@ -235,6 +254,14 @@ export default function Catalog() {
 
   return (
     <div className={`cine-root ${revealReady ? "cine-reveal-ready" : ""}`}>
+      <svg width="0" height="0" aria-hidden="true" style={{ position: "absolute" }}>
+        <defs>
+          <filter id="cineWater" x="-20%" y="-20%" width="140%" height="140%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.012 0.018" numOctaves="2" seed="3" result="noise" />
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale="6" xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+        </defs>
+      </svg>
       {/* fundo cinematográfico */}
       <div className="cine-backdrop" aria-hidden="true">
         <div className="cine-beam" />
@@ -291,9 +318,10 @@ export default function Catalog() {
 
         {/* PAINEL DE COMANDO */}
         <section
-          className={`cine-panel ${filtersActive ? "cine-panel-live" : ""}`}
+          className={`cine-panel ${filtersActive ? "cine-panel-live" : ""} ${panelCompact ? "cine-panel-compact" : ""}`}
           aria-label="Pesquisa e filtros do catálogo"
         >
+          <div className="cine-panel-water" aria-hidden="true" />
           <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
             <div className="cine-search">
               <Icon name="search" className="cine-search-icon" />
@@ -430,7 +458,7 @@ export default function Catalog() {
             }
           />
         ) : (
-          <div className="cine-flow space-y-10 sm:space-y-12">
+          <div key={activeCat} className="cine-flow space-y-10 sm:space-y-12 cine-tab-enter">
             {visible.map((cat, ci) => {
               const catTotal = cat.products.reduce((a, p) => a + p.packages.length, 0);
               const multiProduct = cat.products.length > 1;
@@ -491,8 +519,8 @@ export default function Catalog() {
                                   "success",
                                 );
                               }}
-                              style={{ animationDelay: `${Math.min(ci * 4 + i, 14) * 55}ms` }}
-                              className="cine-tile"
+                              style={{ animationDelay: `${Math.min(ci * 4 + i, 6) * 55}ms` }}
+                              className={`cine-tile ${pkg.isOffer ? "cine-tile-offer" : ""}`}
                               aria-label={
                                 inCart
                                   ? `Adicionar mais 1 de ${pkg.quantity} ${cat.name} por ${pkg.price}. Já está no carrinho.`
@@ -518,13 +546,13 @@ export default function Catalog() {
                               </span>
 
                               <span className="cine-price">
-                                {pkg.discountPercent > 0 && (
+                                {pkg.basePriceCents > pkg.priceCents && (
                                   <span className="cine-price-old">{pkg.basePrice}</span>
                                 )}
                                 <span className="cine-price-now">{pkg.price}</span>
                               </span>
 
-                              {(status || pkg.discountPercent > 0) && (
+                              {(status || pkg.basePriceCents > pkg.priceCents) && (
                                 <span className="cine-badges">
                                   {status && (
                                     <span className={`cine-badge cine-badge-${status.tone}`}>

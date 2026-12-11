@@ -57,6 +57,9 @@ export default function OrdersAdmin() {
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  const [toDelete, setToDelete] = useState<OrderRow | null>(null);
+  const { save, busy } = useSaver();
+  const toast = useToast();
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(query), 300);
@@ -146,9 +149,18 @@ export default function OrdersAdmin() {
                   </td>
                   <td className="text-[0.7rem] text-mist">{dateTimeBR(order.createdAt)}</td>
                   <td className="text-right">
-                    <button className="btn btn-ghost btn-sm" onClick={() => setSelected(order.code)}>
-                      Abrir
-                    </button>
+                    <div className="flex justify-end gap-1.5">
+                      <button className="btn btn-ghost btn-sm" onClick={() => setSelected(order.code)}>
+                        Abrir
+                      </button>
+                      <button
+                        className="btn btn-ghost btn-sm text-pink"
+                        onClick={() => setToDelete(order)}
+                        title="Excluir pedido"
+                      >
+                        <Icon name="trash" className="h-3.5 w-3.5" /> Excluir
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -157,7 +169,48 @@ export default function OrdersAdmin() {
         </div>
       )}
 
-      {selected && <OrderDetailModal code={selected} onClose={() => setSelected(null)} onChanged={() => void reload()} />}
+      {selected && (
+        <OrderDetailModal
+          code={selected}
+          onClose={() => setSelected(null)}
+          onChanged={() => void reload()}
+          onDeleted={() => {
+            setSelected(null);
+            void reload();
+          }}
+        />
+      )}
+
+      <ConfirmAction
+        open={!!toDelete}
+        title={`Excluir pedido #${toDelete?.code ?? ""}?`}
+        question="O pedido e os itens vinculados serão apagados do banco de dados. Esta ação não pode ser desfeita."
+        consequences={[
+          toDelete ? `Cliente: ${toDelete.customerName} (${toDelete.customerEmail}).` : "",
+          toDelete ? `Total do pedido: ${toDelete.total}.` : "",
+          "Os usos de cupom vinculados a este pedido também são removidos.",
+          "A exclusão fica registrada no log de auditoria.",
+        ].filter(Boolean)}
+        confirmWord={toDelete?.code}
+        confirmLabel="Excluir pedido"
+        onClose={() => setToDelete(null)}
+        onConfirm={async () => {
+          if (!toDelete) return;
+          const ok = await save("delete", () =>
+            fetch(`${API_BASE}/api/admin/orders/${toDelete.code}`, {
+              method: "DELETE",
+              credentials: "include",
+            }).then(async (r) => {
+              if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao excluir");
+            }),
+          );
+          if (ok) {
+            toast(`Pedido #${toDelete.code} excluído.`, "success");
+            setToDelete(null);
+            await reload();
+          }
+        }}
+      />
     </div>
   );
 }
@@ -166,10 +219,12 @@ function OrderDetailModal({
   code,
   onClose,
   onChanged,
+  onDeleted,
 }: {
   code: string;
   onClose: () => void;
   onChanged: () => void;
+  onDeleted: () => void;
 }) {
   const { data, loading, error, reload } = useAdminData<OrderDetail>(`/admin/orders/${code}`);
   const { save, busy } = useSaver();
@@ -177,6 +232,7 @@ function OrderDetailModal({
   const [notes, setNotes] = useState("");
   const [status, setStatus] = useState("");
   const [confirmSave, setConfirmSave] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     if (!data) return;
@@ -193,6 +249,9 @@ function OrderDetailModal({
       description={data ? `${dateTimeBR(data.order.createdAt)} · ${data.order.customerName}` : undefined}
       footer={
         <div className="flex flex-col gap-2 sm:flex-row">
+          <Button variant="danger" block onClick={() => setConfirmDelete(true)} disabled={!data}>
+            Excluir pedido
+          </Button>
           <Button variant="ghost" block onClick={onClose}>
             Fechar
           </Button>
@@ -332,6 +391,36 @@ function OrderDetailModal({
             onChanged();
           }
           setConfirmSave(false);
+        }}
+      />
+
+      <ConfirmAction
+        open={confirmDelete}
+        title={`Excluir pedido #${code}?`}
+        question="O pedido e os itens vinculados serão apagados do banco de dados. Esta ação não pode ser desfeita."
+        consequences={[
+          data ? `Cliente: ${data.order.customerName} (${data.order.customerEmail}).` : "",
+          data ? `Total do pedido: ${data.order.total}.` : "",
+          "Os usos de cupom vinculados a este pedido também são removidos.",
+          "A exclusão fica registrada no log de auditoria.",
+        ].filter(Boolean)}
+        confirmWord={code}
+        confirmLabel="Excluir pedido"
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={async () => {
+          const ok = await save("delete", () =>
+            fetch(`${API_BASE}/api/admin/orders/${code}`, {
+              method: "DELETE",
+              credentials: "include",
+            }).then(async (r) => {
+              if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao excluir");
+            }),
+          );
+          if (ok) {
+            toast(`Pedido #${code} excluído.`, "success");
+            setConfirmDelete(false);
+            onDeleted();
+          }
         }}
       />
     </Modal>

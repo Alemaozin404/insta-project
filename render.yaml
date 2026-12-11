@@ -1,4 +1,4 @@
-# Blueprint do Render — API do CINEFLUX (Bun + Hono + SQLite)
+# Blueprint do Render — API do postsallay (Bun + Hono + SQLite)
 #
 # Deploy em um clique: Dashboard do Render → New → Blueprint → escolha este repo.
 #
@@ -11,7 +11,7 @@
 
 services:
   - type: web
-    name: cineflux-api
+    name: postsallay-api
     runtime: node
     plan: starter
     region: oregon
@@ -22,7 +22,7 @@ services:
     buildCommand: curl -fsSL https://bun.sh/install | bash && "$HOME/.bun/bin/bun" install
     startCommand: NODE_ENV=production API_PORT=$PORT DB_PATH=/data/app.db HOST=0.0.0.0 "$HOME/.bun/bin/bun" server/index.ts
     disk:
-      name: cineflux-data
+      name: postsallay-data
       mountPath: /data
       sizeGB: 1
     envVars:
@@ -41,9 +41,9 @@ services:
       # Se o domínio do Vercel mudar (renomear o projeto ou usar domínio próprio),
       # troque aqui e faça novo deploy no Render.
       - key: ALLOWED_ORIGINS
-        value: "https://alemaozin404.github.io,https://insta-project-cyan.vercel.app"
+        value: "https://cineflux-7wtm2u.freebuff.site,https://alemaozin404.github.io,https://insta-project-cyan.vercel.app"
       - key: ADMIN_EMAIL
-        value: admin@cineflux.app
+        value: admin@postsallay.app
       # O Render pede o valor no primeiro deploy (não vai para o repositório).
       - key: ADMIN_PASSWORD
         sync: false

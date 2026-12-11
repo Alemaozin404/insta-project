@@ -23,7 +23,7 @@ O motor inicia no ponto de entrada, antes do primeiro render, para capturar falh
 import { startADRE, stopADRE } from "@/lib/adre";
 
 startADRE({
-  appName: "CINEFLUX",
+  appName: "postsallay",
   resolve: {
     page: () => window.location.pathname,
     section: () => document.querySelector("main")?.id ?? "",

@@ -1,5 +1,5 @@
 /**
- * Adaptador do sistema de textos do CINEFLUX.
+ * Adaptador do sistema de textos do postsallay.
  *
  * Mantém a API que as telas já usam (`copy`, `useCopy`, `useCopyPack`, `vary`) e
  * delega tudo ao motor universal em `./respond`: seção/aba identificam o espaço,

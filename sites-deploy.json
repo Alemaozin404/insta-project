@@ -1,0 +1,13 @@
+{
+  "entrypoint": "sites-worker.js",
+  "compatibilityDate": "2026-10-01",
+  "modules": [
+    {
+      "name": "sites-worker.js",
+      "type": "esm",
+      "path": "./sites-worker.js"
+    }
+  ],
+  "assetsDirectory": "./freebuff-sites-build/assets",
+  "spa": true
+}

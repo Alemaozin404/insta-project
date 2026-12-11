@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "cineflux",
+      "name": "postsallay",
       "dependencies": {
         "hono": "^4.13.23",
         "react": "^19.3.1",

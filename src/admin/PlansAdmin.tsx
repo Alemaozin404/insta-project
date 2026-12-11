@@ -172,7 +172,6 @@ function PlanEditor({
     benefits: (plan?.benefits ?? []).join("\n"),
     highlight: plan?.highlight ?? false,
     active: plan?.active ?? true,
-    sortOrder: "10",
   });
 
   return (
@@ -183,12 +182,11 @@ function PlanEditor({
       title={plan ? `Editar ${plan.name}` : "Novo plano"}
       description="Preço mensal, desconto no catálogo e benefícios exibidos no site."
       footer={
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Button variant="ghost" block onClick={onClose}>
+        <div>
+          <Button variant="ghost" onClick={onClose}>
             Cancelar
           </Button>
           <Button
-            block
             loading={busy === "save"}
             onClick={async () => {
               const body = {
@@ -251,7 +249,7 @@ function PlanEditor({
         </Field>
       </div>
 
-      <div className="mt-4 flex flex-wrap gap-5">
+      <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
         <Toggle checked={form.active} onChange={(active) => setForm({ ...form, active })} label="Visível no site" />
         <Toggle checked={form.highlight} onChange={(highlight) => setForm({ ...form, highlight })} label="Destacar plano" />
       </div>

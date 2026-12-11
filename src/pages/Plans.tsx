@@ -13,6 +13,7 @@ type Quote = {
   currentPrice: string;
   diff: string;
   discountPercent: number;
+  discount: string;
   upgradePrice: string;
   upfront: string;
   balance: string;
@@ -102,7 +103,7 @@ export default function Plans() {
         <div className="mx-auto max-w-md text-center">
           <h1 className="display text-3xl">Planos indisponíveis</h1>
           <p className="mt-4 text-white/70">
-            A API do CINEFLUX não está acessível neste momento. Tente novamente em instantes.
+            A API do postsallay não está acessível neste momento. Tente novamente em instantes.
           </p>
           <Link to="/" className="btn btn-primary mt-6">Voltar ao início</Link>
         </div>
@@ -170,7 +171,10 @@ export default function Plans() {
                 <span className="font-display text-4xl font-extrabold">{plan.price}</span>
                 <span className="pb-1.5 text-xs text-mist">/mês</span>
               </div>
-              <div className="mt-2 w-fit chip chip-violet">{plan.discountPercent}% off no catálogo</div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <div className="w-fit chip chip-violet">{plan.discountPercent}% off no catálogo</div>
+                <div className="w-fit chip chip-green">Seguro de reposição {plan.insurancePercent}% incluso</div>
+              </div>
 
               <ul className="mt-6 flex-1 space-y-2.5">
                 {plan.benefits.map((b) => (
@@ -272,7 +276,7 @@ export default function Plans() {
                   <Row label="Plano atual" value={`${quote.currentPlan} · ${quote.currentPrice}`} />
                   <Row label="Novo plano" value={`${quote.targetPlan} · ${quote.targetPrice}`} />
                   <Row label="Diferença mensal" value={quote.diff} />
-                  <Row label={`Desconto de upgrade (${quote.discountPercent}%)`} value={`−${quote.upgradePrice === quote.diff ? "R$ 0,00" : quote.diff}`} />
+                  <Row label={`Desconto de upgrade (${quote.discountPercent}%)`} value={`−${quote.discount}`} />
                   <Row label="Valor do upgrade" value={quote.upgradePrice} strong />
                   <Row label={`Entrada (${boot.pricing.upgradeUpfrontSplit}% agora)`} value={quote.upfront} />
                   <Row label="Restante na próxima mensalidade" value={quote.balance} />
@@ -290,6 +294,7 @@ export default function Plans() {
                   <Row label="Plano" value={selected?.name ?? ""} />
                   <Row label="Mensalidade" value={selected?.price ?? ""} strong />
                   <Row label="Desconto no catálogo" value={`${selected?.discountPercent ?? 0}%`} />
+                  <Row label="Seguro de reposição" value={`Incluso (${selected?.insurancePercent ?? 15}%)`} />
                 </dl>
               </div>
             )}

@@ -76,11 +76,12 @@ function insertCoupon(row: {
   startsAt?: string | null;
   endsAt?: string | null;
   status?: string;
+  firstPurchaseOnly?: number;
 }) {
   db.run(
     `INSERT INTO coupons (id, code, type, value, starts_at, ends_at, max_uses, max_uses_per_user,
-      min_purchase_cents, category_id, eligible, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 'all', ?, ?)`,
+      min_purchase_cents, category_id, eligible, first_purchase_only, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 'all', ?, ?, ?)`,
     `coupon-${row.code}`,
     row.code,
     row.type ?? "percent",
@@ -90,6 +91,7 @@ function insertCoupon(row: {
     row.maxUsesPerUser ?? 1,
     row.minPurchase ?? 0,
     row.categoryId ?? null,
+    row.firstPurchaseOnly ?? 0,
     row.status ?? "active",
     new Date().toISOString(),
   );
@@ -173,9 +175,9 @@ beforeAll(async () => {
     );
   };
 
-  user = makeUser("t-user-1", "teste1@cineflux.test");
-  const user2 = makeUser("t-user-2", "teste2@cineflux.test");
-  makeUser("t-user-3", "teste3@cineflux.test");
+  user = makeUser("t-user-1", "teste1@postsallay.test");
+  const user2 = makeUser("t-user-2", "teste2@postsallay.test");
+  makeUser("t-user-3", "teste3@postsallay.test");
 
   // one active subscription per user (partial unique index)
   addSub("t-sub-2", user2.id, essential);
@@ -308,6 +310,40 @@ describe("cupons", () => {
     const result = order([{ packageId: ID.a, quantity: 1 }], "TUDO");
     expect(result.total).toBe(0);
     expect(result.couponDiscountCents).toBe(542);
+  });
+
+  test("cupom de primeira compra só vale antes do primeiro pedido", () => {
+    const t = new Date().toISOString();
+    db.run(
+      `INSERT INTO profiles (id, name, email, password_hash, role, status, created_at, updated_at)
+       VALUES (?, ?, ?, 'x', 'user', 'active', ?, ?)`,
+      "user-first",
+      "Primeira Compra",
+      "first@postsallay.app",
+      t,
+      t,
+    );
+    insertCoupon({ code: "FIRST", value: 10, firstPurchaseOnly: 1 });
+    const items = [{ packageId: ID.a, quantity: 1 }];
+    const fresh = { ...user, id: "user-first" };
+
+    expect(order(items, "FIRST", fresh).coupon?.code).toBe("FIRST");
+
+    db.run(
+      `INSERT INTO orders (id, code, user_id, customer_name, customer_email, instagram, subtotal_cents, total_cents,
+        whatsapp_message, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 542, 542, 'x', ?, ?)`,
+      "order-first",
+      "FLXF1",
+      "user-first",
+      "Primeira Compra",
+      "first@postsallay.app",
+      "@first",
+      t,
+      t,
+    );
+
+    expect(() => order(items, "FIRST", fresh)).toThrow(/primeira compra/i);
   });
 });
 
@@ -458,7 +494,7 @@ describe("política do link de redefinição", () => {
   const ADMIN_SESSION = "test-reset-admin-session";
   const ADMIN = "t-admin";
   const RESET_USER = "t-reset-user";
-  const EMAIL = "reset.user@cineflux.test";
+  const EMAIL = "reset.user@postsallay.test";
 
   let app: Hono;
 
@@ -498,7 +534,7 @@ describe("política do link de redefinição", () => {
         t,
       );
     addProfile(RESET_USER, EMAIL, "user", "reset.user");
-    addProfile(ADMIN, "reset.admin@cineflux.test", "superadmin", "reset.admin");
+    addProfile(ADMIN, "reset.admin@postsallay.test", "superadmin", "reset.admin");
     db.run(
       "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
       ADMIN_SESSION,
@@ -511,7 +547,7 @@ describe("política do link de redefinição", () => {
   test("host público não recebe token nem com o recurso local ligado", async () => {
     enableLocalLink();
 
-    const res = await post("https://painel.cineflux.app/api/auth/forgot", { email: EMAIL });
+    const res = await post("https://painel.postsallay.app/api/auth/forgot", { email: EMAIL });
     const body = await res.json();
 
     expect(res.status).toBe(200);
@@ -540,7 +576,7 @@ describe("política do link de redefinição", () => {
   test("o link gerado pelo admin só pode ser usado uma vez", async () => {
     const res = await app.request(`http://127.0.0.1/api/admin/users/${RESET_USER}/password-reset`, {
       method: "POST",
-      headers: { cookie: `cineflux_session=${ADMIN_SESSION}` },
+      headers: { cookie: `postsallay_session=${ADMIN_SESSION}` },
     });
     expect(res.status).toBe(200);
 
@@ -569,6 +605,120 @@ describe("política do link de redefinição", () => {
       password: "NovaSenha2026",
     });
     expect(login.status).toBe(200);
+  });
+
+  test("excluir pedido exige admin e remove pedido e itens", async () => {
+    const t = new Date().toISOString();
+    db.run(
+      `INSERT INTO orders (id, code, user_id, customer_name, customer_email, instagram, subtotal_cents, total_cents,
+        status, whatsapp_message, created_at, updated_at)
+       VALUES ('t-order-del', 'DEL001', ?, 'Usuário Teste', ?, 'reset.user', 1000, 1000, 'awaiting', 'msg', ?, ?)`,
+      RESET_USER,
+      EMAIL,
+      t,
+      t,
+    );
+    db.run(
+      `INSERT INTO order_items (id, order_id, category_name, product_name, quantity,
+        unit_original_cents, unit_final_cents, line_total_cents)
+       VALUES ('t-item-del', 't-order-del', 'Cat', 'Prod', 1, 1000, 1000, 1000)`,
+    );
+
+    const anonymous = await app.request("http://127.0.0.1/api/admin/orders/DEL001", { method: "DELETE" });
+    expect(anonymous.status).toBe(401);
+    expect(db.one("SELECT id FROM orders WHERE code = 'DEL001'")).not.toBeNull();
+
+    const res = await app.request("http://127.0.0.1/api/admin/orders/DEL001", {
+      method: "DELETE",
+      headers: { cookie: `postsallay_session=${ADMIN_SESSION}` },
+    });
+    expect(res.status).toBe(200);
+    expect(db.one("SELECT id FROM orders WHERE code = 'DEL001'")).toBeNull();
+    expect(db.one("SELECT id FROM order_items WHERE order_id = 't-order-del'")).toBeNull();
+
+    const missing = await app.request("http://127.0.0.1/api/admin/orders/DEL001", {
+      method: "DELETE",
+      headers: { cookie: `postsallay_session=${ADMIN_SESSION}` },
+    });
+    expect(missing.status).toBe(404);
+  });
+
+  test("colaborador cria cupom compartilhado e comissão entra no total confirmado", async () => {
+    const created = await post(
+      "http://127.0.0.1/api/admin/collaborators",
+      { name: "Parceiro Teste", code: "PARCEIRO5", discountPercent: 5, commissionPercent: 5 },
+      { cookie: `postsallay_session=${ADMIN_SESSION}` },
+    );
+    expect(created.status).toBe(201);
+    const { id, couponId } = await created.json();
+
+    const coupon = db.one<any>("SELECT * FROM coupons WHERE id = ?", couponId);
+    expect(coupon.code).toBe("PARCEIRO5");
+    expect(coupon.value).toBe(5);
+    expect(coupon.distribution).toBeNull();
+    expect(coupon.first_purchase_only).toBe(0);
+    expect(coupon.max_uses).toBeNull();
+    expect(coupon.max_uses_per_user).toBeGreaterThan(1);
+
+    const duplicate = await post(
+      "http://127.0.0.1/api/admin/collaborators",
+      { name: "Outro", code: "PARCEIRO5", discountPercent: 5, commissionPercent: 5 },
+      { cookie: `postsallay_session=${ADMIN_SESSION}` },
+    );
+    expect(duplicate.status).toBe(409);
+
+    const t = new Date().toISOString();
+    db.run(
+      `INSERT INTO orders (id, code, user_id, customer_name, customer_email, instagram, subtotal_cents, total_cents,
+        status, whatsapp_message, created_at, updated_at)
+       VALUES ('t-order-col', 'COL001', ?, 'Usuário Teste', ?, 'reset.user', 1000, 1000, 'paid', 'msg', ?, ?)`,
+      RESET_USER,
+      EMAIL,
+      t,
+      t,
+    );
+    db.run(
+      `INSERT INTO collaborator_commissions (id, collaborator_id, order_id, user_id, order_total_cents,
+        commission_cents, percent, created_at)
+       VALUES ('t-comm-1', ?, 't-order-col', ?, 1000, 50, 5, ?)`,
+      id,
+      RESET_USER,
+      t,
+    );
+
+    const list = await app.request("http://127.0.0.1/api/admin/collaborators", {
+      headers: { cookie: `postsallay_session=${ADMIN_SESSION}` },
+    });
+    expect(list.status).toBe(200);
+    const body = await list.json();
+    const row = body.collaborators.find((item: any) => item.id === id);
+    expect(row.couponCode).toBe("PARCEIRO5");
+    expect(row.confirmedCents).toBe(50);
+    expect(row.confirmedOrders).toBe(1);
+    expect(row.pendingCents).toBe(0);
+    expect(body.summary.confirmedCents).toBe(50);
+
+    const anonymous = await app.request("http://127.0.0.1/api/admin/collaborators");
+    expect(anonymous.status).toBe(401);
+
+    // Excluir o cupom na aba Cupons não pode apagar o colaborador nem a comissão.
+    const removed = await app.request(`http://127.0.0.1/api/admin/coupons/${couponId}`, {
+      method: "DELETE",
+      headers: { cookie: `postsallay_session=${ADMIN_SESSION}` },
+    });
+    expect(removed.status).toBe(200);
+    expect((await removed.json()).archived).toBe(true);
+    expect(db.one("SELECT id FROM collaborators WHERE id = ?", id)).not.toBeNull();
+    expect(db.one<any>("SELECT status FROM collaborators WHERE id = ?", id).status).toBe("inactive");
+    expect(db.one<any>("SELECT status FROM coupons WHERE id = ?", couponId).status).toBe("inactive");
+    expect(db.one("SELECT id FROM collaborator_commissions WHERE collaborator_id = ?", id)).not.toBeNull();
+
+    const afterDelete = await app.request("http://127.0.0.1/api/admin/collaborators", {
+      headers: { cookie: `postsallay_session=${ADMIN_SESSION}` },
+    });
+    const afterBody = await afterDelete.json();
+    expect(afterBody.collaborators.find((item: any) => item.id === id)).toBeTruthy();
+    expect(afterBody.summary.confirmedCents).toBe(50);
   });
 });
 
@@ -619,7 +769,7 @@ describe("Instagram helpers", () => {
 
 describe("fluxo de login com 2FA", () => {
   const TWOFA_USER = "t-2fa-user";
-  const TWOFA_EMAIL = "2fa.user@cineflux.test";
+  const TWOFA_EMAIL = "2fa.user@postsallay.test";
   const TWOFA_PASSWORD = "Senha2FA2026";
 
   let app: any;
@@ -711,7 +861,7 @@ describe("fluxo de login com 2FA", () => {
        VALUES (?, ?, ?, ?, 't2fab', 'user', 'active', ?, ?)`,
       "t-2fa-backup",
       "Backup User",
-      "backup2fa@cineflux.test",
+      "backup2fa@postsallay.test",
       await Bun.password.hash(TWOFA_PASSWORD, { algorithm: "argon2id" }),
       t,
       t,
@@ -726,7 +876,7 @@ describe("fluxo de login com 2FA", () => {
     const login = await app.request("http://127.0.0.1/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: "backup2fa@cineflux.test", password: TWOFA_PASSWORD }),
+      body: JSON.stringify({ email: "backup2fa@postsallay.test", password: TWOFA_PASSWORD }),
     });
     const { ticket: t3 } = await login.json();
     const first = await app.request("http://127.0.0.1/api/auth/login/2fa", {

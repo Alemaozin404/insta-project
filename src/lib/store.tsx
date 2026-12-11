@@ -12,6 +12,7 @@ import { api } from "./api";
 import { vary } from "./copy";
 import type { Bootstrap, Category, PackageItem } from "./types";
 import { Icon } from "@/components/icons";
+import { Modal, Button } from "@/components/ui";
 
 /* ---------------------------------- toasts --------------------------------- */
 
@@ -32,7 +33,7 @@ function ToastHost({ toasts }: { toasts: Toast[] }) {
                 ? "border-emerald-400/35 bg-[#0f1f1a] text-[#c9f7e5]"
                 : "border-white/12 bg-[#161027] text-white/85"
           }`}
-          style={{ animation: "fadeUp .3s cubic-bezier(.22,.61,.36,1) both" }}
+          style={{ animation: "floatIn .3s cubic-bezier(.22,.61,.36,1) both" }}
         >
           <Icon
             name={t.tone === "error" ? "warning" : t.tone === "success" ? "checkCircle" : "info"}
@@ -51,6 +52,7 @@ type AppState = {
   boot: Bootstrap | null;
   loading: boolean;
   error: string | null;
+  connection: "connecting" | "online" | "offline";
   refresh: () => Promise<Bootstrap | null>;
   setBoot: (updater: (prev: Bootstrap) => Bootstrap) => void;
   logout: () => Promise<void>;
@@ -60,6 +62,7 @@ const AppCtx = createContext<AppState>({
   boot: null,
   loading: true,
   error: null,
+  connection: "connecting",
   refresh: async () => null,
   setBoot: () => {},
   logout: async () => {},
@@ -70,7 +73,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [boot, setBootState] = useState<Bootstrap | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [connection, setConnection] = useState<"connecting" | "online" | "offline">("connecting");
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [blockedOpen, setBlockedOpen] = useState(false);
   const counter = useRef(0);
 
   const toast = useCallback((message: string, tone: Toast["tone"] = "info") => {
@@ -81,22 +86,73 @@ export function AppProvider({ children }: { children: ReactNode }) {
     window.setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 4800);
   }, []);
 
-  const refresh = useCallback(async () => {
-    try {
-      const data = await api<Bootstrap>("/bootstrap");
-      setBootState(data);
-      setError(null);
+  // ── conexão com a API ─────────────────────────────────────────────────────
+  // Uma única tentativa por vez (quem chamar durante uma requisição em curso
+  // recebe a mesma promise), reconexão a cada 20s enquanto estiver offline e
+  // parada imediata quando a API responde. O catálogo vem no mesmo payload,
+  // então ele se atualiza sozinho na recuperação.
+  const retryTimer = useRef<number | null>(null);
+  const inFlight = useRef<Promise<Bootstrap | null> | null>(null);
+  const refreshRef = useRef<() => Promise<Bootstrap | null>>(async () => null);
+
+  const refresh = useCallback((): Promise<Bootstrap | null> => {
+    if (inFlight.current) return inFlight.current;
+
+    const attempt = (async () => {
+      try {
+        const data = await api<Bootstrap>("/bootstrap");
+        setBootState(data);
+        setError(null);
+        setConnection("online");
+        return data;
+      } catch (err: any) {
+        setError(err?.message ?? "Falha ao carregar a plataforma.");
+        setConnection("offline");
+        return null;
+      } finally {
+        setLoading(false);
+      }
+    })().then((data) => {
+      inFlight.current = null;
+      if (data) {
+        // voltou: nenhuma nova tentativa fica agendada
+        if (retryTimer.current !== null) {
+          window.clearTimeout(retryTimer.current);
+          retryTimer.current = null;
+        }
+      } else if (retryTimer.current === null) {
+        retryTimer.current = window.setTimeout(() => {
+          retryTimer.current = null;
+          void refreshRef.current();
+        }, 20_000);
+      }
       return data;
-    } catch (err: any) {
-      setError(err?.message ?? "Falha ao carregar a plataforma.");
-      return null;
-    } finally {
-      setLoading(false);
-    }
+    });
+
+    inFlight.current = attempt;
+    return attempt;
   }, []);
 
   useEffect(() => {
+    refreshRef.current = refresh;
+  }, [refresh]);
+
+  useEffect(() => {
     void refresh();
+
+    // rede de volta / navegador offline: reage na hora, sem esperar o ciclo
+    const onOnline = () => void refresh();
+    const onOffline = () => setConnection("offline");
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      if (retryTimer.current !== null) {
+        window.clearTimeout(retryTimer.current);
+        retryTimer.current = null;
+      }
+    };
   }, [refresh]);
 
   // Keep prices, plans and campaigns fresh without a page reload.
@@ -106,6 +162,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }, 90_000);
     return () => window.clearInterval(id);
   }, [refresh]);
+
+  useEffect(() => {
+    if (boot?.accountBlocked) setBlockedOpen(true);
+  }, [boot?.accountBlocked]);
 
   const setBoot = useCallback((updater: (prev: Bootstrap) => Bootstrap) => {
     setBootState((prev) => (prev ? updater(prev) : prev));
@@ -144,14 +204,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [boot]);
 
   const value = useMemo<AppState>(
-    () => ({ boot, loading, error, refresh, setBoot, logout }),
-    [boot, loading, error, refresh, setBoot, logout],
+    () => ({ boot, loading, error, connection, refresh, setBoot, logout }),
+    [boot, loading, error, connection, refresh, setBoot, logout],
   );
 
   return (
     <ToastCtx.Provider value={toast}>
       <AppCtx.Provider value={value}>
         {children}
+        <Modal
+          open={blockedOpen}
+          onClose={() => {}}
+          title="Conta bloqueada"
+          description="Seu acesso foi suspenso ou bloqueado."
+          size="sm"
+          footer={
+            <Button
+              variant="primary"
+              onClick={() => {
+                setBlockedOpen(false);
+                void logout();
+              }}
+            >
+              Sair da conta
+            </Button>
+          }
+        >
+          <p className="text-sm text-white/80">
+            Sua conta está bloqueada ou suspensa. Entre em contato com o suporte para mais informações.
+          </p>
+        </Modal>
         <ToastHost toasts={toasts} />
       </AppCtx.Provider>
     </ToastCtx.Provider>
@@ -161,6 +243,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 /* ----------------------------------- cart ---------------------------------- */
 
 export type CartEntry = { packageId: string; quantity: number };
+export type CartCoupon = { code: string; value: number; description: string | null };
 export type ResolvedCartLine = {
   pkg: PackageItem;
   qty: number;
@@ -174,6 +257,7 @@ type CartState = {
   lines: ResolvedCartLine[];
   count: number;
   subtotalCents: number;
+  recoveryCoupon: CartCoupon | null;
   add: (packageId: string, qty?: number) => void;
   setQty: (packageId: string, qty: number) => void;
   remove: (packageId: string) => void;
@@ -186,6 +270,7 @@ const CartCtx = createContext<CartState>({
   lines: [],
   count: 0,
   subtotalCents: 0,
+  recoveryCoupon: null,
   add: () => {},
   setQty: () => {},
   remove: () => {},
@@ -194,7 +279,7 @@ const CartCtx = createContext<CartState>({
 });
 export const useCart = () => useContext(CartCtx);
 
-const STORAGE_KEY = "cineflux_cart_v1";
+const STORAGE_KEY = "postsallay_cart_v1";
 
 function readCart(): CartEntry[] {
   try {
@@ -213,13 +298,43 @@ function readCart(): CartEntry[] {
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const { boot } = useApp();
+  const toast = useToast();
   const [entries, setEntries] = useState<CartEntry[]>(() => readCart());
+  const [recoveryCoupon, setRecoveryCoupon] = useState<CartCoupon | null>(null);
 
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
     } catch {}
   }, [entries]);
+
+  const userId = boot?.user?.id ?? null;
+  useEffect(() => {
+    if (!userId) {
+      setRecoveryCoupon(null);
+      return;
+    }
+    let cancelled = false;
+    void api<{ coupon: CartCoupon | null; unlocked: boolean }>("/cart/touch", {
+      method: "POST",
+      // O servidor registra sozinho desde quando o carrinho tem itens.
+      body: entries.length > 0 ? { active: true } : { active: false },
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setRecoveryCoupon(res.coupon ?? null);
+        if (res.unlocked && res.coupon) {
+          toast(
+            `Cupom de ${res.coupon.value}% liberado (${res.coupon.code}): seu carrinho está esperando há mais de 2 dias.`,
+            "success",
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, entries, toast]);
 
   const lines = useMemo<ResolvedCartLine[]>(() => {
     if (!boot) return [];
@@ -250,6 +365,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       lines,
       count: lines.reduce((acc, l) => acc + l.qty, 0),
       subtotalCents: subtotal,
+      recoveryCoupon,
       add: (packageId, qty = 1) =>
         setEntries((prev) => {
           const existing = prev.find((e) => e.packageId === packageId);
@@ -270,7 +386,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       clear: () => setEntries([]),
       has: (packageId) => entries.some((e) => e.packageId === packageId),
     };
-  }, [entries, lines]);
+  }, [entries, lines, recoveryCoupon]);
 
   return <CartCtx.Provider value={value}>{children}</CartCtx.Provider>;
 }

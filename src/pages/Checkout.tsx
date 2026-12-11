@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError, money } from "@/lib/api";
 import { useApp, useCart, useToast } from "@/lib/store";
 import { Icon, WhatsAppIcon } from "@/components/icons";
@@ -15,6 +15,9 @@ type Preview = {
   couponCode?: string | null;
   couponHint?: string | null;
   total?: string;
+  totalCents?: number;
+  insuranceCents?: number;
+  insurancePercent?: number;
   planName?: string | null;
   items?: {
     packageId: string;
@@ -33,15 +36,19 @@ export default function Checkout() {
   const toast = useToast();
   const navigate = useNavigate();
 
+  const [searchParams] = useSearchParams();
+  const presetCoupon = (searchParams.get("cupom") ?? "").trim().toUpperCase();
+
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewing, setPreviewing] = useState(false);
-  const [coupon, setCoupon] = useState("");
-  const [appliedCoupon, setAppliedCoupon] = useState("");
+  const [coupon, setCoupon] = useState(presetCoupon);
+  const [appliedCoupon, setAppliedCoupon] = useState(presetCoupon);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [gateOpen, setGateOpen] = useState(false);
   const [instagram, setInstagram] = useState("");
   const [savingIg, setSavingIg] = useState(false);
+  const [insurance, setInsurance] = useState(false);
 
   const itemsKey = useMemo(
     () => lines.map((l) => `${l.pkg.id}:${l.qty}`).join(","),
@@ -53,6 +60,9 @@ export default function Checkout() {
   );
 
   const requestRef = useRef(0);
+  // Chave estável por tentativa de checkout: o servidor reaproveita o pedido
+  // já criado em vez de registrar duplicatas em cliques repetidos.
+  const orderKeyRef = useRef<string>("");
 
   const runPreview = async (couponCode: string) => {
     if (!boot?.user || items.length === 0) return;
@@ -61,7 +71,7 @@ export default function Checkout() {
     try {
       const data = await api<Preview>("/orders/preview", {
         method: "POST",
-        body: { items, couponCode },
+        body: { items, couponCode, insurance },
       });
       if (ticket !== requestRef.current) return;
       setPreview(data);
@@ -80,7 +90,7 @@ export default function Checkout() {
     const timer = window.setTimeout(() => void runPreview(appliedCoupon), 220);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [itemsKey, appliedCoupon, boot?.user?.id]);
+  }, [itemsKey, appliedCoupon, boot?.user?.id, insurance]);
 
   const confirm = async () => {
     if (!boot?.user) {
@@ -93,10 +103,11 @@ export default function Checkout() {
     }
     setSubmitting(true);
     setError(null);
+    if (!orderKeyRef.current) orderKeyRef.current = crypto.randomUUID();
     try {
       const res = await api<{ order: { code: string }; whatsappUrl: string | null; whatsappConfigured: boolean }>(
         "/orders",
-        { method: "POST", body: { items, couponCode: appliedCoupon } },
+        { method: "POST", body: { items, couponCode: appliedCoupon, idempotencyKey: orderKeyRef.current, insurance } },
       );
       clear();
       navigate(`/pedido/${res.order.code}`, {
@@ -179,7 +190,7 @@ export default function Checkout() {
         <div className="mx-auto max-w-md text-center">
           <h1 className="display text-3xl">Checkout indisponível</h1>
           <p className="mt-4 text-white/70">
-            A API do CINEFLUX não está acessível neste momento. Tente novamente em instantes.
+            A API do postsallay não está acessível neste momento. Tente novamente em instantes.
           </p>
           <Link to="/" className="btn btn-primary mt-6">Voltar ao início</Link>
         </div>
@@ -298,6 +309,34 @@ export default function Checkout() {
             </div>
           </div>
 
+          {/* insurance */}
+          <div className="card p-5">
+            <h2 className="mb-1 font-display text-sm font-semibold">Seguro de reposição</h2>
+            <p className="mb-4 text-[0.72rem] text-mist">
+              Sem plano ativo, podem ocorrer quedas em uma porcentagem dos pedidos. O seguro de reposição cobre a
+                             reposição caso ocorra queda, custando {preview?.insurancePercent ?? 15}% do valor do pedido.
+            </p>
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 p-3">
+              <div className="flex items-center gap-3">
+                <Icon name="shield" className="h-4 w-4 text-[#9df3cd]" />
+                <div>
+                  <p className="text-[0.8rem] font-semibold">
+                    Adicionar seguro de reposição{" "}
+                    {preview?.totalCents ? `— ${money(Math.round(preview.totalCents * (preview?.insurancePercent ?? 15) / 100))}` : ""}
+                  </p>
+                  <p className="text-[0.68rem] text-mist">Reposição garantida em caso de queda do serviço.</p>
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={insurance}
+                onChange={(e) => setInsurance(e.target.checked)}
+                className="h-4 w-4 accent-[#9df3cd]"
+                aria-label="Adicionar seguro de reposição"
+              />
+            </label>
+          </div>
+
           {/* coupon */}
           <div className="card p-5">
             <h2 className="mb-1 font-display text-sm font-semibold">Cupom de desconto</h2>
@@ -376,6 +415,12 @@ export default function Checkout() {
                   <div className="flex justify-between text-[#9df3cd]">
                     <dt>Cupom {preview.couponCode}</dt>
                     <dd>−{preview?.couponDiscount}</dd>
+                  </div>
+                )}
+                {(preview?.insuranceCents ?? 0) > 0 && (
+                  <div className="flex justify-between text-mist">
+                    <dt>Seguro de reposição ({preview?.insurancePercent ?? 15}%)</dt>
+                    <dd>+{money(preview!.insuranceCents!)}</dd>
                   </div>
                 )}
                 {!boot.subscription && (

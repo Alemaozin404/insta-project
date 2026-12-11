@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { getCookie } from "hono/cookie";
 import { one, q, run, uuid, now, db } from "./db";
 import {
   HttpError,
@@ -35,6 +36,7 @@ import {
   readLoginTicket,
   registerTicketAttempt,
   requireUser,
+  SESSION_COOKIE,
   str,
   toBRL,
   twoFactorEnabled,
@@ -172,6 +174,16 @@ function subscriptionPayload(userId: string) {
 
 api.get("/bootstrap", async (c) => {
   const user = await currentUser(c);
+  const token = getCookie(c, SESSION_COOKIE);
+  let accountBlocked = false;
+  if (token && !user) {
+    const row = one<{ status: string }>(
+      "SELECT u.status FROM sessions s JOIN profiles u ON u.id = s.user_id WHERE s.token = ? AND s.expires_at > ?",
+      token,
+      now(),
+    );
+    if (row?.status === "blocked") accountBlocked = true;
+  }
   const sub = activeSubscription(user?.id);
   const settings = getSettings();
   return c.json({
@@ -224,6 +236,7 @@ api.get("/bootstrap", async (c) => {
       };
     })(),
     user: user ? publicUser(user) : null,
+    accountBlocked,
     subscription: sub
       ? {
           planName: sub.plan_name,
@@ -288,7 +301,10 @@ api.post("/auth/login", async (c) => {
 
   const user = one<User>("SELECT * FROM profiles WHERE email = ?", email);
   const ok = user ? await Bun.password.verify(String(body.password ?? ""), user.password_hash) : false;
-  if (!user || !ok) throw new HttpError(401, "E-mail ou senha inválidos.");
+  if (!user || !ok) {
+    audit(null, "auth.login.failed", "profile", user?.id ?? undefined, { email });
+    throw new HttpError(401, "E-mail ou senha inválidos.");
+  }
   if (user.status !== "active") throw new HttpError(403, "Conta bloqueada. Fale com o atendimento.");
 
   // Admins (and anyone else) with an authenticator app get no session yet:
@@ -537,6 +553,27 @@ api.post("/auth/forgot", async (c) => {
     const reset = createPasswordReset(user.id);
     audit(user, "auth.forgot", "profile", user.id, { channel: localLinkEnabled ? "local" : "email-pending" });
     if (localLinkEnabled) resetUrl = reset.resetUrl;
+    // Optional email delivery via Resend if configured.
+    const resendKey = process.env.RESEND_API_KEY;
+    if (resendKey && !localLinkEnabled && user.email) {
+      const from = process.env.RESEND_FROM ?? "postsallay <noreply@postsallay.app>";
+      const appOrigin = process.env.APP_ORIGIN ?? "http://localhost:3001";
+      const link = `${appOrigin}${reset.resetUrl}`;
+      try {
+        await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            from,
+            to: [user.email],
+            subject: "Redefinição de senha — postsallay",
+            html: `<p>Olá, ${user.name}.</p><p>Clique no link para redefinir sua senha: <a href="${link}">${link}</a></p><p>O link expira em 1 hora.</p>`,
+          }),
+        });
+      } catch (e) {
+        console.error("[auth.forgot] email send failed", e);
+      }
+    }
   }
   return c.json({
     ok: true,
@@ -576,7 +613,7 @@ api.post("/orders/preview", async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const sub = activeSubscription(user.id);
   try {
-    const computed = computeOrder(user, sub, body.items ?? [], body.couponCode);
+    const computed = computeOrder(user, sub, body.items ?? [], body.couponCode, !!body.insurance);
     return c.json({
       ok: true,
       subtotal: toBRL(computed.subtotal),
@@ -590,6 +627,8 @@ api.post("/orders/preview", async (c) => {
         : null,
       total: toBRL(computed.total),
       totalCents: computed.total,
+      insuranceCents: computed.insuranceCents,
+      insurancePercent: computed.insurancePercent,
       planName: sub?.plan_name ?? null,
       items: computed.lines.map((l) => ({
         packageId: l.pkg!.id,
@@ -617,9 +656,39 @@ api.post("/orders", async (c) => {
     });
   }
   const body = await c.req.json().catch(() => ({}));
-  const sub = activeSubscription(user.id);
-  const computed = computeOrder(user, sub, body.items ?? [], body.couponCode);
   const settings = getSettings();
+  const idempotencyKey =
+    typeof body.idempotencyKey === "string" && body.idempotencyKey.trim().length >= 8
+      ? body.idempotencyKey.trim().slice(0, 120)
+      : null;
+
+  // Cliques repetidos no checkout reutilizam o mesmo pedido já registrado.
+  if (idempotencyKey) {
+    const existing = one<any>(
+      "SELECT * FROM orders WHERE user_id = ? AND idempotency_key = ?",
+      user.id,
+      idempotencyKey,
+    );
+    if (existing) {
+      const url = whatsappLink(settings.whatsapp_number, existing.whatsapp_message);
+      return c.json(
+        {
+          order: orderWithItems(existing.id),
+          whatsappUrl: url,
+          whatsappConfigured: !!url,
+          duplicate: true,
+          message: url
+            ? "Pedido já registrado. Continue o atendimento no WhatsApp."
+            : "Pedido já registrado. O WhatsApp comercial ainda não foi configurado — a equipe entrará em contato pelo e-mail informado.",
+        },
+        200,
+      );
+    }
+  }
+
+  const sub = activeSubscription(user.id);
+  const insurance = !!body.insurance;
+  const computed = computeOrder(user, sub, body.items ?? [], body.couponCode, insurance);
 
   const code = orderCode();
   const id = uuid();
@@ -631,6 +700,7 @@ api.post("/orders", async (c) => {
     instagram: user.instagram,
     lines: computed.lines.map((l) => ({
       category: l.pkg!.category_name,
+      product: l.pkg!.product_name,
       quantity: l.pkg!.quantity * l.qty,
       original: l.lineBase,
       discount: l.lineBase - l.lineFinal,
@@ -640,6 +710,10 @@ api.post("/orders", async (c) => {
     planDiscountPercent: computed.mode === "coupon" ? 0 : computed.planDiscountPercent,
     couponCode: computed.coupon?.code ?? null,
     total: computed.total,
+    insuranceCents: computed.insuranceCents,
+    insurancePercent: computed.insurancePercent,
+    insuranceActivated: insurance,
+    createdAt: t,
   });
 
   const waUrl = whatsappLink(settings.whatsapp_number, message);
@@ -648,8 +722,8 @@ api.post("/orders", async (c) => {
     run(
       `INSERT INTO orders (id, code, user_id, customer_name, customer_email, instagram, subtotal_cents,
         plan_discount_cents, coupon_discount_cents, discount_cents, subscription_discount_percent, plan_id, plan_name,
-        coupon_id, coupon_code, total_cents, status, notes, whatsapp_message, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'awaiting', ?, ?, ?, ?)`,
+        coupon_id, coupon_code, total_cents, insurance_cents, status, notes, whatsapp_message, idempotency_key, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'awaiting', ?, ?, ?, ?, ?)`,
       id,
       code,
       user.id,
@@ -666,8 +740,10 @@ api.post("/orders", async (c) => {
       computed.coupon?.id ?? null,
       computed.coupon?.code ?? null,
       computed.total,
+      computed.insuranceCents,
       computed.coupon?.requires_approval ? "Cupom de 100% aplicado — requer aprovação administrativa." : null,
       message,
+      idempotencyKey,
       t,
       t,
     );
@@ -675,8 +751,8 @@ api.post("/orders", async (c) => {
     for (const line of computed.lines) {
       run(
         `INSERT INTO order_items (id, order_id, package_id, category_name, product_name, quantity,
-          unit_original_cents, unit_final_cents, line_total_cents)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          unit_original_cents, unit_final_cents, line_total_cents, distributor_cost_cents)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         uuid(),
         id,
         line.pkg!.id,
@@ -686,10 +762,47 @@ api.post("/orders", async (c) => {
         line.base,
         Math.round(line.lineFinal / line.qty),
         line.lineFinal,
+        /* Custo do distribuidor = custo do catálogo (sem as taxas adicionais). */
+        line.qty * (line.pkg!.cost_cents ?? 0),
       );
     }
 
     if (computed.coupon) {
+      // Revalidação atômica: o cupom pode ter sido suspenso, esgotado ou usado
+      // entre o preview e a criação do pedido. A transação garante uma única
+      // concessão do benefício mesmo com requisições concorrentes.
+      const current = one<any>("SELECT * FROM coupons WHERE id = ?", computed.coupon.id);
+      if (!current || !["active", "available", "released"].includes(current.status)) {
+        throw new HttpError(400, "Este cupom não está mais disponível.");
+      }
+      if (current.canceled_at || current.suspended_at) {
+        throw new HttpError(400, "Este cupom foi suspenso ou cancelado.");
+      }
+      if (current.ends_at && current.ends_at < t) throw new HttpError(400, "Este cupom expirou.");
+      if (current.distribution) {
+        const grant = one<{ status: string }>(
+          "SELECT status FROM coupon_grants WHERE coupon_id = ? AND user_id = ?",
+          current.id,
+          user.id,
+        );
+        if (!grant || grant.status !== "available") {
+          throw new HttpError(400, "Este cupom não está liberado para sua conta.");
+        }
+      }
+      const usedNow = one<{ count: number }>(
+        "SELECT COUNT(*) AS count FROM coupon_redemptions WHERE coupon_id = ? AND user_id = ?",
+        current.id,
+        user.id,
+      )?.count ?? 0;
+      if (usedNow >= current.max_uses_per_user) throw new HttpError(400, "Você já utilizou este cupom.");
+      if (current.max_uses !== null) {
+        const totalNow = one<{ count: number }>(
+          "SELECT COUNT(*) AS count FROM coupon_redemptions WHERE coupon_id = ?",
+          current.id,
+        )?.count ?? 0;
+        if (totalNow >= current.max_uses) throw new HttpError(400, "Este cupom atingiu o limite de utilizações.");
+      }
+
       run(
         "INSERT INTO coupon_redemptions (id, coupon_id, user_id, order_id, discount_cents, created_at) VALUES (?, ?, ?, ?, ?, ?)",
         uuid(),
@@ -699,9 +812,72 @@ api.post("/orders", async (c) => {
         computed.couponDiscountCents,
         t,
       );
+      if (computed.coupon.distribution) {
+        const used = one<{ count: number }>(
+          "SELECT COUNT(*) AS count FROM coupon_redemptions WHERE coupon_id = ? AND user_id = ?",
+          computed.coupon.id,
+          user.id,
+        )?.count ?? 0;
+        if (used >= computed.coupon.max_uses_per_user) {
+          run(
+            "UPDATE coupon_grants SET status = 'redeemed', redeemed_at = ? WHERE coupon_id = ? AND user_id = ?",
+            t,
+            computed.coupon.id,
+            user.id,
+          );
+        }
+      }
+
+      // Comissão do colaborador dono do cupom, calculada sobre o total pago.
+      const collaborator = one<{ id: string; commission_percent: number; status: string }>(
+        "SELECT id, commission_percent, status FROM collaborators WHERE coupon_id = ?",
+        computed.coupon.id,
+      );
+      if (collaborator && collaborator.status === "active") {
+        run(
+          `INSERT OR IGNORE INTO collaborator_commissions
+            (id, collaborator_id, order_id, user_id, order_total_cents, commission_cents, percent, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          uuid(),
+          collaborator.id,
+          id,
+          user.id,
+          computed.total,
+          Math.round((computed.total * collaborator.commission_percent) / 100),
+          collaborator.commission_percent,
+          t,
+        );
+      }
     }
   });
-  tx();
+  try {
+    tx();
+  } catch (error) {
+    // Corrida entre duas requisições com a mesma chave: devolve o pedido já criado.
+    if (idempotencyKey) {
+      const existing = one<any>(
+        "SELECT * FROM orders WHERE user_id = ? AND idempotency_key = ?",
+        user.id,
+        idempotencyKey,
+      );
+      if (existing) {
+        const url = whatsappLink(settings.whatsapp_number, existing.whatsapp_message);
+        return c.json(
+          {
+            order: orderWithItems(existing.id),
+            whatsappUrl: url,
+            whatsappConfigured: !!url,
+            duplicate: true,
+            message: url
+              ? "Pedido já registrado. Continue o atendimento no WhatsApp."
+              : "Pedido já registrado. A equipe entrará em contato pelo e-mail informado.",
+          },
+          200,
+        );
+      }
+    }
+    throw error;
+  }
 
   return c.json(
     {
@@ -763,6 +939,7 @@ api.post("/subscriptions/quote", async (c) => {
     currentPrice: toBRL(current.price_cents),
     diff: toBRL(terms.diff),
     discountPercent: terms.discountPercent,
+    discount: toBRL(terms.diff - terms.upgradePrice),
     upgradePrice: toBRL(terms.upgradePrice),
     upfront: toBRL(terms.upfront),
     balance: toBRL(terms.balance),

@@ -9,3 +9,4 @@ data/
 .vercel
 .env*
 .render-key
+/freebuff-sites-build/

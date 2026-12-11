@@ -14,7 +14,7 @@ export type HistoryState = {
   sections: Record<string, Record<string, Record<string, ActionHistory>>>;
 };
 
-const KEY = "cineflux:respond:v1";
+const KEY = "postsallay:respond:v1";
 const MAX_COMBOS = 300;
 const MAX_RECENT = 24;
 const MAX_SECTIONS = 32;

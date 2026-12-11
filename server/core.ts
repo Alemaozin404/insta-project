@@ -3,7 +3,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { one, q, run, uuid, now } from "./db";
 import { generateBackupCode, hashBackupCode, normalizeBackupCode, verifyTotp } from "./totp";
 
-export const SESSION_COOKIE = "cineflux_session";
+export const SESSION_COOKIE = "postsallay_session";
 const SESSION_DAYS = Number(process.env.SESSION_DAYS ?? 30);
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
@@ -31,7 +31,13 @@ export class HttpError extends Error {
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
-export const toBRL = (cents: number) => brl.format((cents || 0) / 100);
+export const toBRL = (cents: number) => {
+  const val = (cents || 0) / 100;
+  if (val !== 0 && cents !== Math.trunc(cents)) {
+    return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 3, maximumFractionDigits: 3 }).format(val);
+  }
+  return brl.format(val);
+};
 
 export function parseMoneyToCents(input: unknown): number | null {
   if (input === null || input === undefined || input === "") return null;
@@ -41,10 +47,11 @@ export function parseMoneyToCents(input: unknown): number | null {
   if (raw.includes(",")) {
     const normalized = raw.replace(/\./g, "").replace(",", ".");
     const v = Number(normalized);
-    return Number.isFinite(v) ? Math.round(v * 100) : null;
+    // Arredonda em décimos de centavo para preservar custos fracionários (ex.: 0,002 R$).
+    return Number.isFinite(v) ? Math.round(v * 1000) / 10 : null;
   }
   const v = Number(raw);
-  return Number.isFinite(v) ? Math.round(v * 100) : null;
+  return Number.isFinite(v) ? Math.round(v * 1000) / 10 : null;
 }
 
 /* -------------------------------- settings -------------------------------- */
@@ -56,6 +63,20 @@ export function getSettings(): Settings {
   const out: Settings = {};
   for (const r of rows) out[r.key] = r.value;
   return out;
+}
+
+export function getGamificationDefault(): { points: Record<string, number>; categories: string[] } {
+  const pointsRow = one<{ value: string }>("SELECT value FROM gamification_settings WHERE id = 1");
+  const parsed = pointsRow ? JSON.parse(pointsRow.value ?? "{}") : {};
+  return {
+    points: {
+      explore: typeof parsed.explore === "number" ? parsed.explore : 10,
+      order: typeof parsed.order === "number" ? parsed.order : 40,
+      subscription: typeof parsed.subscription === "number" ? parsed.subscription : 60,
+      profile: typeof parsed.profile === "number" ? parsed.profile : 20,
+    },
+    categories: ["explore", "order", "subscription", "profile"],
+  };
 }
 
 export function saveSettings(patch: Record<string, string>) {
@@ -319,6 +340,26 @@ const buckets = new Map<string, { count: number; reset: number }>();
 
 export function rateLimit(key: string, limit: number, windowMs: number) {
   const nowMs = Date.now();
+  // Persistent (DB-backed) rate limit for multi-instance deployments.
+  try {
+    const row = one<{ count: number; reset: number }>("SELECT count, reset FROM rate_limits WHERE key = ?", key);
+    if (!row || row.reset < nowMs) {
+      run(
+        "INSERT INTO rate_limits (key, count, reset) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = 1, reset = excluded.reset",
+        key,
+        nowMs + windowMs,
+      );
+      return;
+    }
+    if (row.count >= limit) throw new HttpError(429, "Muitas tentativas. Aguarde alguns minutos e tente novamente.");
+    run("UPDATE rate_limits SET count = count + 1 WHERE key = ?", key);
+    // Opportunistic cleanup of expired entries.
+    if (Math.random() < 0.01) run("DELETE FROM rate_limits WHERE reset < ?", nowMs);
+    return;
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    // Fallback to in-memory if DB unavailable.
+  }
   const b = buckets.get(key);
   if (!b || b.reset < nowMs) {
     buckets.set(key, { count: 1, reset: nowMs + windowMs });
@@ -421,6 +462,7 @@ export type Plan = {
   price_cents: number;
   period: string;
   discount_percent: number;
+  insurance_percent: number;
   benefits: string;
   badge: string | null;
   highlight: number;
@@ -437,6 +479,7 @@ export type Subscription = {
   change_type: string;
   price_cents: number;
   discount_percent: number;
+  insurance_percent: number;
   current_period_start: string | null;
   current_period_end: string | null;
   next_renewal_at: string | null;
@@ -449,7 +492,7 @@ export type Subscription = {
 export function activeSubscription(userId: string | null | undefined): Subscription | null {
   if (!userId) return null;
   const sub = one<Subscription>(
-    `SELECT s.*, p.name AS plan_name, p.slug AS plan_slug
+    `SELECT s.*, p.name AS plan_name, p.slug AS plan_slug, p.insurance_percent AS insurance_percent
        FROM subscriptions s JOIN subscription_plans p ON p.id = s.plan_id
       WHERE s.user_id = ? AND s.status = 'active' LIMIT 1`,
     userId,
@@ -494,6 +537,7 @@ export function publicPlan(p: Plan) {
     price: toBRL(p.price_cents),
     period: p.period,
     discountPercent: p.discount_percent,
+    insurancePercent: p.insurance_percent ?? 15,
     benefits,
     badge: p.badge,
     highlight: !!p.highlight,
@@ -701,8 +745,19 @@ export type CouponRow = {
   required_plan_id: string | null;
   eligible: string;
   requires_approval: number;
+  first_purchase_only: number;
   status: string;
   description: string | null;
+  campaign_name: string | null;
+  benefit_type: string | null;
+  special_benefit: string | null;
+  distribution: string | null;
+  rarity: string | null;
+  eligibility_json: string;
+  released_at: string | null;
+  suspended_at: string | null;
+  canceled_at: string | null;
+  updated_at: string | null;
 };
 
 export type OrderItemInput = {
@@ -724,6 +779,14 @@ export function couponDiscount(coupon: CouponRow, eligibleCents: number): number
   return Math.max(0, Math.min(raw, eligibleCents));
 }
 
+/** Compra anterior = pedido que não foi cancelado nem reembolsado. */
+export function hasPreviousPurchase(userId: string): boolean {
+  return !!one<{ id: string }>(
+    "SELECT id FROM orders WHERE user_id = ? AND status NOT IN ('cancelled','refunded') LIMIT 1",
+    userId,
+  );
+}
+
 export function validateCoupon(
   codeRaw: string,
   user: User,
@@ -733,15 +796,35 @@ export function validateCoupon(
   const code = String(codeRaw ?? "").trim().toUpperCase();
   if (!code) throw new HttpError(400, "Informe um cupom.");
   const coupon = one<CouponRow>("SELECT * FROM coupons WHERE UPPER(code) = ?", code);
-  if (!coupon || coupon.status !== "active") throw new HttpError(400, "Cupom inválido ou inativo.");
+  const usable = ["active", "available", "released"];
+  if (!coupon || !usable.includes(coupon.status)) throw new HttpError(400, "Cupom inválido ou inativo.");
+  if (coupon.canceled_at || coupon.status === "canceled") throw new HttpError(400, "Este cupom foi cancelado.");
+  if (coupon.suspended_at || coupon.status === "suspended") throw new HttpError(400, "Este cupom está suspenso no momento.");
   if (coupon.starts_at && coupon.starts_at > now()) throw new HttpError(400, "Este cupom ainda não está válido.");
   if (coupon.ends_at && coupon.ends_at < now()) throw new HttpError(400, "Este cupom expirou.");
+
+  // Cupons distribuídos pela administração só valem para quem recebeu uma liberação.
+  if (coupon.distribution) {
+    const grant = one<{ id: string; status: string }>(
+      "SELECT id, status FROM coupon_grants WHERE coupon_id = ? AND user_id = ?",
+      coupon.id,
+      user.id,
+    );
+    if (!grant || grant.status !== "available") {
+      throw new HttpError(400, "Este cupom ainda não foi liberado para sua conta.");
+    }
+  }
 
   if (coupon.required_plan_id && sub?.plan_id !== coupon.required_plan_id) {
     throw new HttpError(400, "Este cupom é exclusivo para assinantes de outro plano.");
   }
   if (coupon.eligible === "subscribers" && !sub) throw new HttpError(400, "Cupom exclusivo para assinantes.");
   if (coupon.eligible === "non_subscribers" && sub) throw new HttpError(400, "Cupom válido apenas para não assinantes.");
+
+  // Cupons de primeira compra valem só até o primeiro pedido do usuário.
+  if (coupon.first_purchase_only && hasPreviousPurchase(user.id)) {
+    throw new HttpError(400, "Este cupom é exclusivo para a primeira compra.");
+  }
 
   const subtotal = lines.reduce((a, l) => a + l.lineBase, 0);
   if (coupon.min_purchase_cents > 0 && subtotal < coupon.min_purchase_cents) {
@@ -788,6 +871,7 @@ export function computeOrder(
   sub: Subscription | null,
   rawItems: OrderItemInput[],
   couponCode?: string,
+  insurance?: boolean,
 ) {
   if (!Array.isArray(rawItems) || rawItems.length === 0) throw new HttpError(400, "Selecione ao menos um pacote.");
   if (rawItems.length > 20) throw new HttpError(400, "Muitos itens em um único pedido.");
@@ -830,7 +914,8 @@ export function computeOrder(
   let appliedCoupon: CouponRow | null = coupon;
 
   if (coupon) {
-    const stacking = rules.allow_stacking === 1;
+    // Cupom de recompensa de nível nunca empilha: vale o maior desconto.
+    const stacking = rules.allow_stacking === 1 && !coupon.rarity;
     if (stacking) {
       couponDiscountCents = Math.min(rawCouponOnPlan, planTotal);
       total = planTotal - couponDiscountCents;
@@ -847,6 +932,9 @@ export function computeOrder(
   }
 
   total = Math.max(0, total);
+  const insurancePercent = sub ? Math.max(0, Number(sub.insurance_percent ?? 15)) : 15;
+  const insuranceCents = insurance ? Math.round(total * insurancePercent / 100) : 0;
+  if (insurance) total = total + insuranceCents;
   const totalDiscount = subtotal - total;
   const bases = lines.map((l) => l.lineBase);
   const allocations = allocate(totalDiscount, bases);
@@ -865,6 +953,8 @@ export function computeOrder(
     couponDiscountCents: Math.max(0, effectiveCouponDiscount),
     discountCents: totalDiscount,
     total,
+    insuranceCents,
+    insurancePercent,
     coupon: appliedCoupon,
     rejectedCoupon: coupon && !appliedCoupon ? coupon : null,
     plan: sub,
@@ -875,35 +965,72 @@ export function computeOrder(
 
 /* ------------------------------ whatsapp message --------------------------- */
 
+export function formatOrderDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  try {
+    return new Intl.DateTimeFormat("pt-BR", {
+      timeZone: "America/Sao_Paulo",
+      dateStyle: "short",
+      timeStyle: "short",
+    }).format(date);
+  } catch {
+    return date.toISOString();
+  }
+}
+
 export function buildWhatsAppMessage(input: {
   orderCode: string;
   name: string;
   email: string;
   instagram: string;
-  lines: { category: string; quantity: number; original: number; discount: number; final: number }[];
+  lines: {
+    category: string;
+    product?: string;
+    quantity: number;
+    original: number;
+    discount: number;
+    final: number;
+  }[];
   planName?: string | null;
   planDiscountPercent?: number;
   couponCode?: string | null;
   total: number;
+  insuranceCents?: number;
+  insurancePercent?: number;
+  insuranceActivated?: boolean;
+  createdAt?: string;
 }): string {
   const items = input.lines
-    .map(
-      (l) =>
-        `Serviço: ${l.category}\nPacote: ${l.quantity}\nPreço original: ${toBRL(l.original)}\nDesconto: ${toBRL(
-          l.discount,
-        )}\nPreço final: ${toBRL(l.final)}`,
-    )
+    .map((l, index) => {
+      const unit = l.quantity > 0 ? Math.round(l.final / l.quantity) : l.final;
+      return [
+        `${index + 1}. ${l.product ?? l.category}`,
+        `Serviço: ${l.category}`,
+        `Quantidade: ${l.quantity.toLocaleString("pt-BR")}`,
+        `Valor individual: ${toBRL(unit)}`,
+        `Valor do item: ${toBRL(l.final)}`,
+        `Preço original: ${toBRL(l.original)}`,
+        l.discount > 0 ? `Desconto: ${toBRL(l.discount)}` : null,
+      ]
+        .filter(Boolean)
+        .join("\n");
+    })
     .join("\n\n");
 
   return [
-    "Olá! Gostaria de realizar um pedido.",
+    "Olá! Gostaria de finalizar o atendimento do meu pedido.",
     "",
     "CLIENTE:",
     `Nome: ${input.name}`,
     `Instagram: @${input.instagram}`,
     `E-mail: ${input.email}`,
     "",
-    "PEDIDO:",
+    `PEDIDO: #${input.orderCode}`,
+    `Código do pedido: #${input.orderCode}`,
+    `Data do pedido: ${formatOrderDate(input.createdAt ?? now())}`,
+    "",
+    "ITENS:",
     items,
     "",
     "ASSINATURA:",
@@ -914,8 +1041,13 @@ export function buildWhatsAppMessage(input: {
     input.couponCode ? input.couponCode : "Sem cupom",
     "",
     `TOTAL: ${toBRL(input.total)}`,
-    "",
-    `Código do pedido: #${input.orderCode}`,
+    (() => {
+      const activated = input.insuranceActivated ?? ((input.insuranceCents ?? 0) > 0);
+      if (activated) {
+        return `Seguro de reposição: ativado (${input.insurancePercent ?? 15}%) — ${toBRL(input.insuranceCents ?? 0)}`;
+      }
+      return "Seguro de reposição: não ativado";
+    })(),
     "",
     "Aguardo atendimento para prosseguir.",
   ].join("\n");

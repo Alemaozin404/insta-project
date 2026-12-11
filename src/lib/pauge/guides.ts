@@ -1,5 +1,5 @@
 /**
- * Orientações reais do CINEFLUX (conferidas nas páginas existentes).
+ * Orientações reais do postsallay (conferidas nas páginas existentes).
  *
  * Só descrevem o que existe: catálogo, planos, checkout, conta e autenticação.
  * Nenhuma instrução cria funcionalidade ou promete operação que o app não faz.
@@ -7,7 +7,7 @@
 
 import type { Guide } from "./types";
 
-export const CINEFLUX_GUIDES: Record<string, Guide> = {
+export const postsallay_GUIDES: Record<string, Guide> = {
   "/": {
     title: "Início",
     explanation: "A página inicial leva ao catálogo de pacotes e aos planos de assinatura.",

@@ -47,8 +47,11 @@ export function AdminSection({
     <section className={`card overflow-hidden ${className}`}>
       <div className="flex flex-col gap-3 border-b border-white/8 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="font-display text-sm font-semibold">{title}</h2>
-          {description && <p className="mt-0.5 text-[0.72rem] text-mist">{description}</p>}
+          <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
+            <span className="h-1.5 w-1.5 rounded-full bg-gradient-to-br from-violet to-pink" aria-hidden="true" />
+            {title}
+          </h2>
+          {description && <p className="mt-0.5 pl-3.5 text-[0.72rem] text-mist">{description}</p>}
         </div>
         {action}
       </div>
@@ -107,17 +110,25 @@ export function StatCard({
     green: "from-emerald-400/20 to-emerald-400/5 text-[#b6f5da]",
   };
   return (
-    <div className="card p-4">
-      <div className="flex items-start justify-between gap-3">
+    <div className="card group relative overflow-hidden p-4 transition hover:border-white/15 hover:bg-white/[0.045]">
+      <span
+        className={`pointer-events-none absolute -right-8 -top-10 h-24 w-24 rounded-full bg-gradient-to-br ${tones[tone]} opacity-40 blur-2xl transition group-hover:opacity-70`}
+        aria-hidden="true"
+      />
+      <div className="relative flex items-start justify-between gap-3">
         <p className="text-[0.66rem] font-semibold uppercase tracking-[0.1em] text-mist">{label}</p>
         {icon && (
-          <span className={`flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br ${tones[tone]}`}>
+          <span
+            className={`flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br ring-1 ring-inset ring-white/10 ${tones[tone]}`}
+          >
             <Icon name={icon} className="h-4 w-4" />
           </span>
         )}
       </div>
-      <p className="mt-3 font-display text-2xl font-bold leading-none">{value}</p>
-      {hint && <p className="mt-1.5 text-[0.68rem] text-mist">{hint}</p>}
+      <p className="relative mt-3 font-display text-2xl font-bold leading-none tracking-tight tabular-nums">
+        {value}
+      </p>
+      {hint && <p className="relative mt-1.5 text-[0.68rem] text-mist">{hint}</p>}
     </div>
   );
 }
@@ -205,7 +216,7 @@ export function MoneyInput({
         className="field pl-9"
         inputMode="decimal"
         value={value}
-        placeholder={placeholder ?? allowEmpty ? "0,00" : "0,00"}
+        placeholder={placeholder ?? "0,00"}
         onChange={(e) => {
           const clean = e.target.value.replace(/[^\d,.]/g, "");
           onChange(clean);
@@ -215,8 +226,13 @@ export function MoneyInput({
   );
 }
 
-export const centsToInput = (cents: number | null | undefined) =>
-  cents === null || cents === undefined ? "" : (cents / 100).toFixed(2).replace(".", ",");
+export const centsToInput = (cents: number | null | undefined) => {
+  if (cents === null || cents === undefined) return "";
+  const val = cents / 100;
+  // Custos fracionários (ex.: visualizações) precisam de mais casas decimais.
+  const decimals = cents !== Math.trunc(cents) ? 3 : 2;
+  return val.toFixed(decimals).replace(".", ",");
+};
 
 /**
  * Confirmation popup for sensitive admin actions. Each action asks its own
@@ -265,13 +281,12 @@ export function ConfirmAction({
       title={title}
       size="sm"
       footer={
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Button variant="ghost" block onClick={onClose} disabled={busy}>
+        <div>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
             {cancelLabel}
           </Button>
           <Button
             variant={variant}
-            block
             loading={busy}
             disabled={blocked}
             onClick={async () => {

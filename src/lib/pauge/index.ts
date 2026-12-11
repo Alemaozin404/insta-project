@@ -3,7 +3,7 @@ export type { PaugeSnapshot } from "./engine";
 export { PaugeAssistant } from "./ui";
 export { DEFAULT_PAUGE_CONFIG, mergePaugeConfig } from "./config";
 export type { PaugeConfig, PaugeOverrides } from "./config";
-export { CINEFLUX_GUIDES } from "./guides";
+export { postsallay_GUIDES } from "./guides";
 export { ActivityMonitor, repeatedTarget } from "./activity";
 export type { ActivityConfig, ProcessDefinition } from "./activity";
 export { assess } from "./detector";

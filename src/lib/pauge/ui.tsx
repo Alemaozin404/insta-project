@@ -83,7 +83,7 @@ export function PaugeAssistant() {
         >
           <div
             className="overflow-hidden rounded-3xl border border-white/12 bg-[#120c20]/95 shadow-[0_30px_80px_-25px_rgba(0,0,0,.95)] backdrop-blur-xl"
-            style={{ animation: "fadeUp .25s cubic-bezier(.22,.61,.36,1) both" }}
+            style={{ animation: "floatIn .25s cubic-bezier(.22,.61,.36,1) both" }}
           >
             <div className="flex items-center gap-2 border-b border-white/8 px-4 py-3">
               <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-violet to-pink text-white">

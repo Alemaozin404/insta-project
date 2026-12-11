@@ -91,7 +91,7 @@ export default function Account() {
   }, [boot?.user?.id, loadData]);
 
   useEffect(() => {
-    document.title = `Minha conta · ${boot?.settings.platformName ?? "CINEFLUX"}`;
+    document.title = `Minha conta · ${boot?.settings.platformName ?? "postsallay"}`;
   }, [boot]);
 
   if (loading) {
@@ -108,7 +108,7 @@ export default function Account() {
         <div className="mx-auto max-w-md text-center">
           <h1 className="display text-3xl">Conta indisponível</h1>
           <p className="mt-4 text-white/70">
-            A API do CINEFLUX não está acessível neste momento. Tente novamente em instantes.
+            A API do postsallay não está acessível neste momento. Tente novamente em instantes.
           </p>
           <Link to="/" className="btn btn-primary mt-6">Voltar ao início</Link>
         </div>
@@ -421,6 +421,29 @@ export default function Account() {
                 </Link>
               }
             />
+          )}
+
+          {current?.planSlug === "premium" && (
+            <div className="card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Icon name="heart" className="h-4 w-4 text-[#5ee7b0]" />
+                  <h2 className="font-display text-sm font-semibold">Grupo exclusivo Premium</h2>
+                </div>
+                <p className="mt-1 text-[0.72rem] leading-relaxed text-mist">
+                  Seu plano Premium inclui o grupo exclusivo de assinantes no WhatsApp.
+                  {current.cancelledAt ? " O acesso vale até o fim do período já contratado." : ""}
+                </p>
+              </div>
+              <a
+                href={PREMIUM_GROUP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-primary btn-sm shrink-0"
+              >
+                Entrar no grupo
+              </a>
+            </div>
           )}
 
           {pending && (

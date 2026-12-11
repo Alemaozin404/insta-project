@@ -1,4 +1,4 @@
-# Hospedando o backend do CINEFLUX
+# Hospedando o backend do postsallay
 
 O GitHub Pages hospeda apenas o frontend estático. Para o site funcionar 100%, hospede a API (Bun + Hono + SQLite) em um serviço com suporte a processos longos e disco persistente.
 
@@ -15,7 +15,7 @@ O GitHub Pages hospeda apenas o frontend estático. Para o site funcionar 100%, 
 NODE_ENV=production
 API_PORT=3001
 DB_PATH=/data/app.db
-ADMIN_EMAIL=admin@cineflux.app
+ADMIN_EMAIL=admin@postsallay.app
 ADMIN_PASSWORD=<senha-forte>
 SESSION_DAYS=30
 # Origem do frontend publicado (GitHub Pages)
@@ -35,7 +35,7 @@ ALLOWED_ORIGINS=https://alemaozin404.github.io
 ## Conectando o GitHub Pages ao backend
 
 1. No repositório GitHub: **Settings → Secrets and variables → Actions → Variables**.
-2. Crie `VITE_API_BASE` com a URL da API (ex.: `https://cineflux-api.onrender.com`), sem barra final.
+2. Crie `VITE_API_BASE` com a URL da API (ex.: `https://postsallay-api.onrender.com`), sem barra final.
 3. Faça um push (ou rode o workflow manualmente) para rebuildar o frontend com a URL da API.
 4. Verifique em **Actions** se o deploy concluiu e teste login/pedidos no site publicado.
 

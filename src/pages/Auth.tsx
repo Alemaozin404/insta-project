@@ -24,7 +24,7 @@ function AuthShell({
     <div className="container-x py-10 sm:py-16">
       {!boot && (
         <div className="mb-6 rounded-2xl border border-pink/30 bg-pink/10 px-4 py-3 text-sm text-pink">
-          A API do CINEFLUX não está acessível neste momento. Login e cadastro indisponíveis.
+          A API do postsallay não está acessível neste momento. Login e cadastro indisponíveis.
         </div>
       )}
       <div className="grid items-start gap-10 lg:grid-cols-[1fr_1.05fr] lg:gap-16">
@@ -35,7 +35,7 @@ function AuthShell({
               <div className="flex items-center gap-2.5">
                 <LogoMark className="h-9 w-9" />
                 <span className="font-display text-sm font-extrabold tracking-[0.22em]">
-                  {boot?.settings.platformName ?? "CINEFLUX"}
+                  {boot?.settings.platformName ?? "postsallay"}
                 </span>
               </div>
               <h2 className="display mt-8 text-3xl leading-tight">

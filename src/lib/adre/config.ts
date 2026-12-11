@@ -45,7 +45,7 @@ export const DEFAULT_ADRE_CONFIG: ADREConfig = {
   slowRequestMs: 1_500,
   responsiveCheck: true,
   persist: true,
-  storageKey: "cineflux:adre:v1",
+  storageKey: "postsallay:adre:v1",
   ignorePatterns: [/ResizeObserver loop limit exceeded/i],
   resolve: {},
   onIncident: undefined,

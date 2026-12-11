@@ -77,7 +77,7 @@ export default function OrderSuccess() {
         <div className="mx-auto max-w-md text-center">
           <h1 className="display text-3xl">Pedido indisponível</h1>
           <p className="mt-4 text-white/70">
-            A API do CINEFLUX não está acessível neste momento. Tente novamente em instantes.
+            A API do postsallay não está acessível neste momento. Tente novamente em instantes.
           </p>
           <Link to="/" className="btn btn-primary mt-6">Voltar ao início</Link>
         </div>
@@ -142,7 +142,7 @@ export default function OrderSuccess() {
 
             <div className="relative mt-5 flex flex-col gap-2 sm:flex-row">
               <Button size="lg" onClick={() => void reopenWhatsApp()} className="btn-block sm:flex-1">
-                <WhatsAppIcon className="h-4 w-4" /> Abrir WhatsApp com o pedido
+                <WhatsAppIcon className="h-4 w-4" /> Finalizar atendimento pelo WhatsApp
               </Button>
               <CopyButton value={order.whatsappMessage} label="Copiar mensagem" />
             </div>

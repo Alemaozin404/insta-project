@@ -7,10 +7,11 @@ import "./styles.css";
 import "./cinema.css";
 import { startUIE, stopUIE } from "./lib/uie";
 import { startADRE, stopADRE } from "./lib/adre";
-import { startPAUGE, stopPAUGE, CINEFLUX_GUIDES } from "./lib/pauge";
+import { startPAUGE, stopPAUGE, postsallay_GUIDES } from "./lib/pauge";
+import { startUMEE, stopUMEE } from "./lib/umee";
 
 // Diagnóstico: observa erros e rede antes do primeiro render, sem alterar o app.
-startADRE({ appName: "CINEFLUX" });
+startADRE({ appName: "postsallay" });
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -28,8 +29,10 @@ createRoot(document.getElementById("root")!).render(
 startUIE();
 
 // Assistência proativa: reutiliza os eventos do UIIE e os incidentes do ADRE.
+startUMEE();
+
 startPAUGE({
-  guides: CINEFLUX_GUIDES,
+  guides: postsallay_GUIDES,
   resolve: {
     page: () => window.location.pathname,
     section: () => window.location.pathname,
@@ -39,6 +42,7 @@ startPAUGE({
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
     stopPAUGE();
+    stopUMEE();
     stopUIE();
     stopADRE();
   });

@@ -30,9 +30,13 @@ type UserDetail = {
 
 export default function UsersAdmin() {
   const { boot } = useApp();
+  const toast = useToast();
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [newAdmin, setNewAdmin] = useState({ name: "", email: "", password: "", role: "admin" });
+  const [creatingBusy, setCreatingBusy] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(query), 300);
@@ -55,9 +59,16 @@ export default function UsersAdmin() {
               : "Somente superadministradores alteram permissões. Você pode bloquear contas."}
           </p>
         </div>
-        <button onClick={() => void reload()} className="btn btn-ghost btn-sm">
-          <Icon name="refresh" className="h-3.5 w-3.5" /> Atualizar
-        </button>
+        <div className="flex gap-2">
+          {boot?.user?.role === "superadmin" && (
+            <button onClick={() => setCreating(true)} className="btn btn-primary btn-sm">
+              <Icon name="plus" className="h-3.5 w-3.5" /> Criar administrador
+            </button>
+          )}
+          <button onClick={() => void reload()} className="btn btn-ghost btn-sm">
+            <Icon name="refresh" className="h-3.5 w-3.5" /> Atualizar
+          </button>
+        </div>
       </div>
 
       <div className="card flex items-center gap-2 p-3">
@@ -134,6 +145,83 @@ export default function UsersAdmin() {
           onChanged={() => void reload()}
         />
       )}
+
+      <Modal
+        open={creating}
+        onClose={() => setCreating(false)}
+        title="Criar administrador"
+        description="A nova conta terá acesso ao painel administrativo."
+      >
+        <div className="space-y-3">
+          <Field label="Nome completo" htmlFor="new-admin-name">
+            <Input
+              id="new-admin-name"
+              value={newAdmin.name}
+              onChange={(e) => setNewAdmin((a) => ({ ...a, name: e.target.value }))}
+              placeholder="Nome do administrador"
+            />
+          </Field>
+          <Field label="E-mail" htmlFor="new-admin-email">
+            <Input
+              id="new-admin-email"
+              type="email"
+              value={newAdmin.email}
+              onChange={(e) => setNewAdmin((a) => ({ ...a, email: e.target.value }))}
+              placeholder="email@exemplo.com"
+            />
+          </Field>
+          <Field label="Senha" htmlFor="new-admin-pass">
+            <Input
+              id="new-admin-pass"
+              type="password"
+              value={newAdmin.password}
+              onChange={(e) => setNewAdmin((a) => ({ ...a, password: e.target.value }))}
+              placeholder="Mínimo 8 caracteres, letras e números"
+            />
+          </Field>
+          <Field label="Permissão" htmlFor="new-admin-role">
+            <Select
+              id="new-admin-role"
+              value={newAdmin.role}
+              onChange={(e) => setNewAdmin((a) => ({ ...a, role: e.target.value }))}
+            >
+              <option value="admin">Administrador</option>
+              <option value="superadmin">Superadministrador (CEO)</option>
+            </Select>
+          </Field>
+        </div>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button variant="ghost" size="sm" onClick={() => setCreating(false)}>
+            Cancelar
+          </Button>
+          <Button
+            size="sm"
+            loading={creatingBusy}
+            onClick={async () => {
+              setCreatingBusy(true);
+              try {
+                const res = await fetch(`${API_BASE}/api/admin/users`, {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  credentials: "include",
+                  body: JSON.stringify(newAdmin),
+                });
+                if (!res.ok) throw new Error((await res.json()).error ?? "Falha ao criar administrador");
+                toast("Administrador criado com sucesso.", "success");
+                setCreating(false);
+                setNewAdmin({ name: "", email: "", password: "", role: "admin" });
+                await reload();
+              } catch (err) {
+                toast(err instanceof Error ? err.message : "Não foi possível criar o administrador.", "error");
+              } finally {
+                setCreatingBusy(false);
+              }
+            }}
+          >
+            Criar
+          </Button>
+        </div>
+      </Modal>
     </div>
   );
 }
@@ -157,6 +245,8 @@ function UserDetailModal({
   const [pendingRole, setPendingRole] = useState<string | null>(null);
   const [pendingBlock, setPendingBlock] = useState(false);
   const [pendingReset, setPendingReset] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState(false);
+  const [pendingHistory, setPendingHistory] = useState(false);
 
   useEffect(() => {
     if (!data) return;
@@ -223,6 +313,20 @@ function UserDetailModal({
                 {data.user.status === "active" ? "Bloquear conta" : "Desbloquear conta"}
               </Button>
             </div>
+            {isSuper && data.user.role !== "superadmin" && (
+              <div className="flex items-end">
+                <Button variant="danger" block onClick={() => setPendingDelete(true)}>
+                  Excluir conta
+                </Button>
+              </div>
+            )}
+            {isSuper && (
+              <div className="flex items-end">
+                <Button variant="ghost" block onClick={() => setPendingHistory(true)}>
+                  Apagar histórico de assinaturas
+                </Button>
+              </div>
+            )}
           </div>
 
           {!isSuper && (
@@ -422,6 +526,64 @@ function UserDetailModal({
           } finally {
             setGeneratingLink(false);
             setPendingReset(false);
+          }
+        }}
+      />
+
+      <ConfirmAction
+        open={pendingHistory}
+        title="Apagar histórico de assinaturas?"
+        question="Todas as assinaturas e pagamentos de assinatura deste usuário serão removidos."
+        consequences={[
+          "Pedidos e demais dados da conta não são afetados.",
+          "A ação é registrada no log de auditoria.",
+        ]}
+        confirmLabel="Apagar histórico"
+        variant="danger"
+        onClose={() => setPendingHistory(false)}
+        onConfirm={async () => {
+          try {
+            const res = await fetch(`${API_BASE}/api/admin/users/${id}/subscriptions`, {
+              method: "DELETE",
+              credentials: "include",
+            });
+            if (!res.ok) throw new Error((await res.json()).error ?? "Falha ao apagar histórico");
+            toast("Histórico de assinaturas apagado.", "success");
+            setPendingHistory(false);
+            await reload();
+            onChanged();
+          } catch (err) {
+            toast(err instanceof Error ? err.message : "Não foi possível apagar o histórico.", "error");
+            setPendingHistory(false);
+          }
+        }}
+      />
+
+      <ConfirmAction
+        open={pendingDelete}
+        title="Excluir conta permanentemente?"
+        question="Esta ação não pode ser desfeita."
+        consequences={[
+          "Pedidos, assinaturas, cupons e histórico da conta serão removidos.",
+          "A exclusão é registrada no log de auditoria.",
+        ]}
+        confirmLabel="Excluir conta"
+        variant="danger"
+        onClose={() => setPendingDelete(false)}
+        onConfirm={async () => {
+          try {
+            const res = await fetch(`${API_BASE}/api/admin/users/${id}`, {
+              method: "DELETE",
+              credentials: "include",
+            });
+            if (!res.ok) throw new Error((await res.json()).error ?? "Falha ao excluir");
+            toast("Conta excluída.", "success");
+            setPendingDelete(false);
+            onClose();
+            onChanged();
+          } catch (err) {
+            toast(err instanceof Error ? err.message : "Não foi possível excluir a conta.", "error");
+            setPendingDelete(false);
           }
         }}
       />

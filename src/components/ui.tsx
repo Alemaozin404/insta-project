@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "./icons";
 
 /* ---------------------------------- button --------------------------------- */
@@ -108,26 +109,19 @@ export function Toggle({
   label?: string;
 }) {
   return (
-    <label className="inline-flex cursor-pointer items-center gap-2.5 text-xs text-white/75">
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        onClick={() => onChange(!checked)}
-        className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors ${
-          checked ? "border-violet/60 bg-violet/70" : "border-white/15 bg-white/10"
-        }`}
-      >
-        <span
-          className={`absolute top-0.5 h-4.5 w-4.5 rounded-full bg-white transition-transform ${
-            checked ? "translate-x-5.5" : "translate-x-0.5"
-          }`}
-          style={{ height: 18, width: 18, transform: `translateX(${checked ? 22 : 2}px)` }}
-        />
-      </button>
-      {label}
-    </label>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className="switch"
+    >
+      <span className="switch-track" data-on={checked}>
+        <span className="switch-thumb" />
+      </span>
+      {label && <span className="switch-text">{label}</span>}
+    </button>
   );
 }
 
@@ -150,57 +144,88 @@ export function Modal({
   footer?: ReactNode;
   size?: "sm" | "md" | "lg" | "xl";
 }) {
+  const [visible, setVisible] = useState(open);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  // Mantém o modal montado durante a animação de saída.
+  useEffect(() => {
+    if (open) {
+      setVisible(true);
+      return;
+    }
+    if (!visible) return;
+    const timer = window.setTimeout(() => setVisible(false), 180);
+    return () => window.clearTimeout(timer);
+  }, [open, visible]);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     document.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const { body } = document;
+    const prevOverflow = body.style.overflow;
+    const prevPadding = body.style.paddingRight;
+    const gap = window.innerWidth - document.documentElement.clientWidth;
+    body.style.overflow = "hidden";
+    if (gap > 0) body.style.paddingRight = `${gap}px`;
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
+      body.style.overflow = prevOverflow;
+      body.style.paddingRight = prevPadding;
     };
   }, [open, onClose]);
 
-  if (!open) return null;
+  useEffect(() => {
+    if (open) panelRef.current?.focus({ preventScroll: true });
+  }, [open]);
 
-  const widths = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl", xl: "max-w-4xl" };
+  if (!visible) return null;
+  if (typeof document === "undefined") return null;
+  const closing = !open;
 
-  return (
-    <div className="fixed inset-0 z-100 flex items-end justify-center p-0 sm:items-center sm:p-6">
+  // Portal no <body>: qualquer ancestral com transform/filter (ex.: a animação
+  // de entrada do painel) deixaria de ser a viewport de referência do fixed.
+  return createPortal(
+    <div className="modal-root" data-closing={closing ? "true" : "false"}>
+      <div className="modal-backdrop" onClick={onClose} aria-hidden="true" />
       <div
-        className="absolute inset-0 bg-ink/80 backdrop-blur-md"
-        onClick={onClose}
-        style={{ animation: "fadeUp .2s ease both" }}
-      />
-      <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`relative z-10 w-full ${widths[size]} overflow-hidden rounded-t-3xl border border-white/12 bg-[#100a1e] shadow-[0_40px_120px_-30px_rgba(129,46,255,.6)] sm:rounded-3xl`}
-        style={{ animation: "fadeUp .28s cubic-bezier(.22,.61,.36,1) both" }}
+        aria-describedby={description ? "modal-description" : undefined}
+        tabIndex={-1}
+        data-size={size}
+        data-closing={closing ? "true" : "false"}
+        className="modal-panel"
       >
-        <div className="max-h-[85vh] overflow-y-auto p-6 sm:p-7">
-          <div className="mb-5 flex items-start justify-between gap-4">
-            <div>
+        {(title || description) && (
+          <div className="modal-head">
+            <div className="min-w-0">
               {title && <h3 className="font-display text-xl font-bold tracking-tight">{title}</h3>}
-              {description && <p className="mt-1 text-sm text-mist">{description}</p>}
+              {description && (
+                <p id="modal-description" className="mt-1 text-sm leading-relaxed text-mist">
+                  {description}
+                </p>
+              )}
             </div>
             <button
+              type="button"
               onClick={onClose}
-              className="rounded-full border border-white/10 bg-white/5 p-2 text-white/70 transition hover:bg-white/10 hover:text-white"
+              className="shrink-0 rounded-full border border-white/10 bg-white/5 p-2 text-white/70 transition hover:bg-white/10 hover:text-white"
               aria-label="Fechar"
             >
               <Icon name="close" className="h-4 w-4" />
             </button>
           </div>
-          {children}
-        </div>
-        {footer && <div className="border-t border-white/8 bg-black/20 px-6 py-4 sm:px-7">{footer}</div>}
+        )}
+        <div className="modal-body">{children}</div>
+        {footer && <div className="modal-foot">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

@@ -83,6 +83,7 @@ export type PlanView = {
   price: string;
   period: string;
   discountPercent: number;
+  insurancePercent: number;
   benefits: string[];
   badge: string | null;
   highlight: boolean;
@@ -129,6 +130,7 @@ export type Bootstrap = {
     upgradeUpfrontSplit: number;
   };
   user: PublicUser | null;
+  accountBlocked?: boolean;
   subscription: {
     planName: string;
     planSlug: string;

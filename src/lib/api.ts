@@ -44,7 +44,14 @@ export async function api<T = any>(path: string, options: Options = {}): Promise
   try {
     data = text ? JSON.parse(text) : {};
   } catch {
-    data = { error: text.slice(0, 300) };
+    // Resposta não-JSON: acontece quando o host estático devolve o index.html
+    // no lugar da API. Nunca tratar isso como dados válidos — a tela precisa
+    // cair no estado de erro em vez de quebrar em cima de um objeto vazio.
+    throw new ApiError(
+      res.ok ? "Resposta inválida do servidor (a API não está conectada)." : `Não foi possível concluir a operação (HTTP ${res.status}).`,
+      res.status,
+      { detail: text.slice(0, 300) },
+    );
   }
 
   if (!res.ok) {
@@ -53,9 +60,12 @@ export async function api<T = any>(path: string, options: Options = {}): Promise
   return data as T;
 }
 
-/** Formats an integer amount in cents as BRL (5424 -> R$ 54,24). */
-export const money = (cents: number | string | null | undefined) =>
-  (Number(cents ?? 0) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+/** Formats an amount in cents as BRL (5424 -> R$ 54,24). Custos fracionários (ex.: 0,2 centavo) ganham 3 casas decimais. */
+export const money = (cents: number | string | null | undefined) => {
+  const val = Number(cents ?? 0) / 100;
+  const decimals = val !== 0 && cents !== null && cents !== undefined && Number(cents) !== Math.trunc(Number(cents)) ? 3 : 2;
+  return val.toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+};
 
 export function dateBR(iso: string | null | undefined) {
   if (!iso) return "—";

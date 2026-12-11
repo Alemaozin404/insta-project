@@ -23,7 +23,7 @@ export default function Home() {
     return (
       <section className="relative overflow-hidden pb-16 pt-10 sm:pb-24 sm:pt-16">
         <div className="container-x relative">
-          <h1 className="display hero-title-gradient text-[2.6rem] leading-[0.92] sm:text-6xl">CINEFLUX</h1>
+          <h1 className="display hero-title-gradient text-[2.6rem] leading-[0.92] sm:text-6xl">postsallay</h1>
           <p className="mt-6 max-w-xl text-[0.95rem] leading-relaxed text-white/70 sm:text-base">
             Serviços para Instagram com entrega rápida e segura. A plataforma completa está disponível quando o backend estiver conectado.
           </p>
@@ -68,7 +68,7 @@ export default function Home() {
               {settings.heroEyebrow || "SERVIÇOS PARA INSTAGRAM"}
             </div>
 
-            <h1 className="display hero-title-gradient mt-6 text-[2.6rem] leading-[0.92] sm:text-6xl lg:text-[4.2rem]">
+            <h1 className="display hero-title-gradient mt-6 text-[2.2rem] leading-[0.92] sm:text-5xl lg:text-[4.2rem]">
               {settings.heroTitle}
             </h1>
 
@@ -86,7 +86,7 @@ export default function Home() {
               </Link>
             </div>
 
-            <div className="mt-10 grid max-w-lg grid-cols-3 gap-4 border-t border-white/8 pt-6">
+            <div className="mt-10 grid max-w-lg grid-cols-2 gap-4 border-t border-white/8 pt-6 sm:grid-cols-3">
               {[
                 { label: "A partir de", value: cheapest },
                 {
@@ -259,7 +259,7 @@ export default function Home() {
             { icon: "box", title: "Pedido rastreável", text: "Cada pedido recebe um código único, data e histórico de status." },
             { icon: "clock", title: "Atendimento humano", text: "Você é levado ao WhatsApp comercial com todos os dados do pedido preenchidos." },
           ].map((item, i) => (
-            <div key={item.title} className="card p-5" style={{ animation: `fadeUp .6s ${i * 0.06}s both` }}>
+            <div key={item.title} className="card p-5" style={{ animation: `floatIn .6s ${i * 0.06}s both` }}>
               <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-[#d9c2ff]">
                 <Icon name={item.icon} className="h-4.5 w-4.5" />
               </div>
@@ -304,7 +304,10 @@ export default function Home() {
                   <span className="font-display text-4xl font-extrabold">{plan.price}</span>
                   <span className="pb-1.5 text-xs text-mist">/mês</span>
                 </div>
-                <div className="mt-1 chip chip-violet">{plan.discountPercent}% off no catálogo elegível</div>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  <div className="chip chip-violet">{plan.discountPercent}% off no catálogo elegível</div>
+                  <div className="chip chip-green">Seguro de reposição {plan.insurancePercent}% incluso</div>
+                </div>
                 <ul className="mt-5 space-y-2.5">
                   {plan.benefits.map((b) => (
                     <li key={b} className="flex items-start gap-2.5 text-[0.82rem] text-white/75">

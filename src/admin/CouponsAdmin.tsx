@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { dateBR, money, API_BASE } from "@/lib/api";
+import { api, dateBR, money, API_BASE } from "@/lib/api";
 import { Icon } from "@/components/icons";
 import { Alert, Button, Field, Input, Modal, Select, Textarea, Toggle } from "@/components/ui";
 import {
@@ -27,18 +27,64 @@ type Coupon = {
   required_plan_id: string | null;
   eligible: string;
   requires_approval: number;
+  first_purchase_only: number;
   status: string;
   description: string | null;
+  campaign_name: string | null;
+  benefit_type: string | null;
+  special_benefit: string | null;
+  distribution: string | null;
+  collaboratorId?: string | null;
+  collaboratorName?: string | null;
+  released_at: string | null;
+  suspended_at: string | null;
+  canceled_at: string | null;
   uses: number;
+  issued?: number;
+  redeemed?: number;
+  available?: number;
+  state?: string;
+  counts?: { uses: number; issued: number; redeemed: number; available: number };
   created_at: string;
 };
 
+type Center = {
+  coupons: Coupon[];
+  totals: {
+    coupons: number;
+    issued: number;
+    redeemed: number;
+    available: number;
+    draft: number;
+    awaiting: number;
+    suspended: number;
+    canceled: number;
+    expired: number;
+  };
+};
+
+const STATE_LABEL: Record<string, string> = {
+  draft: "rascunho",
+  awaiting: "aguardando liberação",
+  available: "disponível",
+  released: "liberado",
+  redeemed: "resgatado",
+  expired: "expirado",
+  suspended: "suspenso",
+  canceled: "cancelado",
+  active: "disponível",
+  inactive: "inativo",
+};
+
 export default function CouponsAdmin() {
-  const { data, loading, error, reload } = useAdminData<{ coupons: Coupon[] }>("/admin/coupons");
+  const { data, loading, error, reload } = useAdminData<Center>("/admin/coupons/center");
   const catalog = useAdminData<{ categories: { id: string; name: string }[] }>("/admin/catalog");
   const plans = useAdminData<{ plans: { id: string; name: string }[] }>("/admin/plans");
   const [editing, setEditing] = useState<Coupon | null>(null);
   const [creating, setCreating] = useState(false);
+  const [releasing, setReleasing] = useState<Coupon | null>(null);
+  const [suspending, setSuspending] = useState<Coupon | null>(null);
+  const [canceling, setCanceling] = useState<Coupon | null>(null);
   const [removing, setRemoving] = useState<Coupon | null>(null);
   const { save } = useSaver();
 
@@ -73,89 +119,142 @@ export default function CouponsAdmin() {
           </Button>
         </AdminSection>
       ) : (
-        <div className="tbl-wrap">
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>Código</th>
-                <th>Desconto</th>
-                <th>Usos</th>
-                <th>Validade</th>
-                <th>Regras</th>
-                <th>Status</th>
-                <th className="text-right">Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.coupons.map((coupon) => (
-                <tr key={coupon.id}>
-                  <td>
-                    <p className="font-display font-semibold tracking-wider">{coupon.code}</p>
-                    {coupon.description && <p className="text-[0.68rem] text-mist">{coupon.description}</p>}
-                  </td>
-                  <td className="font-medium">{coupon.valueLabel}</td>
-                  <td>
-                    {coupon.uses}
-                    {coupon.max_uses !== null ? ` / ${coupon.max_uses}` : ""}
-                    <p className="text-[0.66rem] text-mist">{coupon.max_uses_per_user}/usuário</p>
-                  </td>
-                  <td className="text-[0.72rem] text-mist">
-                    {coupon.starts_at ? `de ${dateBR(coupon.starts_at)}` : "sem início"}
-                    <br />
-                    {coupon.ends_at ? `até ${dateBR(coupon.ends_at)}` : "sem fim"}
-                  </td>
-                  <td>
-                    <div className="flex flex-wrap gap-1">
-                      {coupon.min_purchase_cents > 0 && (
-                        <span className="chip !px-1.5 !py-0 !text-[0.55rem]">
-                          mín. {money(coupon.min_purchase_cents)}
-                        </span>
-                      )}
-                      <span className="chip !px-1.5 !py-0 !text-[0.55rem]">
-                        {coupon.eligible === "all"
-                          ? "todos"
-                          : coupon.eligible === "subscribers"
-                            ? "assinantes"
-                            : "não assinantes"}
-                      </span>
-                      {coupon.category_id && <span className="chip !px-1.5 !py-0 !text-[0.55rem]">categoria</span>}
-                      {coupon.required_plan_id && <span className="chip !px-1.5 !py-0 !text-[0.55rem]">plano</span>}
-                      {coupon.requires_approval ? (
-                        <span className="chip chip-flame !px-1.5 !py-0 !text-[0.55rem]">aprovação</span>
-                      ) : null}
-                    </div>
-                  </td>
-                  <td>
-                    {coupon.status === "active" ? (
-                      <span className="chip chip-green">ativo</span>
-                    ) : (
-                      <span className="chip chip-muted">inativo</span>
-                    )}
-                  </td>
-                  <td>
-                    <div className="flex justify-end gap-1.5">
-                      <button className="btn btn-ghost btn-sm" onClick={() => setEditing(coupon)}>
-                        Editar
-                      </button>
-                      <button
-                        className="btn btn-danger btn-sm"
-                        onClick={() => setRemoving(coupon)}
-                        aria-label="Excluir cupom"
-                      >
-                        <Icon name="trash" className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </td>
+        <>
+          <div className="mb-3 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            {[
+              ["cupons", data.totals.coupons],
+              ["emitidos", data.totals.issued],
+              ["liberados", data.totals.available],
+              ["resgatados", data.totals.redeemed],
+              ["rascunhos", data.totals.draft],
+              ["expirados", data.totals.expired],
+            ].map(([label, value]) => (
+              <div key={String(label)} className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2">
+                <p className="text-[0.58rem] uppercase tracking-wider text-white/40">{label}</p>
+                <p className="mt-0.5 font-display text-lg font-bold">{value}</p>
+              </div>
+            ))}
+          </div>
+          <div className="tbl-wrap">
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Código</th>
+                  <th>Benefício</th>
+                  <th>Distribuição</th>
+                  <th>Quantidade</th>
+                  <th>Validade</th>
+                  <th>Estado</th>
+                  <th className="text-right">Ações</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {data.coupons.map((coupon) => {
+                  const state = coupon.state ?? coupon.status;
+                  return (
+                    <tr key={coupon.id}>
+                      <td>
+                        <p className="font-display font-semibold tracking-wider">{coupon.code}</p>
+                        {coupon.campaign_name && <p className="text-[0.68rem] font-medium text-white/75">{coupon.campaign_name}</p>}
+                        {coupon.description && <p className="text-[0.66rem] text-mist">{coupon.description}</p>}
+                        {coupon.collaboratorName && (
+                          <p className="text-[0.62rem] text-violet">colaborador: {coupon.collaboratorName}</p>
+                        )}
+                      </td>
+                      <td className="font-medium">
+                        {coupon.valueLabel}
+                        {coupon.benefit_type === "special" && coupon.special_benefit && (
+                          <p className="text-[0.64rem] text-flame">{coupon.special_benefit}</p>
+                        )}
+                      </td>
+                      <td>
+                        {coupon.distribution ? (
+                          <span className="chip !px-1.5 !py-0 !text-[0.55rem]">
+                            {coupon.distribution === "individual"
+                              ? "individual"
+                              : coupon.distribution === "group"
+                                ? "grupo"
+                                : "geral"}
+                          </span>
+                        ) : (
+                          <span className="text-[0.7rem] text-mist">compartilhado</span>
+                        )}
+                        {coupon.first_purchase_only ? (
+                          <p className="mt-1 text-[0.6rem] text-violet">só 1ª compra</p>
+                        ) : null}
+                      </td>
+                      <td>
+                        {coupon.available ?? 0} disponíveis
+                        {coupon.max_uses !== null ? ` / ${coupon.max_uses}` : ""}
+                        <p className="text-[0.64rem] text-mist">
+                          {coupon.redeemed ?? 0} resgatados · {coupon.max_uses_per_user}/usuário
+                        </p>
+                      </td>
+                      <td className="text-[0.72rem] text-mist">
+                        {coupon.starts_at ? `de ${dateBR(coupon.starts_at)}` : "sem início"}
+                        <br />
+                        {coupon.ends_at ? `até ${dateBR(coupon.ends_at)}` : "sem fim"}
+                      </td>
+                      <td>
+                        <span
+                          className={`chip ${
+                            state === "available" || state === "released" || state === "active"
+                              ? "chip-green"
+                              : state === "suspended" || state === "canceled"
+                                ? "chip-flame"
+                                : "chip-muted"
+                          }`}
+                        >
+                          {STATE_LABEL[state] ?? state}
+                        </span>
+                        {coupon.requires_approval ? (
+                          <p className="mt-1 text-[0.6rem] text-flame">requer aprovação</p>
+                        ) : null}
+                      </td>
+                      <td>
+                        <div className="flex flex-col items-end gap-1">
+                          <div className="flex justify-end gap-1.5">
+                            <button className="btn btn-ghost btn-sm" onClick={() => setEditing(coupon)}>
+                              Editar
+                            </button>
+                            <button className="btn btn-primary btn-sm" onClick={() => setReleasing(coupon)}>
+                              Liberar
+                            </button>
+                          </div>
+                          <div className="flex justify-end gap-1.5">
+                            {state !== "canceled" && state !== "expired" && (
+                              <button className="btn btn-ghost btn-sm" onClick={() => setSuspending(coupon)}>
+                                Suspender
+                              </button>
+                            )}
+                            {state !== "canceled" && (
+                              <button className="btn btn-danger btn-sm" onClick={() => setCanceling(coupon)}>
+                                Cancelar
+                              </button>
+                            )}
+                            <button
+                              className="btn btn-danger btn-sm"
+                              onClick={() => setRemoving(coupon)}
+                              aria-label="Excluir cupom"
+                            >
+                              <Icon name="trash" className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       <Alert tone="warning">
-        Cupons de 100% exigem autorização administrativa e ficam sinalizados para aprovação nos pedidos. O servidor
-        recusa cupons expirados, esgotados, fora da elegibilidade ou já usados pelo mesmo usuário.
+        Criar, liberar, distribuir, suspender e cancelar são ações exclusivas da administração, registradas em
+        auditoria. O usuário só consulta os cupons recebidos. Cupons de 100% e benefícios especiais seguem sinalizados
+        para aprovação, e o servidor recusa cupons cancelados, suspensos, expirados, esgotados ou fora da liberação.
       </Alert>
 
       {(creating || editing) && (
@@ -175,25 +274,106 @@ export default function CouponsAdmin() {
         />
       )}
 
+      {releasing && (
+        <CouponReleaseModal
+          coupon={releasing}
+          plans={plans.data?.plans ?? []}
+          onClose={() => setReleasing(null)}
+          onDone={() => {
+            setReleasing(null);
+            void reload();
+          }}
+        />
+      )}
+
+      <ConfirmAction
+        open={!!suspending}
+        title={`Suspender o cupom "${suspending?.code}"?`}
+        question="Cupons suspensos deixam de funcionar para todos até nova liberação administrativa."
+        consequences={[
+          "Resgates já feitos permanecem no histórico.",
+          "A suspensão é imediata e auditada.",
+        ]}
+        confirmWord={suspending?.code}
+        confirmLabel="Suspender cupom"
+        onClose={() => setSuspending(null)}
+        onConfirm={async () => {
+          if (!suspending) return;
+          const ok = await save("suspend", () =>
+            api(`/admin/coupons/${suspending.id}/suspend`, { method: "POST", body: {} }),
+            "Cupom suspenso.",
+          );
+          if (ok) {
+            setSuspending(null);
+            await reload();
+          }
+        }}
+      />
+
+      <ConfirmAction
+        open={!!canceling}
+        title={`Cancelar o cupom "${canceling?.code}"?`}
+        question="O cupom e todas as liberações disponíveis deixam de valer imediatamente. Esta ação é auditada."
+        consequences={[
+          "Quem ainda não usou perde o benefício.",
+          "O histórico de resgates já feitos é preservado.",
+        ]}
+        confirmWord={canceling?.code}
+        confirmLabel="Cancelar cupom"
+        onClose={() => setCanceling(null)}
+        onConfirm={async () => {
+          if (!canceling) return;
+          const ok = await save("cancel", () =>
+            api(`/admin/coupons/${canceling.id}/cancel`, { method: "POST", body: {} }),
+            "Cupom cancelado.",
+          );
+          if (ok) {
+            setCanceling(null);
+            await reload();
+          }
+        }}
+      />
+
       <ConfirmAction
         open={!!removing}
-        title={`Excluir o cupom "${removing?.code}"?`}
-        question="Os pedidos antigos mantêm o desconto registrado, mas o cupom deixa de funcionar imediatamente."
-        consequences={[
-          "A exclusão é definitiva e não pode ser desfeita.",
-          "Pedidos já feitos preservam o desconto aplicado.",
-        ]}
+        title={
+          removing?.collaboratorId
+            ? `Desativar o cupom "${removing.code}" do colaborador ${removing.collaboratorName}?`
+            : `Excluir o cupom "${removing?.code}"?`
+        }
+        question={
+          removing?.collaboratorId
+            ? "Este cupom pertence a um colaborador. O cupom e o vínculo de comissão são desativados, mas o colaborador e o histórico de comissões são preservados."
+            : "Os pedidos antigos mantêm o desconto registrado, mas o cupom deixa de funcionar imediatamente."
+        }
+        consequences={
+          removing?.collaboratorId
+            ? [
+                "O cupom deixa de funcionar e não gera novas comissões.",
+                "O colaborador, os resgates e todas as comissões já registradas continuam no histórico.",
+                "O vínculo pode ser reativado depois na aba Colaboradores.",
+              ]
+            : [
+                "A exclusão é definitiva e não pode ser desfeita.",
+                "Pedidos já feitos preservam o desconto aplicado.",
+              ]
+        }
         confirmWord={removing?.code}
-        confirmLabel="Excluir cupom"
+        confirmLabel={removing?.collaboratorId ? "Desativar cupom" : "Excluir cupom"}
         onClose={() => setRemoving(null)}
         onConfirm={async () => {
           if (!removing) return;
-          const ok = await save("delete", () =>
-            fetch(`${API_BASE}/api/admin/coupons/${removing.id}`, { method: "DELETE", credentials: "include" }).then(
-              async (r) => {
-                if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao excluir");
-              },
-            ),
+          const ok = await save(
+            "delete",
+            () =>
+              fetch(`${API_BASE}/api/admin/coupons/${removing.id}`, { method: "DELETE", credentials: "include" }).then(
+                async (r) => {
+                  if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao excluir");
+                },
+              ),
+            removing.collaboratorId
+              ? "Cupom desativado. Colaborador e comissões preservados."
+              : "Cupom excluído.",
           );
           if (ok) {
             setRemoving(null);
@@ -232,8 +412,12 @@ function CouponEditor({
     requiredPlanId: coupon?.required_plan_id ?? "",
     eligible: coupon?.eligible ?? "all",
     requiresApproval: !!coupon?.requires_approval,
-    status: coupon?.status ?? "active",
+    firstPurchaseOnly: !!coupon?.first_purchase_only,
+    status: coupon?.status ?? "draft",
     description: coupon?.description ?? "",
+    campaignName: coupon?.campaign_name ?? "",
+    benefitType: coupon?.benefit_type ?? coupon?.type ?? "percent",
+    specialBenefit: coupon?.special_benefit ?? "",
   });
 
   return (
@@ -288,6 +472,35 @@ function CouponEditor({
             <option value="percent">Percentual (%)</option>
             <option value="fixed">Valor fixo (R$)</option>
           </Select>
+        </Field>
+        <Field label="Tipo de benefício" htmlFor="c-benefit">
+          <Select
+            id="c-benefit"
+            value={form.benefitType}
+            onChange={(e) => setForm({ ...form, benefitType: e.target.value })}
+          >
+            <option value="percent">Desconto percentual</option>
+            <option value="fixed">Desconto em valor</option>
+            <option value="special">Benefício especial</option>
+          </Select>
+        </Field>
+        {form.benefitType === "special" && (
+          <Field label="Benefício especial" htmlFor="c-special" hint="Ex.: brinde, prioridade, serviço extra">
+            <Input
+              id="c-special"
+              value={form.specialBenefit}
+              onChange={(e) => setForm({ ...form, specialBenefit: e.target.value })}
+              maxLength={120}
+            />
+          </Field>
+        )}
+        <Field label="Nome da campanha" htmlFor="c-campaign" hint="Opcional, para identificação interna">
+          <Input
+            id="c-campaign"
+            value={form.campaignName}
+            onChange={(e) => setForm({ ...form, campaignName: e.target.value })}
+            maxLength={80}
+          />
         </Field>
         <Field label={form.type === "percent" ? "Percentual (1-100)" : "Valor do desconto"} htmlFor="c-value">
           {form.type === "percent" ? (
@@ -357,9 +570,12 @@ function CouponEditor({
             <option value="non_subscribers">Somente não assinantes</option>
           </Select>
         </Field>
-        <Field label="Status" htmlFor="c-status">
+        <Field label="Estado" htmlFor="c-status">
           <Select id="c-status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-            <option value="active">Ativo</option>
+            <option value="draft">Rascunho</option>
+            <option value="awaiting">Aguardando liberação</option>
+            <option value="released">Liberado (após distribuir)</option>
+            <option value="active">Disponível (compartilhado)</option>
             <option value="inactive">Inativo</option>
           </Select>
         </Field>
@@ -377,12 +593,153 @@ function CouponEditor({
           onChange={(requiresApproval) => setForm({ ...form, requiresApproval })}
           label="Requer aprovação administrativa"
         />
+        <Toggle
+          checked={form.firstPurchaseOnly}
+          onChange={(firstPurchaseOnly) => setForm({ ...form, firstPurchaseOnly })}
+          label="Exclusivo para a primeira compra"
+        />
+        {form.firstPurchaseOnly && (
+          <p className="mt-2 text-[0.7rem] text-mist">
+            Vale apenas para quem ainda não fez nenhum pedido. Pedidos cancelados ou reembolsados não contam.
+          </p>
+        )}
         {form.type === "percent" && form.value === "100" && (
           <p className="mt-2 text-[0.7rem] text-flame">
             Cupom de 100% — a aprovação é obrigatória e o pedido ficará sinalizado no painel.
           </p>
         )}
+        {form.benefitType === "special" && (
+          <p className="mt-2 text-[0.7rem] text-flame">
+            Benefício especial exige aprovação administrativa no pedido.
+          </p>
+        )}
       </div>
+    </Modal>
+  );
+}
+
+const LEVELS = Array.from({ length: 100 }, (_, i) => i + 1);
+const LEVEL_PRESETS = [1, 5, 10, 25, 50];
+
+function CouponReleaseModal({
+  coupon,
+  plans,
+  onClose,
+  onDone,
+}: {
+  coupon: Coupon;
+  plans: { id: string; name: string }[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { save, busy } = useSaver();
+  const [minLevel, setMinLevel] = useState(1);
+  const [requiresProfile, setRequiresProfile] = useState(false);
+  const [planId, setPlanId] = useState("");
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={`Liberar cupom ${coupon.code}`}
+      description="Escolha o nível a partir do qual todos os usuários desbloqueiam o cupom. Toda liberação é registrada em auditoria."
+      footer={
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button variant="ghost" block onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            block
+            loading={busy === "release"}
+            onClick={async () => {
+              const body = {
+                mode: "general",
+                eligibility: { minXp: 0, minLevel, requiresProfile, planId: planId || null },
+              };
+              const ok = await save(
+                "release",
+                () => api(`/admin/coupons/${coupon.id}/release`, { method: "POST", body }),
+                `Cupom liberado para todos a partir do nível ${minLevel}.`,
+              );
+              if (ok) onDone();
+            }}
+          >
+            Liberar para nível {minLevel}+
+          </Button>
+        </div>
+      }
+    >
+      <div className="rounded-2xl border border-violet/25 bg-violet/[0.06] p-4">
+        <div className="flex items-end justify-between gap-3">
+          <div>
+            <p className="text-[0.62rem] uppercase tracking-wider text-white/45">Nível mínimo</p>
+            <p className="mt-1 font-display text-3xl font-bold leading-none">{minLevel}</p>
+          </div>
+          <p className="max-w-[16rem] text-right text-[0.68rem] leading-relaxed text-mist">
+            Todo usuário que atingir este nível ou mais desbloqueia o cupom automaticamente na lista dele.
+          </p>
+        </div>
+
+        <div className="mt-3 flex flex-wrap gap-2">
+          {LEVEL_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => setMinLevel(preset)}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                minLevel === preset
+                  ? "border-violet/60 bg-violet/20 text-white"
+                  : "border-white/10 bg-white/[0.02] text-white/70 hover:border-white/25"
+              }`}
+            >
+              Nível {preset}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-3">
+          <Field label="Nível" htmlFor="c-release-level" hint="1 = todos os usuários">
+            <Select
+              id="c-release-level"
+              value={String(minLevel)}
+              onChange={(event) => setMinLevel(Math.max(1, Math.min(100, Number(event.target.value) || 1)))}
+            >
+              {LEVELS.map((level) => (
+                <option key={level} value={level}>
+                  Nível {level}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+      </div>
+
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <Field label="Plano exigido" htmlFor="c-release-plan" hint="Opcional">
+          <Select id="c-release-plan" value={planId} onChange={(event) => setPlanId(event.target.value)}>
+            <option value="">Qualquer plano</option>
+            {plans.map((plan) => (
+              <option key={plan.id} value={plan.id}>
+                {plan.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <label className="flex items-center gap-2 self-end text-xs text-white/80">
+          <input
+            type="checkbox"
+            checked={requiresProfile}
+            onChange={(event) => setRequiresProfile(event.target.checked)}
+          />
+          Exigir nome e Instagram preenchidos
+        </label>
+      </div>
+
+      <p className="mt-3 rounded-xl border border-white/8 bg-white/[0.02] px-3 py-2 text-[0.66rem] leading-relaxed text-mist">
+        O cupom é liberado para todos que já atingiram o nível {minLevel} ou mais. Usuários que chegarem ao nível
+        depois também recebem, na próxima liberação. Quem já tem o cupom não recebe de novo.
+      </p>
     </Modal>
   );
 }

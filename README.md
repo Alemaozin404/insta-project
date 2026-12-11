@@ -1,9 +1,9 @@
-# CINEFLUX — Cresça no Instagram sem complicação
+# postsallay — Cresça no Instagram sem complicação
 
 > **Mais seguidores. Mais engajamento. Mais resultados.**  
 > A plataforma SaaS que transforma a presença da sua marca no Instagram em números reais.
 
-[![CINEFLUX](https://img.shields.io/badge/CINEFLUX-Instagram%20Growth-ff2d78?style=for-the-badge)](https://github.com/Alemaozin404/insta-project)
+[![postsallay](https://img.shields.io/badge/postsallay-Instagram%20Growth-ff2d78?style=for-the-badge)](https://github.com/Alemaozin404/insta-project)
 [![Status](https://img.shields.io/badge/status-ativo-00e5ff?style=for-the-badge)](https://github.com/Alemaozin404/insta-project)
 [![Licença](https://img.shields.io/badge/licen%C3%A7a-privado-7c3aed?style=for-the-badge)](https://github.com/Alemaozin404/insta-project)
 
@@ -11,15 +11,15 @@
 
 - **Produção:** https://insta-project-cyan.vercel.app
 - **Espelho no GitHub Pages:** https://alemaozin404.github.io/insta-project/
-- **API:** https://cineflux-api.onrender.com
+- **API:** https://postsallay-api.onrender.com
 
 O frontend lê a URL da API de `VITE_API_BASE` em tempo de build (Vercel: variável de ambiente de Production; GitHub Pages: variable de repositório `VITE_API_BASE`). Sem ela o build usa `/api` relativo, que funciona com a API local em `bun run dev`.
 
 ---
 
-## Por que CINEFLUX?
+## Por que postsallay?
 
-Chega de perder tempo com estratégias que não entregam. O CINEFLUX coloca em suas mãos tudo o que você precisa para acelerar o crescimento do seu perfil no Instagram — com segurança, transparência e resultados mensuráveis.
+Chega de perder tempo com estratégias que não entregam. O postsallay coloca em suas mãos tudo o que você precisa para acelerar o crescimento do seu perfil no Instagram — com segurança, transparência e resultados mensuráveis.
 
 ### ✨ O que você ganha
 
@@ -33,7 +33,7 @@ Chega de perder tempo com estratégias que não entregam. O CINEFLUX coloca em s
 
 ## Feito para quem quer crescer
 
-Seja você um criador de conteúdo, uma marca, uma agência ou um empreendedor, o CINEFLUX se adapta ao seu ritmo. Nada de processos burocráticos: escolha o serviço, pague com segurança e acompanhe a entrega.
+Seja você um criador de conteúdo, uma marca, uma agência ou um empreendedor, o postsallay se adapta ao seu ritmo. Nada de processos burocráticos: escolha o serviço, pague com segurança e acompanhe a entrega.
 
 ## Tecnologia de ponta
 
@@ -49,8 +49,8 @@ Por trás da experiência simples existe uma plataforma robusta:
 
 Acesse, crie sua conta e veja seu Instagram decolar.
 
-> **CINEFLUX — Seu crescimento começa aqui.**
+> **postsallay — Seu crescimento começa aqui.**
 
 ---
 
-© CINEFLUX. Todos os direitos reservados.
+© postsallay. Todos os direitos reservados.
