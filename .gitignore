@@ -16,3 +16,4 @@ edge/generated.ts
 edge-build/
 edge-site/
 prod-site/
+edge/production-data.ts

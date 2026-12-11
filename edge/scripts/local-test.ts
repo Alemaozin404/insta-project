@@ -596,6 +596,163 @@ check(
   collab3.text.slice(0, 300),
 );
 
+/* ------------------------------- etapa 5 ---------------------------------- */
+
+const forbidden = await call("/api/admin/stats", { cookie: argonAgain.cookie });
+check("admin exige permissão", forbidden.status === 403, forbidden.text.slice(0, 120));
+const anonAdmin = await call("/api/admin/stats");
+check("admin exige sessão", anonAdmin.status === 401, anonAdmin.text.slice(0, 120));
+
+sqlite.query("UPDATE profiles SET role = 'admin' WHERE id = ?").run(buyerId);
+
+const stats = await call("/api/admin/stats", { cookie: ses });
+check(
+  "admin/stats 200",
+  stats.status === 200 && typeof stats.body?.cards?.totalUsers === "number" && Array.isArray(stats.body?.monthly),
+  stats.text.slice(0, 250),
+);
+
+const profit = await call("/api/admin/profit", { cookie: ses });
+check(
+  "admin/profit 200",
+  profit.status === 200 && !!profit.body?.month && typeof profit.body?.profitCents === "number",
+  profit.text.slice(0, 250),
+);
+const reserve = await call("/api/admin/profit/reserve", { method: "PUT", body: { percent: 12 }, cookie: ses });
+check("admin reserva de lucro", reserve.status === 200 && reserve.body?.reservePercent === 12, reserve.text);
+
+for (const [name, path] of [
+  ["catalog", "/api/admin/catalog"],
+  ["pricing", "/api/admin/pricing"],
+  ["plans", "/api/admin/plans"],
+  ["settings", "/api/admin/settings"],
+  ["logs", "/api/admin/logs"],
+  ["users", "/api/admin/users"],
+  ["orders", "/api/admin/orders"],
+  ["subscriptions", "/api/admin/subscriptions"],
+  ["collaborators", "/api/admin/collaborators"],
+  ["collaborator-messages", "/api/admin/collaborator-messages"],
+  ["promotions", "/api/admin/promotions"],
+  ["popups", "/api/admin/popups"],
+  ["coupons/center", "/api/admin/coupons/center"],
+  ["gamification", "/api/admin/gamification"],
+  ["catalog-preview", "/api/admin/catalog-preview"],
+] as const) {
+  const res = await call(path, { cookie: ses });
+  check(`admin ${name} 200`, res.status === 200, res.text.slice(0, 160));
+}
+
+const adminCoupon = await call("/api/admin/coupons", {
+  body: { code: "ADMIN5", type: "percent", value: 5, status: "active" },
+  cookie: ses,
+});
+check("admin cria cupom", adminCoupon.status === 201 && !!adminCoupon.body?.id, adminCoupon.text.slice(0, 200));
+const couponAdminId = adminCoupon.body?.id;
+const couponPatch = await call(`/api/admin/coupons/${couponAdminId}`, {
+  method: "PATCH",
+  body: { value: 7 },
+  cookie: ses,
+});
+check("admin edita cupom", couponPatch.status === 200, couponPatch.text.slice(0, 200));
+const couponRelease = await call(`/api/admin/coupons/${couponAdminId}/release`, {
+  body: { mode: "general", minLevel: 1 },
+  cookie: ses,
+});
+check("admin libera cupom geral", couponRelease.status === 200 && couponRelease.body?.mode === "general", couponRelease.text.slice(0, 200));
+const center = await call("/api/admin/coupons/center", { cookie: ses });
+check(
+  "cupom liberado aparece na central",
+  center.body?.coupons?.some((c: any) => c.code === "ADMIN5" && c.state === "released" && c.value === 7),
+  center.text.slice(0, 300),
+);
+
+const promo = await call("/api/admin/promotions", { body: { name: "Oferta Teste", discountPercent: 5 }, cookie: ses });
+check("admin cria oferta", promo.status === 201 && !!promo.body?.id, promo.text.slice(0, 200));
+const promoPatch = await call(`/api/admin/promotions/${promo.body?.id}`, {
+  method: "PATCH",
+  body: { bannerText: "Banner teste" },
+  cookie: ses,
+});
+check("admin edita oferta", promoPatch.status === 200, promoPatch.text.slice(0, 160));
+const promoDelete = await call(`/api/admin/promotions/${promo.body?.id}`, { method: "DELETE", cookie: ses });
+check("admin apaga oferta", promoDelete.status === 200, promoDelete.text.slice(0, 160));
+
+const popup = await call("/api/admin/popups", { body: { title: "Pop-up Teste" }, cookie: ses });
+check("admin cria pop-up", popup.status === 201 && !!popup.body?.id, popup.text.slice(0, 200));
+const popupDelete = await call(`/api/admin/popups/${popup.body?.id}`, { method: "DELETE", cookie: ses });
+check("admin apaga pop-up", popupDelete.status === 200, popupDelete.text.slice(0, 160));
+
+const collabCreate = await call("/api/admin/collaborators", {
+  body: { name: "Colaborador Dois", code: "COLDOIS", email: "legado@postsallay.test", commissionPercent: 7, discountPercent: 6 },
+  cookie: ses,
+});
+check("admin cria colaborador", collabCreate.status === 201 && !!collabCreate.body?.id, collabCreate.text.slice(0, 250));
+const collabDetail = await call(`/api/admin/collaborators/${collabCreate.body?.id}`, { cookie: ses });
+check(
+  "admin vê o colaborador",
+  collabDetail.status === 200 && collabDetail.body?.collaborator?.commissionPercent === 7,
+  collabDetail.text.slice(0, 250),
+);
+const collabDelete = await call(`/api/admin/collaborators/${collabCreate.body?.id}`, { method: "DELETE", cookie: ses });
+check("admin apaga colaborador sem comissão", collabDelete.status === 200 && collabDelete.body?.archived === false, collabDelete.text.slice(0, 160));
+
+const message = await call("/api/admin/collaborator-messages", {
+  body: { title: "Aviso", body: "Mensagem de teste" },
+  cookie: ses,
+});
+check("admin envia mensagem", message.status === 201 && message.body?.sent >= 1, message.text.slice(0, 200));
+
+const orderPatch = await call(`/api/admin/orders/${orderCode}`, {
+  method: "PATCH",
+  body: { notes: "Nota interna" },
+  cookie: ses,
+});
+check("admin edita pedido", orderPatch.status === 200, orderPatch.text.slice(0, 160));
+const orderDetail = await call(`/api/admin/orders/${orderCode}`, { cookie: ses });
+check("admin vê o pedido", orderDetail.status === 200 && orderDetail.body?.order?.notes === "Nota interna", orderDetail.text.slice(0, 200));
+
+const otherId = (sqlite.query("SELECT id FROM profiles WHERE id = 'legado-1'").get() as any).id;
+const reset = await call(`/api/admin/users/${otherId}/password-reset`, { body: {}, cookie: ses });
+check("admin gera link de senha", reset.status === 200 && String(reset.body?.resetUrl).includes("token="), reset.text.slice(0, 250));
+const block = await call(`/api/admin/users/${otherId}`, { method: "PATCH", body: { status: "blocked" }, cookie: ses });
+check("admin bloqueia conta", block.status === 200, block.text.slice(0, 160));
+const unblock = await call(`/api/admin/users/${otherId}`, { method: "PATCH", body: { status: "active" }, cookie: ses });
+check("admin desbloqueia conta", unblock.status === 200, unblock.text.slice(0, 160));
+
+const security = await call("/api/admin/security", { cookie: ses });
+check("admin/security 200", security.status === 200 && security.body?.enabled === false, security.text.slice(0, 200));
+const securitySetup = await call("/api/admin/security/setup", { body: {}, cookie: ses });
+check("2FA responde 501 com aviso", securitySetup.status === 501 && !!securitySetup.body?.error, securitySetup.text.slice(0, 200));
+
+const gamiSettings = await call("/api/admin/gamification/settings", {
+  method: "PUT",
+  body: { dailyCap: 130, points: { explore: 9 } },
+  cookie: ses,
+});
+check("admin salva gamificação", gamiSettings.status === 200, gamiSettings.text.slice(0, 200));
+const gamiAfter = await call("/api/admin/gamification", { cookie: ses });
+check(
+  "configuração aplicada",
+  gamiAfter.body?.settings?.dailyCap === 130 && gamiAfter.body?.settings?.points?.explore === 9,
+  gamiAfter.text.slice(0, 250),
+);
+const challenge = await call("/api/admin/gamification/challenges", {
+  body: { title: "Desafio Teste", metric: "explore", target: 2, xp: 15 },
+  cookie: ses,
+});
+check("admin cria desafio", challenge.status === 201 && !!challenge.body?.id, challenge.text.slice(0, 200));
+const challengePatch = await call(`/api/admin/gamification/challenges/${challenge.body?.id}`, {
+  method: "PATCH",
+  body: { active: false },
+  cookie: ses,
+});
+check("admin pausa desafio", challengePatch.status === 200, challengePatch.text.slice(0, 160));
+const achievement = await call("/api/admin/gamification/achievements", {
+  body: { id: "teste-custom", title: "Conquista Teste", metric: "orders", target: 1, xp: 5 },
+  cookie: ses,
+});
+check("admin cria conquista", achievement.status === 201, achievement.text.slice(0, 200));
+
 /* --------------------------------- fim ------------------------------------ */
 
 sqlite.close();

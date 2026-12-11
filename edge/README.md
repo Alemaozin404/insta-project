@@ -19,8 +19,14 @@ O backend antigo (`server/`) continua no ar e não depende desta pasta.
       `PATCH /api/gamification/preferences`, `/api/collaborator/me`,
       `POST /api/collaborator/messages/:id/read`, `POST /api/collaborator/award/collect`).
       Inclui o cupom sorteado a cada 10 níveis.
-- [ ] Etapa 5 — admin
-- [ ] Etapa 6 — migrar dados de produção e trocar o site
+- [x] Etapa 5 — admin (`/api/admin/*`: métricas, lucro, catálogo, planos,
+      cupons, colaboradores, mensagens, ofertas, pop-ups, usuários, pedidos,
+      assinaturas, pagamentos, configurações, registros e gamificação).
+      A verificação em duas etapas fica desativada: ativá-la travaria a conta,
+      porque o login da borda ainda não aceita o segundo fator.
+- [x] Etapa 6 — dados copiados para a D1 de produção e site trocado para a API
+      de borda. O `server/` e o túnel ficaram sem uso, mas continuam no
+      repositório.
 
 ## Arquivos
 
@@ -34,6 +40,9 @@ O backend antigo (`server/`) continua no ar e não depende desta pasta.
 | `coupons.ts` | Etapa 3: cupons do usuário, cupom do carrinho parado e cupom de marco de nível. |
 | `gamification.ts` | Etapa 4: XP, níveis, conquistas, desafios e preferências. |
 | `collaborators.ts` | Etapa 4: aba do colaborador, mensagens e prêmio mensal. |
+| `admin.ts` | Etapa 5: rotas de administração. |
+| `admin-gamification.ts` | Etapa 5: administração da gamificação. |
+| `scripts/gen-data.ts` | Gera os dados pessoais para a importação única da etapa 6. |
 | `index.ts` | Worker Hono: rotas `/api/*` e entrega dos assets do site. |
 | `generated.ts` | Gerado: schema e seed vindos do SQLite atual. Não vai para o git. |
 | `scripts/gen.ts` | Gera `generated.ts` a partir de `data/app.db`. |
@@ -51,10 +60,20 @@ bun x vite build
 rm -rf edge-site && mkdir edge-site && cp -r dist/. edge-site/ && rm -f edge-site/.nojekyll
 ```
 
-O deploy usa `edge-deploy.json` no ambiente **preview** do site, para o site
-atual continuar no ar. O `assetsDirectory` é `./edge-site`: o Sites envia o
-conteúdo dessa pasta para a raiz, então ela precisa ter `index.html` e
-`assets/`. Arquivos ocultos, como `.nojekyll`, fazem o deploy falhar.
+O deploy usa `edge-deploy.json` no ambiente **preview** e `prod-edge-deploy.json`
+na **produção**. O `assetsDirectory` é `./edge-site` (preview) e `./prod-site`
+(produção): o Sites envia o conteúdo dessa pasta para a raiz, então ela precisa
+ter `index.html` e `assets/`. Arquivos ocultos, como `.nojekyll`, fazem o deploy
+falhar.
+
+### Importar os dados de novo
+
+`bun edge/scripts/gen-data.ts` lê `data/app.db` e escreve
+`edge/production-data.ts` (fora do git). A cópia para a D1 é feita por uma rota
+temporária protegida pelo segredo `MIGRATE_TOKEN`, removida logo depois da
+importação; os comandos usam `INSERT OR IGNORE`, então repetir não duplica.
+Linhas de contas já excluídas ficam de fora, porque a D1 recusa chave
+estrangeira sem dono.
 
 ## Atenção
 

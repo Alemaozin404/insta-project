@@ -75,6 +75,14 @@ export async function requireUser(c: Context): Promise<User> {
   return user;
 }
 
+export async function requireAdmin(c: Context): Promise<User> {
+  const user = await requireUser(c);
+  if (user.role !== "admin" && user.role !== "superadmin") {
+    throw new HttpError(403, "Acesso restrito à administração.");
+  }
+  return user;
+}
+
 /** Limite de tentativas gravado no banco (vale entre instâncias). */
 export async function rateLimit(key: string, limit: number, windowMs: number) {
   const nowMs = Date.now();

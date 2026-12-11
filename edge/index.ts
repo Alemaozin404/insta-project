@@ -4,6 +4,7 @@
 // Etapa 2: cadastro, login, sessão por cookie e perfil.
 // Etapa 3: pedidos, assinaturas e cupons.
 // Etapa 4: gamificação, colaboradores e prêmio mensal.
+// Etapa 5: administração.
 
 import { Hono } from "hono";
 import { makeDb, now, uuid, type Db } from "./db";
@@ -57,6 +58,9 @@ import {
 import { cartTouch, couponsMine, setCouponsDb } from "./coupons";
 import { gamification, setGamificationDb } from "./gamification";
 import { collaborators, setCollaboratorsDb } from "./collaborators";
+import { admin, setAdminDb } from "./admin";
+import { gamificationAdmin, setGamificationAdminDb } from "./admin-gamification";
+import { cachedInstagram, lookupInstagram } from "../server/instagram";
 
 type Bindings = {
   DB: any;
@@ -90,6 +94,8 @@ async function boot(env: Bindings): Promise<Db> {
   setCouponsDb(db);
   setGamificationDb(db);
   setCollaboratorsDb(db);
+  setAdminDb(db);
+  setGamificationAdminDb(db);
   if (!ready) {
     ready = prepare(db).catch((err) => {
       ready = null;
@@ -494,6 +500,26 @@ app.post("/api/cart/touch", async (c) => {
   return c.json(await cartTouch(user.id, body?.active === true));
 });
 
+app.get("/api/instagram/:handle", async (c) => {
+  await boot(c.env);
+  const handle = normalizeInstagram(c.req.param("handle"));
+  if (!handle) throw new HttpError(400, "Informe um @ do Instagram válido (ex.: seu.perfil).");
+  await rateLimit(`instagram:${clientIp(c)}`, 40, 60_000);
+
+  const cached = cachedInstagram(handle);
+  const profile = cached ?? (await lookupInstagram(handle));
+  if (!profile) {
+    return c.json({
+      available: false,
+      username: handle,
+      checkedAt: now(),
+      message:
+        "O Instagram não liberou a consulta pública agora (limite de requisições). Tente novamente em alguns instantes — seu @ continua válido para o cadastro.",
+    });
+  }
+  return c.json({ available: true, ...profile, cached: !!cached });
+});
+
 /* ------------------------------ gamification ------------------------------ */
 
 app.route("/api/gamification", gamification);
@@ -501,6 +527,11 @@ app.route("/api/gamification", gamification);
 /* ------------------------------ colaboradores ----------------------------- */
 
 app.route("/api/collaborator", collaborators);
+
+/* -------------------------------- admin ----------------------------------- */
+
+app.route("/api/admin/gamification", gamificationAdmin);
+app.route("/api/admin", admin);
 
 /* --------------------------------- payloads -------------------------------- */
 
