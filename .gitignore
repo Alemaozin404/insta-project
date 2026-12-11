@@ -10,3 +10,7 @@ data/
 .env*
 .render-key
 /freebuff-sites-build/
+
+# API de borda: dados e build gerados
+edge/generated.ts
+edge-build/

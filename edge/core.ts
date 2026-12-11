@@ -1,0 +1,319 @@
+// Regras públicas portadas do backend Bun para D1.
+//
+// Cada função que lê o banco é assíncrona. As funções puras (preço, catálogo,
+// formatação) continuam síncronas.
+
+import { now, type Db } from "./db";
+
+let D: Db;
+export function setDb(db: Db) {
+  D = db;
+}
+
+const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+
+export const toBRL = (cents: number) => {
+  const val = (cents || 0) / 100;
+  if (val !== 0 && cents !== Math.trunc(cents)) {
+    return new Intl.NumberFormat("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+      minimumFractionDigits: 3,
+      maximumFractionDigits: 3,
+    }).format(val);
+  }
+  return brl.format(val);
+};
+
+export function whatsappLink(number: string, message: string): string | null {
+  const digits = String(number ?? "").replace(/\D/g, "");
+  if (digits.length < 10) return null;
+  const withCountry = digits.startsWith("55") ? digits : `55${digits}`;
+  return `https://wa.me/${withCountry}?text=${encodeURIComponent(message)}`;
+}
+
+export type Settings = Record<string, string>;
+
+export async function getSettings(): Promise<Settings> {
+  const rows = await D.all<{ key: string; value: string }>("SELECT key, value FROM platform_settings");
+  const out: Settings = {};
+  for (const r of rows) out[r.key] = r.value;
+  return out;
+}
+
+export async function getFaq(): Promise<{ q: string; a: string }[]> {
+  const row = await D.first<{ value: string }>("SELECT value FROM platform_settings WHERE key = 'faq_json'");
+  try {
+    const parsed = JSON.parse(row?.value ?? "[]");
+    return Array.isArray(parsed) ? parsed.filter((i: any) => i && i.q && i.a) : [];
+  } catch {
+    return [];
+  }
+}
+
+export type User = {
+  id: string;
+  name: string;
+  email: string;
+  password_hash: string;
+  instagram: string | null;
+  role: "user" | "admin" | "superadmin";
+  status: "active" | "blocked";
+  instagram_changes: number;
+  instagram_changed_at: string | null;
+  instagram_followers?: number | null;
+  instagram_checked_at?: string | null;
+  created_at: string;
+};
+
+export const publicUser = (u: User) => ({
+  id: u.id,
+  name: u.name,
+  email: u.email,
+  instagram: u.instagram,
+  role: u.role,
+  status: u.status,
+  instagramChanges: u.instagram_changes,
+  instagramChangedAt: u.instagram_changed_at,
+  instagramFollowers: u.instagram_followers ?? null,
+  instagramCheckedAt: u.instagram_checked_at ?? null,
+  createdAt: u.created_at,
+});
+
+export type Subscription = {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  status: string;
+  change_type: string | null;
+  price_cents: number;
+  discount_percent: number;
+  insurance_percent: number;
+  current_period_start: string | null;
+  current_period_end: string | null;
+  next_renewal_at: string | null;
+  cancelled_at: string | null;
+  created_at: string;
+  plan_name: string;
+  plan_slug: string;
+};
+
+export async function activeSubscription(userId: string | null | undefined): Promise<Subscription | null> {
+  if (!userId) return null;
+  const sub = await D.first<Subscription>(
+    `SELECT s.*, p.name AS plan_name, p.slug AS plan_slug, p.insurance_percent AS insurance_percent
+       FROM subscriptions s JOIN subscription_plans p ON p.id = s.plan_id
+      WHERE s.user_id = ? AND s.status = 'active' LIMIT 1`,
+    userId,
+  );
+  if (!sub) return null;
+  if (sub.current_period_end && sub.current_period_end < now()) {
+    await D.run(
+      "UPDATE subscriptions SET status = ? WHERE id = ?",
+      sub.cancelled_at ? "cancelled" : "expired",
+      sub.id,
+    );
+    return null;
+  }
+  return sub;
+}
+
+export type Plan = {
+  id: string;
+  slug: string;
+  name: string;
+  tagline: string | null;
+  price_cents: number;
+  period: string;
+  discount_percent: number;
+  insurance_percent: number | null;
+  benefits: string;
+  badge: string | null;
+  highlight: number;
+  active: number;
+  archived: number;
+  sort_order: number;
+};
+
+export async function plans(): Promise<Plan[]> {
+  return D.all<Plan>("SELECT * FROM subscription_plans WHERE archived = 0 ORDER BY sort_order, price_cents");
+}
+
+export function publicPlan(p: Plan) {
+  let benefits: string[] = [];
+  try {
+    const parsed = JSON.parse(p.benefits);
+    if (Array.isArray(parsed)) benefits = parsed.map(String);
+  } catch {}
+  return {
+    id: p.id,
+    slug: p.slug,
+    name: p.name,
+    tagline: p.tagline,
+    priceCents: p.price_cents,
+    price: toBRL(p.price_cents),
+    period: p.period,
+    discountPercent: p.discount_percent,
+    insurancePercent: p.insurance_percent ?? 15,
+    benefits,
+    badge: p.badge,
+    highlight: !!p.highlight,
+    active: !!p.active,
+  };
+}
+
+export type PricingRules = {
+  min_margin: number;
+  target_margin: number;
+  essential_discount: number;
+  premium_discount: number;
+  max_discount: number;
+  upgrade_discount: number;
+  upgrade_upfront_split: number;
+  allow_stacking: number;
+  allow_below_margin: number;
+  taxes_percent: number;
+};
+
+export async function pricingRules(): Promise<PricingRules> {
+  const row = await D.first<PricingRules>("SELECT * FROM pricing_rules WHERE id = 'default'");
+  if (!row) throw new Error("Regras de preço não encontradas.");
+  return row;
+}
+
+export type PackageRow = {
+  id: string;
+  product_id: string;
+  quantity: number;
+  original_price_cents: number;
+  promo_price_cents: number | null;
+  cost_cents: number | null;
+  extra_fee_cents: number;
+  essential_discount: number | null;
+  premium_discount: number | null;
+  active: number;
+  is_new: number;
+  is_offer: number;
+  offer_ends_at: string | null;
+  popularity: number;
+  sort_order: number;
+};
+
+export function basePrice(pkg: PackageRow): number {
+  if (pkg.promo_price_cents && pkg.promo_price_cents > 0 && pkg.promo_price_cents < pkg.original_price_cents) {
+    return pkg.promo_price_cents;
+  }
+  return pkg.original_price_cents;
+}
+
+export function planDiscountFor(pkg: PackageRow, sub: Subscription | null): number {
+  if (!sub) return 0;
+  if (sub.plan_slug === "premium") return pkg.premium_discount ?? sub.discount_percent;
+  if (sub.plan_slug === "essencial") return pkg.essential_discount ?? sub.discount_percent;
+  return sub.discount_percent;
+}
+
+export function pricePackage(pkg: PackageRow, sub: Subscription | null) {
+  const base = basePrice(pkg);
+  const discountPercent = Math.max(0, Math.min(90, planDiscountFor(pkg, sub)));
+  const discountCents = Math.round((base * discountPercent) / 100);
+  return { base, discountPercent, discountCents, final: base - discountCents };
+}
+
+export async function buildCatalog(user: User | null) {
+  // A D1 cobra uma ida ao banco por consulta: rodar em paralelo corta a latência.
+  const [sub, categories, products, packages] = await Promise.all([
+    activeSubscription(user?.id),
+    D.all<any>("SELECT * FROM catalog_categories WHERE active = 1 ORDER BY sort_order, name"),
+    D.all<any>("SELECT * FROM catalog_products WHERE active = 1 ORDER BY sort_order, name"),
+    D.all<PackageRow>("SELECT * FROM catalog_packages WHERE active = 1 ORDER BY quantity, sort_order"),
+  ]);
+
+  return categories.map((cat) => ({
+    id: cat.id,
+    slug: cat.slug,
+    name: cat.name,
+    description: cat.description,
+    icon: cat.icon,
+    imageUrl: cat.image_url,
+    products: products
+      .filter((p) => p.category_id === cat.id)
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        slug: p.slug,
+        description: p.description,
+        imageUrl: p.image_url,
+        featured: !!p.featured,
+        packages: packages
+          .filter((pkg) => pkg.product_id === p.id)
+          .map((pkg) => {
+            const { base, final, discountPercent, discountCents } = pricePackage(pkg, sub);
+            return {
+              id: pkg.id,
+              quantity: pkg.quantity,
+              priceCents: final,
+              price: toBRL(final),
+              basePriceCents: base,
+              basePrice: toBRL(base),
+              originalPriceCents: pkg.original_price_cents,
+              originalPrice: toBRL(pkg.original_price_cents),
+              discountPercent,
+              discountCents,
+              isOffer: !!pkg.is_offer || (pkg.promo_price_cents ?? 0) > 0,
+              isNew: !!pkg.is_new,
+              popular: pkg.popularity >= 40,
+              available: true,
+              offerEndsAt: pkg.offer_ends_at,
+            };
+          }),
+      })),
+  }));
+}
+
+function withinWindow(startsAt: string | null, endsAt: string | null): boolean {
+  const t = now();
+  if (startsAt && startsAt > t) return false;
+  if (endsAt && endsAt < t) return false;
+  return true;
+}
+
+export function audienceMatches(audience: string, sub: Subscription | null): boolean {
+  switch (audience) {
+    case "subscribers":
+      return !!sub;
+    case "non_subscribers":
+      return !sub;
+    case "essential":
+      return sub?.plan_slug === "essencial";
+    case "premium":
+      return sub?.plan_slug === "premium";
+    default:
+      return true;
+  }
+}
+
+export async function activePopups(sub: Subscription | null) {
+  const rows = await D.all<any>("SELECT * FROM popups WHERE status = 'active' ORDER BY priority DESC, created_at DESC");
+  return rows
+    .filter((p) => withinWindow(p.starts_at, p.ends_at) && audienceMatches(p.audience, sub))
+    .map((p) => ({
+      id: p.id,
+      type: p.type,
+      title: p.title,
+      description: p.description,
+      imageUrl: p.image_url,
+      ctaLabel: p.cta_label,
+      ctaUrl: p.cta_url,
+      priority: p.priority,
+      frequency: p.frequency,
+      startsAt: p.starts_at,
+      endsAt: p.ends_at,
+      categoryId: p.category_id,
+    }));
+}
+
+export async function activePromotions() {
+  const rows = await D.all<any>("SELECT * FROM promotions WHERE status = 'active' ORDER BY created_at DESC");
+  return rows.filter((p) => withinWindow(p.starts_at, p.ends_at));
+}
