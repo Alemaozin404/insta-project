@@ -824,6 +824,29 @@ check("token do e-mail existe no banco", !!mailToken && !!sqlite.query("SELECT t
 check("resposta nunca traz o token", !forgotEmail.text.includes(String(mailToken)), forgotEmail.text.slice(0, 160));
 check("resposta avisa que o envio está configurado", forgotEmail.body?.emailDeliveryConfigured === true, forgotEmail.text.slice(0, 160));
 
+// Sem APP_ORIGIN o link usa a origem fixa, nunca o Host da requisição.
+mailCalls.length = 0;
+globalThis.fetch = (async (input: any, init: any) => {
+  mailCalls.push({ url: String(input), init });
+  return new Response(JSON.stringify({ messageId: "mail-teste" }), {
+    status: 201,
+    headers: { "content-type": "application/json" },
+  });
+}) as any;
+const forgotFixed = await call("/api/auth/forgot", {
+  body: { email: EMAIL },
+  env: { BREVO_API_KEY: "xkeysib-teste", EMAIL_FROM: "no-reply@postsallay.test" },
+});
+globalThis.fetch = realFetch;
+const fixedPayload = mailCalls[0] ? JSON.parse(mailCalls[0].init.body) : null;
+check("origem fixa no link sem APP_ORIGIN", forgotFixed.status === 200 && !!fixedPayload, forgotFixed.text.slice(0, 160));
+check(
+  "link não depende do Host da requisição",
+  String(fixedPayload?.htmlContent).includes("https://cineflux-7wtm2u.freebuff.site/redefinir-senha?token=") &&
+    !String(fixedPayload?.htmlContent).includes("127.0.0.1"),
+  String(fixedPayload?.htmlContent).slice(0, 160),
+);
+
 /* --------------------------------- fim ------------------------------------ */
 
 sqlite.close();

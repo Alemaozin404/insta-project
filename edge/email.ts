@@ -19,15 +19,15 @@ export function emailConfigured(env: EmailBindings): boolean {
   return !!String(env.BREVO_API_KEY ?? "").trim() && !!String(env.EMAIL_FROM ?? "").trim();
 }
 
-/** Origem pública do site. Prefere `APP_ORIGIN` e não confia só no Host. */
-export function publicOrigin(env: EmailBindings, requestUrl: string): string {
+/**
+ * Origem pública do site. É sempre um valor fixo: `APP_ORIGIN` quando definido,
+ * senão a produção. Nunca usa o Host da requisição, que o cliente controla.
+ */
+export const DEFAULT_PUBLIC_ORIGIN = "https://cineflux-7wtm2u.freebuff.site";
+
+export function publicOrigin(env: EmailBindings): string {
   const fixed = String(env.APP_ORIGIN ?? "").trim();
-  if (fixed) return fixed.replace(/\/+$/, "");
-  try {
-    return new URL(requestUrl).origin;
-  } catch {
-    return "https://cineflux-7wtm2u.freebuff.site";
-  }
+  return (fixed || DEFAULT_PUBLIC_ORIGIN).replace(/\/+$/, "");
 }
 
 const escapeHtml = (value: string) =>

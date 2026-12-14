@@ -328,7 +328,7 @@ app.post("/api/auth/forgot", async (c) => {
     );
 
     // O link só sai por e-mail, nunca na resposta HTTP.
-    const link = `${publicOrigin(c.env, c.req.url)}/redefinir-senha?token=${token}`;
+    const link = `${publicOrigin(c.env)}/redefinir-senha?token=${token}`;
     const mail = passwordResetEmail(user.name, link);
     const result = await sendEmail(c.env, { to: user.email, ...mail });
     if (!result.ok && !result.skipped) {

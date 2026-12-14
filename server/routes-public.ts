@@ -553,27 +553,6 @@ api.post("/auth/forgot", async (c) => {
     const reset = createPasswordReset(user.id);
     audit(user, "auth.forgot", "profile", user.id, { channel: localLinkEnabled ? "local" : "email-pending" });
     if (localLinkEnabled) resetUrl = reset.resetUrl;
-    // Optional email delivery via Resend if configured.
-    const resendKey = process.env.RESEND_API_KEY;
-    if (resendKey && !localLinkEnabled && user.email) {
-      const from = process.env.RESEND_FROM ?? "postsallay <noreply@postsallay.app>";
-      const appOrigin = process.env.APP_ORIGIN ?? "http://localhost:3001";
-      const link = `${appOrigin}${reset.resetUrl}`;
-      try {
-        await fetch("https://api.resend.com/emails", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            from,
-            to: [user.email],
-            subject: "Redefinição de senha — postsallay",
-            html: `<p>Olá, ${user.name}.</p><p>Clique no link para redefinir sua senha: <a href="${link}">${link}</a></p><p>O link expira em 1 hora.</p>`,
-          }),
-        });
-      } catch (e) {
-        console.error("[auth.forgot] email send failed", e);
-      }
-    }
   }
   return c.json({
     ok: true,

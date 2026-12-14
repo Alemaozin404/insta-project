@@ -120,8 +120,9 @@ Segredos do Sites (produção e preview):
 - `EMAIL_FROM`: endereço remetente verificado na Brevo, por exemplo
   `postsallay@gmail.com`. A Brevo pede a confirmação por e-mail no painel.
 - `EMAIL_FROM_NAME` (opcional): nome que aparece no remetente. Padrão: `postsallay`.
-- `APP_ORIGIN` (opcional): origem pública usada no link. Sem ela, o link usa a
-  origem da requisição.
+- `APP_ORIGIN` (opcional): origem pública usada no link. Sem ela, o link usa
+  `https://cineflux-7wtm2u.freebuff.site`. O Host da requisição nunca entra no
+  link.
 
 Sem `BREVO_API_KEY` ou `EMAIL_FROM` a rota responde 200 do mesmo jeito, com
 `emailDeliveryConfigured: false`, e nenhum e-mail sai. Uma falha do provedor é
