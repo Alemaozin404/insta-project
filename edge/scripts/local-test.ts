@@ -757,6 +757,33 @@ const achievement = await call("/api/admin/gamification/achievements", {
 });
 check("admin cria conquista", achievement.status === 201, achievement.text.slice(0, 200));
 
+/* --------------------------- troca e reset de senha ------------------------ */
+
+const forgotUnknown = await call("/api/auth/forgot", { body: { email: "ninguem@postsallay.test" } });
+check(
+  "recuperação não revela se a conta existe",
+  forgotUnknown.status === 200 && forgotUnknown.body?.resetUrl === null,
+  forgotUnknown.text.slice(0, 200),
+);
+const forgot = await call("/api/auth/forgot", { body: { email: EMAIL } });
+check("recuperação 200", forgot.status === 200 && forgot.body?.ok === true, forgot.text.slice(0, 200));
+
+const resetToken = (sqlite.query("SELECT token FROM password_resets WHERE user_id = ? ORDER BY created_at DESC").get(buyerId) as any)?.token;
+check("recuperação grava o token", !!resetToken, String(resetToken));
+
+const doReset = await call("/api/auth/reset", { body: { token: resetToken, password: "ResetadaForte2026" } });
+check("reset 200", doReset.status === 200, doReset.text.slice(0, 200));
+const resetAgain = await call("/api/auth/reset", { body: { token: resetToken, password: "OutraForte2026" } });
+check("link de reset só funciona uma vez", resetAgain.status === 400, resetAgain.text.slice(0, 160));
+
+const loginReset = await call("/api/auth/login", { body: { email: EMAIL, password: "ResetadaForte2026" } });
+check("login com a senha nova", loginReset.status === 200 && !!loginReset.cookie, loginReset.text.slice(0, 160));
+const hashAfterReset = (sqlite.query("SELECT password_hash h FROM profiles WHERE id = ?").get(buyerId) as any).h;
+check("senha nova é PBKDF2", hashAfterReset.startsWith("pbkdf2$"), hashAfterReset.slice(0, 12));
+
+const oldLogin = await call("/api/auth/login", { body: { email: EMAIL, password: "NovaSenha2026" } });
+check("senha antiga não entra mais", oldLogin.status === 401, oldLogin.text.slice(0, 120));
+
 /* --------------------------------- fim ------------------------------------ */
 
 sqlite.close();

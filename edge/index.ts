@@ -299,6 +299,67 @@ app.post("/api/auth/logout", async (c) => {
   return c.json({ ok: true });
 });
 
+const randomToken = (bytes = 24) =>
+  Array.from(crypto.getRandomValues(new Uint8Array(bytes)))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
+app.post("/api/auth/forgot", async (c) => {
+  const db = await boot(c.env);
+  const body = await c.req.json().catch(() => ({}));
+  const email = String(body.email ?? "").trim().toLowerCase();
+  await rateLimit(`forgot:${email}`, 5, 15 * 60_000);
+  await rateLimit(`forgot-ip:${clientIp(c)}`, 20, 15 * 60_000);
+
+  const user = await db.first<User>("SELECT * FROM profiles WHERE email = ?", email);
+  if (user) {
+    await db.run(
+      "INSERT INTO password_resets (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+      randomToken(),
+      user.id,
+      now(),
+      new Date(Date.now() + 60 * 60_000).toISOString(),
+    );
+    await audit(user, "auth.forgot", "profile", user.id, { channel: "email-pending" });
+  }
+
+  // O link nunca volta para o público: o envio de e-mail ainda não existe aqui.
+  // Quem precisa do link pede ao administrador, no painel de usuários.
+  return c.json({
+    ok: true,
+    message: "Se existir uma conta com este e-mail, um link de redefinição foi gerado.",
+    resetUrl: null,
+    localLinkEnabled: false,
+    emailDeliveryConfigured: false,
+  });
+});
+
+app.post("/api/auth/reset", async (c) => {
+  const db = await boot(c.env);
+  const body = await c.req.json().catch(() => ({}));
+  const token = str(body.token, 200);
+  const password = assertPassword(body.password);
+
+  const row = await db.first<{ user_id: string; expires_at: string; used_at: string | null }>(
+    "SELECT * FROM password_resets WHERE token = ?",
+    token,
+  );
+  if (!row || row.used_at || row.expires_at < now()) {
+    throw new HttpError(400, "Link de redefinição inválido ou expirado. Solicite outro.");
+  }
+
+  // Senha nova usa PBKDF2: leve e sem o custo de 64 MiB do argon2 das contas antigas.
+  await db.run(
+    "UPDATE profiles SET password_hash = ?, updated_at = ? WHERE id = ?",
+    await hashPassword(password),
+    now(),
+    row.user_id,
+  );
+  await db.run("UPDATE password_resets SET used_at = ? WHERE token = ?", now(), token);
+  await db.run("DELETE FROM sessions WHERE user_id = ?", row.user_id);
+  return c.json({ ok: true });
+});
+
 app.patch("/api/auth/profile", async (c) => {
   const db = await boot(c.env);
   const user = await requireUser(c);
