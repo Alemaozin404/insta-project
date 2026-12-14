@@ -799,25 +799,27 @@ globalThis.fetch = (async (input: any, init: any) => {
 const forgotEmail = await call("/api/auth/forgot", {
   body: { email: EMAIL },
   env: {
-    RESEND_API_KEY: "re_teste",
-    RESEND_FROM: "postsallay <no-reply@postsallay.test>",
+    BREVO_API_KEY: "xkeysib-teste",
+    EMAIL_FROM: "no-reply@postsallay.test",
+    EMAIL_FROM_NAME: "postsallay",
     APP_ORIGIN: "https://site.teste",
   },
 });
 globalThis.fetch = realFetch;
 
-const mail = mailCalls.find((m) => m.url.includes("api.resend.com/emails"));
-check("recuperação envia e-mail pelo Resend", forgotEmail.status === 200 && !!mail, forgotEmail.text.slice(0, 200));
+const mail = mailCalls.find((m) => m.url.includes("api.brevo.com/v3/smtp/email"));
+check("recuperação envia e-mail pela Brevo", forgotEmail.status === 200 && !!mail, forgotEmail.text.slice(0, 200));
 const payload = mail ? JSON.parse(mail.init.body) : null;
-check("e-mail vai para o dono da conta", payload?.to?.[0] === EMAIL, JSON.stringify(payload?.to));
-check("remetente sai da configuração", String(payload?.from).includes("no-reply@postsallay.test"), String(payload?.from));
+check("e-mail vai para o dono da conta", payload?.to?.[0]?.email === EMAIL, JSON.stringify(payload?.to));
+check("remetente sai da configuração", payload?.sender?.email === "no-reply@postsallay.test", JSON.stringify(payload?.sender));
+check("chave vai no cabeçalho api-key", mail?.init?.headers?.["api-key"] === "xkeysib-teste", JSON.stringify(mail?.init?.headers));
 check(
   "e-mail tem o link no APP_ORIGIN",
-  String(payload?.html).includes("https://site.teste/redefinir-senha?token=") &&
-    String(payload?.text).includes("https://site.teste/redefinir-senha?token="),
-  String(payload?.html).slice(0, 160),
+  String(payload?.htmlContent).includes("https://site.teste/redefinir-senha?token=") &&
+    String(payload?.textContent).includes("https://site.teste/redefinir-senha?token="),
+  String(payload?.htmlContent).slice(0, 160),
 );
-const mailToken = /token=([a-f0-9]+)/.exec(String(payload?.html))?.[1];
+const mailToken = /token=([a-f0-9]+)/.exec(String(payload?.htmlContent))?.[1];
 check("token do e-mail existe no banco", !!mailToken && !!sqlite.query("SELECT token FROM password_resets WHERE token = ?").get(mailToken), String(mailToken));
 check("resposta nunca traz o token", !forgotEmail.text.includes(String(mailToken)), forgotEmail.text.slice(0, 160));
 check("resposta avisa que o envio está configurado", forgotEmail.body?.emailDeliveryConfigured === true, forgotEmail.text.slice(0, 160));

@@ -66,8 +66,9 @@ import { emailConfigured, passwordResetEmail, publicOrigin, sendEmail } from "./
 type Bindings = {
   DB: any;
   ASSETS: { fetch: (request: Request) => Promise<Response> };
-  RESEND_API_KEY?: string;
-  RESEND_FROM?: string;
+  BREVO_API_KEY?: string;
+  EMAIL_FROM?: string;
+  EMAIL_FROM_NAME?: string;
   APP_ORIGIN?: string;
 };
 

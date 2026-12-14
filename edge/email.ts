@@ -1,20 +1,22 @@
-// Envio de e-mail transacional pela API do Resend (https://resend.com).
+// Envio de e-mail transacional pela API da Brevo (https://developers.brevo.com).
 //
-// A chave fica no segredo `RESEND_API_KEY` do Sites. Sem a chave, a API de
-// redefinição continua funcionando, mas não envia nada: o link só sai com
-// envio configurado, nunca na resposta HTTP.
+// A chave fica no segredo `BREVO_API_KEY` do Sites. O remetente precisa estar
+// verificado na Brevo: assim dá para enviar sem domínio próprio.
+//
+// Sem chave, a API de redefinição continua respondendo, mas nenhum e-mail sai.
 
 export type EmailBindings = {
-  RESEND_API_KEY?: string;
-  RESEND_FROM?: string;
+  BREVO_API_KEY?: string;
+  EMAIL_FROM?: string;
+  EMAIL_FROM_NAME?: string;
   APP_ORIGIN?: string;
 };
 
-const RESEND_ENDPOINT = "https://api.resend.com/emails";
-const DEFAULT_FROM = "postsallay <noreply@postsallay.app>";
+const BREVO_ENDPOINT = "https://api.brevo.com/v3/smtp/email";
 
+/** Configurado = chave e remetente presentes. */
 export function emailConfigured(env: EmailBindings): boolean {
-  return !!String(env.RESEND_API_KEY ?? "").trim();
+  return !!String(env.BREVO_API_KEY ?? "").trim() && !!String(env.EMAIL_FROM ?? "").trim();
 }
 
 /** Origem pública do site. Prefere `APP_ORIGIN` e não confia só no Host. */
@@ -64,24 +66,29 @@ export function passwordResetEmail(name: string, link: string) {
 
 export type SendResult = { ok: boolean; skipped?: boolean; status?: number; error?: string };
 
-/** Envia um e-mail pelo Resend. Nunca lança: o chamador decide o que fazer. */
+/** Envia um e-mail pela Brevo. Nunca lança: o chamador decide o que fazer. */
 export async function sendEmail(
   env: EmailBindings,
   message: { to: string; subject: string; html: string; text?: string },
 ): Promise<SendResult> {
-  const key = String(env.RESEND_API_KEY ?? "").trim();
-  if (!key) return { ok: false, skipped: true, error: "RESEND_API_KEY ausente" };
+  const key = String(env.BREVO_API_KEY ?? "").trim();
+  const from = String(env.EMAIL_FROM ?? "").trim();
+  if (!key || !from) return { ok: false, skipped: true, error: "BREVO_API_KEY ou EMAIL_FROM ausente" };
 
   try {
-    const res = await fetch(RESEND_ENDPOINT, {
+    const res = await fetch(BREVO_ENDPOINT, {
       method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      headers: {
+        "api-key": key,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
       body: JSON.stringify({
-        from: String(env.RESEND_FROM ?? "").trim() || DEFAULT_FROM,
-        to: [message.to],
+        sender: { email: from, name: String(env.EMAIL_FROM_NAME ?? "postsallay").trim() || "postsallay" },
+        to: [{ email: message.to }],
         subject: message.subject,
-        html: message.html,
-        text: message.text,
+        htmlContent: message.html,
+        textContent: message.text,
       }),
     });
     if (!res.ok) {
