@@ -847,6 +847,39 @@ check(
   String(fixedPayload?.htmlContent).slice(0, 160),
 );
 
+// Provedor fora do ar: a rota responde igual, sem token, e registra a falha.
+sqlite.query("DELETE FROM rate_limits").run();
+globalThis.fetch = (async () =>
+  new Response(JSON.stringify({ code: "unauthorized", message: "Key not found" }), {
+    status: 401,
+    headers: { "content-type": "application/json" },
+  })) as any;
+const forgotFail = await call("/api/auth/forgot", {
+  body: { email: EMAIL },
+  env: { BREVO_API_KEY: "xkeysib-errada", EMAIL_FROM: "no-reply@postsallay.test" },
+});
+globalThis.fetch = realFetch;
+check("falha do provedor mantém 200", forgotFail.status === 200 && forgotFail.body?.ok === true, forgotFail.text.slice(0, 200));
+check(
+  "falha do provedor não vaza token",
+  !forgotFail.text.includes("redefinir-senha") && !/\btoken\b/i.test(forgotFail.text) && forgotFail.body?.resetUrl === null,
+  forgotFail.text.slice(0, 200),
+);
+const failureLog = sqlite
+  .query("SELECT details FROM admin_logs WHERE action = 'auth.forgot' ORDER BY created_at DESC, rowid DESC LIMIT 1")
+  .get() as any;
+check(
+  "falha do provedor grava canal email-failed",
+  !!failureLog && JSON.parse(failureLog.details ?? "{}").channel === "email-failed",
+  String(failureLog?.details),
+);
+check(
+  "token é gravado mesmo com falha no envio",
+  !!(sqlite
+    .query("SELECT token FROM password_resets WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
+    .get(buyerId) as any),
+);
+
 /* --------------------------------- fim ------------------------------------ */
 
 sqlite.close();
