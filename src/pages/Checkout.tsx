@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { api, ApiError, money } from "@/lib/api";
+import { api, ApiError, includedTax, money } from "@/lib/api";
 import { useApp, useCart, useToast } from "@/lib/store";
 import { Icon, WhatsAppIcon } from "@/components/icons";
 import { Alert, Button, EmptyState, Field, Input, Modal, Skeleton } from "@/components/ui";
@@ -433,6 +433,12 @@ export default function Checkout() {
                   <dt className="text-sm text-mist">Total</dt>
                   <dd className="font-display text-2xl font-bold">{preview?.total ?? "—"}</dd>
                 </div>
+                {(boot.pricing?.taxesPercent ?? 0) > 0 && (preview?.totalCents ?? 0) > 0 && (
+                  <div className="text-right text-[0.58rem] leading-tight text-mist">
+                    Impostos incluídos: {money(includedTax(preview?.totalCents, boot.pricing.taxesPercent))} (
+                    {boot.pricing.taxesPercent}%)
+                  </div>
+                )}
               </dl>
             )}
 

@@ -73,20 +73,41 @@ type Bindings = {
 };
 
 const SEED_MARKER = "edge_d1_schema_v1";
+const TAX_MARKER = "taxes_default_6";
+/** Imposto padrão incluído nos preços, enquanto ninguém define no painel. */
+const DEFAULT_TAXES_PERCENT = 6;
 let ready: Promise<void> | null = null;
 
 async function prepare(db: Db) {
   const marker = await db
     .first<{ name: string }>("SELECT name FROM schema_migrations WHERE name = ?", SEED_MARKER)
     .catch(() => null);
-  if (marker) return;
 
-  for (const sql of SCHEMA_SQL) await db.exec(sql);
-  for (const sql of SEED_SQL) await db.exec(sql);
+  if (!marker) {
+    for (const sql of SCHEMA_SQL) await db.exec(sql);
+    for (const sql of SEED_SQL) await db.exec(sql);
+
+    await db.run(
+      "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM schema_migrations), ?, ?)",
+      SEED_MARKER,
+      now(),
+    );
+  }
+
+  // Uma vez só: liga o imposto padrão quando a plataforma ainda está em zero.
+  const taxMarker = await db
+    .first<{ name: string }>("SELECT name FROM schema_migrations WHERE name = ?", TAX_MARKER)
+    .catch(() => null);
+  if (taxMarker) return;
 
   await db.run(
+    "UPDATE pricing_rules SET taxes_percent = ?, updated_at = ? WHERE id = 'default' AND taxes_percent = 0",
+    DEFAULT_TAXES_PERCENT,
+    now(),
+  );
+  await db.run(
     "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM schema_migrations), ?, ?)",
-    SEED_MARKER,
+    TAX_MARKER,
     now(),
   );
 }
@@ -202,6 +223,7 @@ app.get("/api/bootstrap", async (c) => {
       allowStacking: !!rules.allow_stacking,
       upgradeDiscount: rules.upgrade_discount,
       upgradeUpfrontSplit: rules.upgrade_upfront_split,
+      taxesPercent: rules.taxes_percent,
     },
     user: user ? publicUser(user) : null,
     accountBlocked: false,

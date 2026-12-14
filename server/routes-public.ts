@@ -233,6 +233,7 @@ api.get("/bootstrap", async (c) => {
         allowStacking: !!r.allow_stacking,
         upgradeDiscount: r.upgrade_discount,
         upgradeUpfrontSplit: r.upgrade_upfront_split,
+        taxesPercent: r.taxes_percent,
       };
     })(),
     user: user ? publicUser(user) : null,

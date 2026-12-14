@@ -128,6 +128,8 @@ export type Bootstrap = {
     allowStacking: boolean;
     upgradeDiscount: number;
     upgradeUpfrontSplit: number;
+    /** Percentual de imposto já incluído nos preços. */
+    taxesPercent: number;
   };
   user: PublicUser | null;
   accountBlocked?: boolean;

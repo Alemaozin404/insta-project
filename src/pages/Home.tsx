@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import { useApp, useCart, useToast } from "@/lib/store";
+import { includedTax, money } from "@/lib/api";
 import { Icon } from "@/components/icons";
 import { Button, SectionHead, Skeleton } from "@/components/ui";
 
@@ -167,6 +168,11 @@ export default function Home() {
                           <span className="mr-2 text-[0.65rem] text-mist line-through">{pkg.basePrice}</span>
                         )}
                         <span className="font-display text-[0.82rem] font-bold">{pkg.price}</span>
+                        {includedTax(pkg.priceCents, boot.pricing.taxesPercent) > 0 && (
+                          <span className="mt-0.5 block text-[0.55rem] font-normal text-mist">
+                            Impostos incluídos: {money(includedTax(pkg.priceCents, boot.pricing.taxesPercent))}
+                          </span>
+                        )}
                       </span>
                     </button>
                   );

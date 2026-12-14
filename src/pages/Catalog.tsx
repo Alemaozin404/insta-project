@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { useApp, useCart, useToast } from "@/lib/store";
+import { includedTax, money } from "@/lib/api";
 import { useCopyPack } from "@/lib/copy";
 import type { Category, PackageItem } from "@/lib/types";
 import { Icon } from "@/components/icons";
@@ -498,6 +499,7 @@ export default function Catalog() {
                       <div className="cine-cards">
                         {sortPackages(product.packages).map((pkg, i) => {
                           const inCart = has(pkg.id);
+                          const tax = includedTax(pkg.priceCents, boot.pricing.taxesPercent);
                           const status = pkg.isOffer
                             ? { label: "OFERTA", tone: "flame" }
                             : pkg.isNew
@@ -551,6 +553,12 @@ export default function Catalog() {
                                 )}
                                 <span className="cine-price-now">{pkg.price}</span>
                               </span>
+
+                              {tax > 0 && (
+                                <span className="block text-[0.55rem] leading-tight text-mist">
+                                  Impostos incluídos: {money(tax)}
+                                </span>
+                              )}
 
                               {(status || pkg.basePriceCents > pkg.priceCents) && (
                                 <span className="cine-badges">

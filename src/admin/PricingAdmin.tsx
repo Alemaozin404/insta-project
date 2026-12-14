@@ -133,7 +133,7 @@ export default function PricingAdmin() {
               ["premiumDiscount", "Desconto Premium (%)"],
               ["upgradeDiscount", "Desconto upgrade (%)"],
               ["upgradeUpfrontSplit", "Entrada do upgrade (%)"],
-              ["taxesPercent", "Taxas sobre o preço (%)"],
+              ["taxesPercent", "Impostos incluídos no preço (%)"],
             ] as const
           ).map(([key, label]) => (
             <Field key={key} label={label} htmlFor={`rule-${key}`}>

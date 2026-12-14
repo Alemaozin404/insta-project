@@ -67,6 +67,14 @@ export const money = (cents: number | string | null | undefined) => {
   return val.toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 };
 
+/** Parte do preço que é imposto já incluído no valor. Ex.: 1000 a 6% -> 57. */
+export const includedTax = (cents: number | null | undefined, percent: number) => {
+  const value = Number(cents ?? 0);
+  const p = Number(percent ?? 0);
+  if (!Number.isFinite(value) || value <= 0 || !Number.isFinite(p) || p <= 0) return 0;
+  return Math.round((value * p) / (100 + p));
+};
+
 export function dateBR(iso: string | null | undefined) {
   if (!iso) return "—";
   // Date-only values (YYYY-MM-DD) must not be shifted by the local timezone.

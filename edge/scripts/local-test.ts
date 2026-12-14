@@ -95,6 +95,11 @@ const boot0 = await call("/api/bootstrap");
 check("bootstrap 200", boot0.status === 200, boot0.text.slice(0, 200));
 check("catálogo tem pacotes", boot0.body?.catalog?.[0]?.products?.[0]?.packages?.length > 0);
 check("bootstrap sem login tem user nulo", boot0.body?.user === null, String(boot0.body?.user));
+check(
+  "bootstrap expõe o imposto incluído nos preços",
+  boot0.body?.pricing?.taxesPercent === 6,
+  String(boot0.body?.pricing?.taxesPercent),
+);
 
 const missing = await call("/api/nao-existe");
 check("rota desconhecida devolve JSON 404", missing.status === 404 && !!missing.body?.error, missing.text);
