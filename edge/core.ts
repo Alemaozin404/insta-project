@@ -162,6 +162,15 @@ export function deliveryHoursForPlan(
   return PLAN_DELIVERY_HOURS[plan.slug] ?? NO_PLAN_DELIVERY_HOURS;
 }
 
+/** Prazo de quem não tem plano, editável no painel. Sem valor salvo, 24 horas. */
+export async function noPlanDeliveryHours(): Promise<number> {
+  const row = await D.first<{ value: string }>(
+    "SELECT value FROM platform_settings WHERE key = 'no_plan_delivery_hours'",
+  );
+  const hours = Number(row?.value);
+  return Number.isFinite(hours) && hours >= 1 ? Math.trunc(hours) : NO_PLAN_DELIVERY_HOURS;
+}
+
 /** Prazo por slug para todos os planos, inclusive os arquivados: quem já
     assina um plano arquivado continua com o prazo dele no checkout. */
 export async function deliveryHoursByPlan(): Promise<Record<string, number>> {

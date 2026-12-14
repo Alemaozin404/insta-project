@@ -13,6 +13,7 @@ import {
   basePrice,
   deliveryHoursForPlan,
   getSettings,
+  noPlanDeliveryHours,
   planDiscountFor,
   pricePackage,
   pricingRules,
@@ -424,7 +425,9 @@ export async function orderWithItems(orderId: string) {
   );
   if (!order) return null;
   const items = await D.all<any>("SELECT * FROM order_items WHERE order_id = ?", orderId);
-  const deliveryHours = deliveryHoursForPlan({ slug: order.plan_slug, delivery_hours: order.plan_delivery_hours });
+  const deliveryHours = order.plan_id
+    ? deliveryHoursForPlan({ slug: order.plan_slug, delivery_hours: order.plan_delivery_hours })
+    : await noPlanDeliveryHours();
   const createdMs = Date.parse(order.created_at);
   return {
     id: order.id,
@@ -574,9 +577,9 @@ export async function createOrder(user: User, body: any): Promise<CreatedOrder> 
     insuranceCents: computed.insuranceCents,
     insurancePercent: computed.insurancePercent,
     insuranceActivated: insurance,
-    deliveryHours: deliveryHoursForPlan(
-      sub ? { slug: sub.plan_slug, delivery_hours: sub.plan_delivery_hours } : null,
-    ),
+    deliveryHours: sub
+      ? deliveryHoursForPlan({ slug: sub.plan_slug, delivery_hours: sub.plan_delivery_hours })
+      : await noPlanDeliveryHours(),
     createdAt: t,
   });
 

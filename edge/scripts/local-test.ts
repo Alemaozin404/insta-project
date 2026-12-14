@@ -707,6 +707,46 @@ check(
 );
 sqlite.query("UPDATE subscription_plans SET archived = 0 WHERE slug = 'premium'").run();
 
+// O prazo de quem não tem plano também vem do painel.
+const noPlanPut = await call("/api/admin/plans/delivery-without-plan", {
+  method: "PUT",
+  body: { hours: 30 },
+  cookie: ses,
+});
+const bootNoPlan = await call("/api/bootstrap");
+check(
+  "painel muda o prazo sem plano",
+  noPlanPut.status === 200 &&
+    bootNoPlan.body?.pricing?.deliveryHours?.withoutPlan === 30 &&
+    bootNoPlan.body?.pricing?.deliveryHours?.byPlanSlug?.premium === 6,
+  JSON.stringify({ status: noPlanPut.status, hours: bootNoPlan.body?.pricing?.deliveryHours }),
+);
+const noPlanUser = await call("/api/auth/register", {
+  body: {
+    name: "Cliente Sem Plano",
+    email: "sem.plano@postsallay.test",
+    password: PASSWORD,
+    confirmPassword: PASSWORD,
+    instagram: "@sem.plano",
+  },
+});
+const noPlanOrder = await call("/api/orders", {
+  body: { items: [{ packageId: pkg.id, quantity: 1 }] },
+  cookie: noPlanUser.cookie,
+});
+check(
+  "pedido sem plano usa o prazo do painel",
+  noPlanOrder.status === 201 && noPlanOrder.body?.order?.deliveryHours === 30,
+  JSON.stringify({ status: noPlanOrder.status, hours: noPlanOrder.body?.order?.deliveryHours }),
+);
+const noPlanBad = await call("/api/admin/plans/delivery-without-plan", {
+  method: "PUT",
+  body: { hours: 0 },
+  cookie: ses,
+});
+check("prazo sem plano fora da faixa é recusado", noPlanBad.status === 400, noPlanBad.text.slice(0, 140));
+await call("/api/admin/plans/delivery-without-plan", { method: "PUT", body: { hours: 24 }, cookie: ses });
+
 // O prazo agora vive na tabela de planos: o painel manda, sem mexer no código.
 const premiumPlanRow = sqlite
   .query("SELECT id, delivery_hours FROM subscription_plans WHERE slug = 'premium'")

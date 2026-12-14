@@ -18,7 +18,9 @@ import {
 type PlanRow = PlanView & { archived: boolean; tagline: string | null; subscribers: number };
 
 export default function PlansAdmin() {
-  const { data, loading, error, reload } = useAdminData<{ plans: PlanRow[] }>("/admin/plans");
+  const { data, loading, error, reload } = useAdminData<{ plans: PlanRow[]; noPlanDeliveryHours?: number }>(
+    "/admin/plans",
+  );
   const [editing, setEditing] = useState<PlanRow | null>(null);
   const [creating, setCreating] = useState(false);
   const [archiving, setArchiving] = useState<PlanRow | null>(null);
@@ -45,6 +47,10 @@ export default function PlansAdmin() {
       </div>
 
       {error && <AdminError message={error} onRetry={() => void reload()} />}
+
+      {data && (
+        <NoPlanDeliveryCard initial={data.noPlanDeliveryHours ?? 24} onSaved={() => void reload()} />
+      )}
 
       {loading || !data ? (
         <AdminLoading rows={3} />
@@ -150,6 +156,54 @@ export default function PlansAdmin() {
       <p className="text-[0.7rem] text-mist">
         {busy ? "Salvando…" : "As alterações de preço e desconto valem para novas assinaturas e para o catálogo dos assinantes atuais, conforme o percentual do plano."}
       </p>
+    </div>
+  );
+}
+
+function NoPlanDeliveryCard({ initial, onSaved }: { initial: number; onSaved: () => void }) {
+  const toast = useToast();
+  const { save, busy } = useSaver();
+  const [hours, setHours] = useState(String(initial));
+
+  return (
+    <div className="card flex flex-col gap-3 p-5 sm:flex-row sm:items-end sm:justify-between">
+      <div>
+        <h2 className="font-display text-base font-bold">Prazo sem plano</h2>
+        <p className="mt-1 text-[0.7rem] text-mist">
+          Quem não tem assinatura recebe o pedido nesse prazo. Vale para novos pedidos.
+        </p>
+      </div>
+      <div className="flex items-end gap-2">
+        <Field label="Horas" htmlFor="no-plan-delivery" hint="1 a 720">
+          <Input
+            id="no-plan-delivery"
+            inputMode="numeric"
+            value={hours}
+            onChange={(e) => setHours(e.target.value.replace(/\D/g, ""))}
+          />
+        </Field>
+        <Button
+          loading={busy === "save"}
+          onClick={async () => {
+            const ok = await save("save", () =>
+              fetch(`${API_BASE}/api/admin/plans/delivery-without-plan`, {
+                method: "PUT",
+                headers: { "content-type": "application/json" },
+                credentials: "include",
+                body: JSON.stringify({ hours: Number(hours) }),
+              }).then(async (r) => {
+                if (!r.ok) throw new Error((await r.json()).error ?? "Falha ao salvar");
+              }),
+            );
+            if (ok) {
+              toast("Prazo sem plano salvo.", "success");
+              onSaved();
+            }
+          }}
+        >
+          Salvar
+        </Button>
+      </div>
     </div>
   );
 }

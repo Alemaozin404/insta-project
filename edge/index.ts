@@ -17,7 +17,7 @@ import {
   deliveryHoursByPlan,
   getFaq,
   getSettings,
-  NO_PLAN_DELIVERY_HOURS,
+  noPlanDeliveryHours,
   pendingSubscription,
   plans,
   pricingRules,
@@ -191,16 +191,18 @@ app.get("/api/bootstrap", async (c) => {
   await boot(c.env);
   const user = await currentUser(c);
   const sub = user ? await activeSubscription(user.id) : null;
-  const [settings, catalog, planRows, planDeliveryHours, rules, faq, promotions, popups] = await Promise.all([
-    getSettings(),
-    buildCatalog(user, sub),
-    plans(),
-    deliveryHoursByPlan(),
-    pricingRules(),
-    getFaq(),
-    activePromotions(),
-    activePopups(sub),
-  ]);
+  const [settings, catalog, planRows, planDeliveryHours, withoutPlanHours, rules, faq, promotions, popups] =
+    await Promise.all([
+      getSettings(),
+      buildCatalog(user, sub),
+      plans(),
+      deliveryHoursByPlan(),
+      noPlanDeliveryHours(),
+      pricingRules(),
+      getFaq(),
+      activePromotions(),
+      activePopups(sub),
+    ]);
 
   return c.json({
     settings: {
@@ -249,7 +251,7 @@ app.get("/api/bootstrap", async (c) => {
       upgradeUpfrontSplit: rules.upgrade_upfront_split,
       taxesPercent: rules.taxes_percent,
       deliveryHours: {
-        withoutPlan: NO_PLAN_DELIVERY_HOURS,
+        withoutPlan: withoutPlanHours,
         byPlanSlug: planDeliveryHours,
       },
     },

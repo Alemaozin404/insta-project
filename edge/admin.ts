@@ -18,6 +18,7 @@ import {
   buildCatalog,
   deliveryHoursForPlan,
   getSettings,
+  noPlanDeliveryHours,
   pricingRules,
   publicPlan,
   publicUser,
@@ -804,7 +805,17 @@ admin.get("/plans", async (c) => {
       subscribers: subscribers?.c ?? 0,
     });
   }
-  return c.json({ plans });
+  return c.json({ plans, noPlanDeliveryHours: await noPlanDeliveryHours() });
+});
+
+/** Prazo de quem não tem plano. Fica no painel de planos, junto da lista. */
+admin.put("/plans/delivery-without-plan", async (c) => {
+  const b = await bodyOf(c);
+  const hours = planDeliveryHoursField(b.hours, "", null);
+  if (hours === null) throw new HttpError(400, "Informe o prazo de entrega em horas.");
+  await saveSettings({ no_plan_delivery_hours: String(hours) });
+  await audit(actor(c), "plan.delivery-without-plan.update", "settings", "no_plan_delivery_hours", { hours });
+  return c.json({ ok: true, noPlanDeliveryHours: hours });
 });
 
 /** Prazo de entrega do plano, em horas. Vazio devolve o valor antigo. */
