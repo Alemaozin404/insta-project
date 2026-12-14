@@ -130,6 +130,11 @@ export type Bootstrap = {
     upgradeUpfrontSplit: number;
     /** Percentual de imposto já incluído nos preços. */
     taxesPercent: number;
+    /** Prazo de entrega em horas: sem plano e por plano. */
+    deliveryHours: {
+      withoutPlan: number;
+      byPlanSlug: Record<string, number>;
+    };
   };
   user: PublicUser | null;
   accountBlocked?: boolean;
@@ -179,6 +184,9 @@ export type OrderView = {
   whatsappMessage: string;
   whatsappSentAt: string | null;
   createdAt: string;
+  /** Prazo de entrega em horas e o limite calculado a partir da criação. */
+  deliveryHours?: number;
+  deliveryDeadline?: string | null;
   items: OrderItemView[];
 };
 

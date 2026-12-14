@@ -100,6 +100,13 @@ check(
   boot0.body?.pricing?.taxesPercent === 6,
   String(boot0.body?.pricing?.taxesPercent),
 );
+check(
+  "bootstrap expõe o prazo de entrega por plano",
+  boot0.body?.pricing?.deliveryHours?.withoutPlan === 24 &&
+    boot0.body?.pricing?.deliveryHours?.byPlanSlug?.premium === 6 &&
+    boot0.body?.pricing?.deliveryHours?.byPlanSlug?.essencial === 12,
+  JSON.stringify(boot0.body?.pricing?.deliveryHours),
+);
 
 const missing = await call("/api/nao-existe");
 check("rota desconhecida devolve JSON 404", missing.status === 404 && !!missing.body?.error, missing.text);
@@ -299,6 +306,13 @@ check(
   created.text.slice(0, 300),
 );
 check("pedido devolve link do WhatsApp", !!created.body?.whatsappUrl, created.text.slice(0, 200));
+check(
+  "sem plano o prazo de entrega é 24 horas",
+  created.body?.order?.deliveryHours === 24 &&
+    typeof created.body?.order?.deliveryDeadline === "string" &&
+    Date.parse(created.body.order.deliveryDeadline) - Date.parse(created.body.order.createdAt) === 24 * 3_600_000,
+  JSON.stringify({ hours: created.body?.order?.deliveryHours, deadline: created.body?.order?.deliveryDeadline }),
+);
 const orderCode = created.body?.order?.code;
 
 const dupOrder = await call("/api/orders", {
@@ -668,6 +682,16 @@ check(
       (profitDeductions.collaboratorsCents + profitDeductions.distributorCents + profitDeductions.taxesCents + profitDeductions.reserveCents),
   JSON.stringify({ profit: profitJan.body?.profitCents, costs: profitJan.body?.costsCents }),
 );
+const premiumOrder = await call("/api/orders", {
+  body: { items: [{ packageId: pkg.id, quantity: 1 }] },
+  cookie: ses,
+});
+check(
+  "Premium entrega em 6 horas",
+  premiumOrder.status === 201 && premiumOrder.body?.order?.deliveryHours === 6,
+  JSON.stringify({ status: premiumOrder.status, hours: premiumOrder.body?.order?.deliveryHours }),
+);
+
 check(
   "total de custos inclui o imposto",
   profitJan.body?.costsCents ===

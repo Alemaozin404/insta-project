@@ -11,6 +11,7 @@ import { HttpError } from "./auth";
 import {
   activeSubscription,
   basePrice,
+  deliveryHoursForPlan,
   getSettings,
   planDiscountFor,
   pricePackage,
@@ -356,6 +357,7 @@ export function buildWhatsAppMessage(input: {
   insuranceCents?: number;
   insurancePercent?: number;
   insuranceActivated?: boolean;
+  deliveryHours?: number;
   createdAt?: string;
 }): string {
   const items = input.lines
@@ -406,6 +408,9 @@ export function buildWhatsAppMessage(input: {
       return "Seguro de reposição: não ativado";
     })(),
     "",
+    "",
+    `Prazo de entrega: até ${input.deliveryHours ?? 24} horas`,
+    "",
     "Aguardo atendimento para prosseguir.",
   ].join("\n");
 }
@@ -413,9 +418,14 @@ export function buildWhatsAppMessage(input: {
 /* --------------------------------- orders --------------------------------- */
 
 export async function orderWithItems(orderId: string) {
-  const order = await D.first<any>("SELECT * FROM orders WHERE id = ?", orderId);
+  const order = await D.first<any>(
+    "SELECT o.*, p.slug AS plan_slug FROM orders o LEFT JOIN subscription_plans p ON p.id = o.plan_id WHERE o.id = ?",
+    orderId,
+  );
   if (!order) return null;
   const items = await D.all<any>("SELECT * FROM order_items WHERE order_id = ?", orderId);
+  const deliveryHours = deliveryHoursForPlan(order.plan_slug);
+  const createdMs = Date.parse(order.created_at);
   return {
     id: order.id,
     code: order.code,
@@ -438,6 +448,10 @@ export async function orderWithItems(orderId: string) {
     whatsappMessage: order.whatsapp_message,
     whatsappSentAt: order.whatsapp_sent_at,
     createdAt: order.created_at,
+    deliveryHours,
+    deliveryDeadline: Number.isFinite(createdMs)
+      ? new Date(createdMs + deliveryHours * 3_600_000).toISOString()
+      : null,
     items: items.map((i) => ({
       id: i.id,
       categoryName: i.category_name,
@@ -560,6 +574,7 @@ export async function createOrder(user: User, body: any): Promise<CreatedOrder> 
     insuranceCents: computed.insuranceCents,
     insurancePercent: computed.insurancePercent,
     insuranceActivated: insurance,
+    deliveryHours: deliveryHoursForPlan(sub?.plan_slug),
     createdAt: t,
   });
 

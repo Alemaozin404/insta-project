@@ -217,6 +217,11 @@ export default function Checkout() {
     );
   }
 
+  const planSlug = boot.subscription?.planSlug ?? null;
+  const deliveryCfg = boot.pricing?.deliveryHours;
+  const deliveryHours =
+    (planSlug ? deliveryCfg?.byPlanSlug?.[planSlug] : undefined) ?? deliveryCfg?.withoutPlan ?? 24;
+
   return (
     <div className="container-x py-10 sm:py-14">
       <div className="mb-8">
@@ -442,7 +447,16 @@ export default function Checkout() {
               </dl>
             )}
 
-            <div className="mt-5">
+            <div className="mt-3 rounded-xl border border-white/8 bg-white/5 p-2.5 text-[0.66rem] leading-relaxed text-mist">
+              <p className="font-semibold text-white/85">Prazo de entrega: até {deliveryHours} horas</p>
+              <p className="mt-0.5">
+                {planSlug
+                  ? "Prazo do seu plano, contado depois da confirmação do pagamento."
+                  : "Sem plano, o prazo é de até 24 horas. O Essencial entrega em 12 horas e o Premium em 6 horas."}
+              </p>
+            </div>
+
+            <div className="mt-4">
               <Button block size="lg" loading={submitting} onClick={() => void confirm()} iconRight="arrowRight">
                 Confirmar pedido
               </Button>

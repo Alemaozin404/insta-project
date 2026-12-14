@@ -144,6 +144,17 @@ export type Plan = {
   sort_order: number;
 };
 
+/** Prazo de entrega em horas: sem plano é o maior prazo, plano reduz.
+    Essencial entrega em 12 horas e Premium em 6; qualquer outro plano cai
+    no prazo padrão de 24 horas. */
+export const NO_PLAN_DELIVERY_HOURS = 24;
+export const PLAN_DELIVERY_HOURS: Record<string, number> = { essencial: 12, premium: 6 };
+
+export function deliveryHoursForPlan(planSlug: string | null | undefined): number {
+  if (!planSlug) return NO_PLAN_DELIVERY_HOURS;
+  return PLAN_DELIVERY_HOURS[planSlug] ?? NO_PLAN_DELIVERY_HOURS;
+}
+
 export async function plans(): Promise<Plan[]> {
   return D.all<Plan>("SELECT * FROM subscription_plans WHERE archived = 0 ORDER BY sort_order, price_cents");
 }

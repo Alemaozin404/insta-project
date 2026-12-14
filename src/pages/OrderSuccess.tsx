@@ -136,7 +136,8 @@ export default function OrderSuccess() {
             <div className="relative mt-6">
               <Alert tone="warning">
                 Este pedido <strong>não está pago nem confirmado</strong>. Ele aguarda atendimento no WhatsApp para
-                combinar pagamento e prazo de execução.
+                combinar o pagamento. O prazo de entrega é de até {order.deliveryHours ?? 24} horas depois da
+                confirmação.
               </Alert>
             </div>
 
@@ -197,6 +198,15 @@ export default function OrderSuccess() {
                   <dt className="text-mist">Total</dt>
                   <dd className="font-display text-xl font-bold">{order.total}</dd>
                 </div>
+                <div className="flex justify-between border-t border-white/8 pt-2 text-[0.72rem] text-mist">
+                  <dt>Prazo de entrega</dt>
+                  <dd>até {order.deliveryHours ?? 24} horas</dd>
+                </div>
+                {order.deliveryDeadline && (
+                  <p className="text-right text-[0.62rem] text-mist">
+                    Previsão: até {dateTimeBR(order.deliveryDeadline)}
+                  </p>
+                )}
               </dl>
               <div className="mt-4 space-y-1 text-[0.7rem] text-mist">
                 <p>Cliente: {order.customerName}</p>
