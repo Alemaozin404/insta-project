@@ -692,6 +692,49 @@ check(
   JSON.stringify({ status: premiumOrder.status, hours: premiumOrder.body?.order?.deliveryHours }),
 );
 
+// O prazo agora vive na tabela de planos: o painel manda, sem mexer no código.
+const premiumPlanRow = sqlite
+  .query("SELECT id, delivery_hours FROM subscription_plans WHERE slug = 'premium'")
+  .get() as any;
+check(
+  "prazo do plano é gravado no banco",
+  premiumPlanRow?.delivery_hours === 6,
+  JSON.stringify(premiumPlanRow),
+);
+const planPatch = await call(`/api/admin/plans/${premiumPlanRow?.id}`, {
+  method: "PATCH",
+  body: { deliveryHours: 9 },
+  cookie: ses,
+});
+const bootAfterPlan = await call("/api/bootstrap");
+check(
+  "painel muda o prazo do plano",
+  planPatch.status === 200 &&
+    bootAfterPlan.body?.pricing?.deliveryHours?.byPlanSlug?.premium === 9 &&
+    bootAfterPlan.body?.plans?.find((p: any) => p.slug === "premium")?.deliveryHours === 9,
+  JSON.stringify({ patch: planPatch.status, hours: bootAfterPlan.body?.pricing?.deliveryHours }),
+);
+const planOrder = await call("/api/orders", {
+  body: { items: [{ packageId: pkg.id, quantity: 1 }] },
+  cookie: ses,
+});
+check(
+  "pedido usa o prazo novo do plano",
+  planOrder.status === 201 && planOrder.body?.order?.deliveryHours === 9,
+  JSON.stringify({ status: planOrder.status, hours: planOrder.body?.order?.deliveryHours }),
+);
+const planBad = await call(`/api/admin/plans/${premiumPlanRow?.id}`, {
+  method: "PATCH",
+  body: { deliveryHours: 0 },
+  cookie: ses,
+});
+check("prazo fora da faixa é recusado", planBad.status === 400, planBad.text.slice(0, 140));
+await call(`/api/admin/plans/${premiumPlanRow?.id}`, {
+  method: "PATCH",
+  body: { deliveryHours: 6 },
+  cookie: ses,
+});
+
 check(
   "total de custos inclui o imposto",
   profitJan.body?.costsCents ===

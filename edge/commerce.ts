@@ -419,12 +419,12 @@ export function buildWhatsAppMessage(input: {
 
 export async function orderWithItems(orderId: string) {
   const order = await D.first<any>(
-    "SELECT o.*, p.slug AS plan_slug FROM orders o LEFT JOIN subscription_plans p ON p.id = o.plan_id WHERE o.id = ?",
+    "SELECT o.*, p.slug AS plan_slug, p.delivery_hours AS plan_delivery_hours FROM orders o LEFT JOIN subscription_plans p ON p.id = o.plan_id WHERE o.id = ?",
     orderId,
   );
   if (!order) return null;
   const items = await D.all<any>("SELECT * FROM order_items WHERE order_id = ?", orderId);
-  const deliveryHours = deliveryHoursForPlan(order.plan_slug);
+  const deliveryHours = deliveryHoursForPlan({ slug: order.plan_slug, delivery_hours: order.plan_delivery_hours });
   const createdMs = Date.parse(order.created_at);
   return {
     id: order.id,
@@ -574,7 +574,9 @@ export async function createOrder(user: User, body: any): Promise<CreatedOrder> 
     insuranceCents: computed.insuranceCents,
     insurancePercent: computed.insurancePercent,
     insuranceActivated: insurance,
-    deliveryHours: deliveryHoursForPlan(sub?.plan_slug),
+    deliveryHours: deliveryHoursForPlan(
+      sub ? { slug: sub.plan_slug, delivery_hours: sub.plan_delivery_hours } : null,
+    ),
     createdAt: t,
   });
 

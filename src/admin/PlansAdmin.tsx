@@ -73,7 +73,10 @@ export default function PlansAdmin() {
               <p className="text-[0.7rem] text-mist">
                 /{plan.period === "monthly" ? "mês" : plan.period} · {plan.discountPercent}% de desconto
               </p>
-              <p className="mt-2 text-[0.7rem] text-mist">{plan.subscribers} assinante(s) ativo(s)</p>
+              <p className="mt-2 text-[0.7rem] text-mist">
+                Prazo de entrega: até {plan.deliveryHours} horas
+              </p>
+              <p className="mt-1 text-[0.7rem] text-mist">{plan.subscribers} assinante(s) ativo(s)</p>
 
               <ul className="mt-3 space-y-1.5">
                 {plan.benefits.map((b) => (
@@ -167,6 +170,7 @@ function PlanEditor({
     tagline: plan?.tagline ?? "",
     price: centsToInput(plan?.priceCents ?? 0),
     discountPercent: String(plan?.discountPercent ?? 0),
+    deliveryHours: String(plan?.deliveryHours ?? ""),
     period: plan?.period ?? "monthly",
     badge: plan?.badge ?? "",
     benefits: (plan?.benefits ?? []).join("\n"),
@@ -192,6 +196,7 @@ function PlanEditor({
               const body = {
                 ...form,
                 discountPercent: Number(form.discountPercent || 0),
+                deliveryHours: form.deliveryHours.trim() === "" ? null : Number(form.deliveryHours),
                 benefits: form.benefits.split("\n").map((b) => b.trim()).filter(Boolean),
               };
               const ok = await save("save", () =>
@@ -228,6 +233,18 @@ function PlanEditor({
             inputMode="numeric"
             value={form.discountPercent}
             onChange={(e) => setForm({ ...form, discountPercent: e.target.value.replace(/\D/g, "") })}
+          />
+        </Field>
+        <Field
+          label="Prazo de entrega (horas)"
+          htmlFor="plan-delivery"
+          hint="1 a 720. Sem plano o prazo é 24 horas."
+        >
+          <Input
+            id="plan-delivery"
+            inputMode="numeric"
+            value={form.deliveryHours}
+            onChange={(e) => setForm({ ...form, deliveryHours: e.target.value.replace(/\D/g, "") })}
           />
         </Field>
         <Field label="Selo (opcional)" htmlFor="plan-badge">

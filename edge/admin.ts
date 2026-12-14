@@ -16,6 +16,7 @@ import type { User } from "./core";
 import {
   activeSubscription,
   buildCatalog,
+  deliveryHoursForPlan,
   getSettings,
   pricingRules,
   publicPlan,
@@ -806,6 +807,16 @@ admin.get("/plans", async (c) => {
   return c.json({ plans });
 });
 
+/** Prazo de entrega do plano, em horas. Vazio devolve o valor antigo. */
+function planDeliveryHoursField(value: unknown, slug: string, fallback: number | null): number | null {
+  if (value === null || value === undefined || value === "") return fallback;
+  const hours = int(value, 0);
+  if (hours < 1 || hours > 720) {
+    throw new HttpError(400, "O prazo de entrega precisa ser um número inteiro entre 1 e 720 horas.");
+  }
+  return hours;
+}
+
 admin.post("/plans", async (c) => {
   const b = await bodyOf(c);
   const name = str(b.name, 40);
@@ -816,10 +827,11 @@ admin.post("/plans", async (c) => {
   }
   const priceCents = parseMoneyToCents(b.price);
   if (!priceCents || priceCents <= 0) throw new HttpError(400, "Informe o preço do plano.");
+  const deliveryHours = planDeliveryHoursField(b.deliveryHours, slug, deliveryHoursForPlan({ slug }));
   const id = uuid();
   await D.run(
-    `INSERT INTO subscription_plans (id, slug, name, tagline, price_cents, period, discount_percent, insurance_percent, benefits, badge, highlight, active, archived, sort_order, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+    `INSERT INTO subscription_plans (id, slug, name, tagline, price_cents, period, discount_percent, insurance_percent, delivery_hours, benefits, badge, highlight, active, archived, sort_order, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
     id,
     slug,
     name,
@@ -828,6 +840,7 @@ admin.post("/plans", async (c) => {
     str(b.period, 20) || "monthly",
     int(b.discountPercent, 0),
     Math.max(0, Math.min(100, int(b.insurancePercent, 15))),
+    deliveryHours,
     JSON.stringify(Array.isArray(b.benefits) ? b.benefits.map((x: any) => str(x, 200)).filter(Boolean) : []),
     str(b.badge, 40) || null,
     bool(b.highlight),
@@ -860,6 +873,9 @@ admin.patch("/plans/:id", async (c) => {
   if (b.period !== undefined) set("period", str(b.period, 20) || "monthly");
   if (b.discountPercent !== undefined) set("discount_percent", Math.max(0, Math.min(90, int(b.discountPercent))));
   if (b.insurancePercent !== undefined) set("insurance_percent", Math.max(0, Math.min(100, int(b.insurancePercent))));
+  if (b.deliveryHours !== undefined) {
+    set("delivery_hours", planDeliveryHoursField(b.deliveryHours, plan.slug, null));
+  }
   if (b.benefits !== undefined) {
     set(
       "benefits",

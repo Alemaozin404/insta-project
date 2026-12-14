@@ -96,12 +96,14 @@ export type Subscription = {
   created_at: string;
   plan_name: string;
   plan_slug: string;
+  plan_delivery_hours?: number | null;
 };
 
 export async function activeSubscription(userId: string | null | undefined): Promise<Subscription | null> {
   if (!userId) return null;
   const sub = await D.first<Subscription>(
-    `SELECT s.*, p.name AS plan_name, p.slug AS plan_slug, p.insurance_percent AS insurance_percent
+    `SELECT s.*, p.name AS plan_name, p.slug AS plan_slug, p.insurance_percent AS insurance_percent,
+            p.delivery_hours AS plan_delivery_hours
        FROM subscriptions s JOIN subscription_plans p ON p.id = s.plan_id
       WHERE s.user_id = ? AND s.status = 'active' LIMIT 1`,
     userId,
@@ -136,6 +138,7 @@ export type Plan = {
   period: string;
   discount_percent: number;
   insurance_percent: number | null;
+  delivery_hours: number | null;
   benefits: string;
   badge: string | null;
   highlight: number;
@@ -145,14 +148,18 @@ export type Plan = {
 };
 
 /** Prazo de entrega em horas: sem plano é o maior prazo, plano reduz.
-    Essencial entrega em 12 horas e Premium em 6; qualquer outro plano cai
-    no prazo padrão de 24 horas. */
+    O painel de planos grava `delivery_hours`. Quem ainda não tem valor gravado
+    cai no padrão: Essencial 12 horas, Premium 6 e qualquer outro plano 24. */
 export const NO_PLAN_DELIVERY_HOURS = 24;
 export const PLAN_DELIVERY_HOURS: Record<string, number> = { essencial: 12, premium: 6 };
 
-export function deliveryHoursForPlan(planSlug: string | null | undefined): number {
-  if (!planSlug) return NO_PLAN_DELIVERY_HOURS;
-  return PLAN_DELIVERY_HOURS[planSlug] ?? NO_PLAN_DELIVERY_HOURS;
+export function deliveryHoursForPlan(
+  plan: { slug: string | null | undefined; delivery_hours?: number | null } | null | undefined,
+): number {
+  if (!plan?.slug) return NO_PLAN_DELIVERY_HOURS;
+  const own = Number(plan.delivery_hours);
+  if (Number.isFinite(own) && own >= 1) return Math.trunc(own);
+  return PLAN_DELIVERY_HOURS[plan.slug] ?? NO_PLAN_DELIVERY_HOURS;
 }
 
 export async function plans(): Promise<Plan[]> {
@@ -175,6 +182,7 @@ export function publicPlan(p: Plan) {
     period: p.period,
     discountPercent: p.discount_percent,
     insurancePercent: p.insurance_percent ?? 15,
+    deliveryHours: deliveryHoursForPlan(p),
     benefits,
     badge: p.badge,
     highlight: !!p.highlight,

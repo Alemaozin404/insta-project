@@ -84,6 +84,8 @@ export type PlanView = {
   period: string;
   discountPercent: number;
   insurancePercent: number;
+  /** Prazo de entrega em horas definido no painel de planos. */
+  deliveryHours: number;
   benefits: string[];
   badge: string | null;
   highlight: boolean;

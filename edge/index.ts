@@ -14,10 +14,10 @@ import {
   activePromotions,
   activeSubscription,
   buildCatalog,
+  deliveryHoursForPlan,
   getFaq,
   getSettings,
   NO_PLAN_DELIVERY_HOURS,
-  PLAN_DELIVERY_HOURS,
   pendingSubscription,
   plans,
   pricingRules,
@@ -76,6 +76,7 @@ type Bindings = {
 
 const SEED_MARKER = "edge_d1_schema_v1";
 const TAX_MARKER = "taxes_default_6";
+const DELIVERY_MARKER = "plan_delivery_hours_v1";
 /** Imposto padrão incluído nos preços, enquanto ninguém define no painel. */
 const DEFAULT_TAXES_PERCENT = 6;
 let ready: Promise<void> | null = null;
@@ -100,16 +101,36 @@ async function prepare(db: Db) {
   const taxMarker = await db
     .first<{ name: string }>("SELECT name FROM schema_migrations WHERE name = ?", TAX_MARKER)
     .catch(() => null);
-  if (taxMarker) return;
+  if (!taxMarker) {
+    await db.run(
+      "UPDATE pricing_rules SET taxes_percent = ?, updated_at = ? WHERE id = 'default' AND taxes_percent = 0",
+      DEFAULT_TAXES_PERCENT,
+      now(),
+    );
+    await db.run(
+      "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM schema_migrations), ?, ?)",
+      TAX_MARKER,
+      now(),
+    );
+  }
 
+  // Uma vez só: o prazo de entrega passa a ficar na tabela de planos, editável
+  // no painel. Os valores que estavam no código viram o padrão de cada plano.
+  const deliveryMarker = await db
+    .first<{ name: string }>("SELECT name FROM schema_migrations WHERE name = ?", DELIVERY_MARKER)
+    .catch(() => null);
+  if (deliveryMarker) return;
+
+  await db.run("ALTER TABLE subscription_plans ADD COLUMN delivery_hours INTEGER").catch(() => null);
   await db.run(
-    "UPDATE pricing_rules SET taxes_percent = ?, updated_at = ? WHERE id = 'default' AND taxes_percent = 0",
-    DEFAULT_TAXES_PERCENT,
-    now(),
+    "UPDATE subscription_plans SET delivery_hours = 12 WHERE slug = 'essencial' AND delivery_hours IS NULL",
+  );
+  await db.run(
+    "UPDATE subscription_plans SET delivery_hours = 6 WHERE slug = 'premium' AND delivery_hours IS NULL",
   );
   await db.run(
     "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM schema_migrations), ?, ?)",
-    TAX_MARKER,
+    DELIVERY_MARKER,
     now(),
   );
 }
@@ -228,7 +249,7 @@ app.get("/api/bootstrap", async (c) => {
       taxesPercent: rules.taxes_percent,
       deliveryHours: {
         withoutPlan: NO_PLAN_DELIVERY_HOURS,
-        byPlanSlug: PLAN_DELIVERY_HOURS,
+        byPlanSlug: Object.fromEntries(planRows.map((p) => [p.slug, deliveryHoursForPlan(p)])),
       },
     },
     user: user ? publicUser(user) : null,
