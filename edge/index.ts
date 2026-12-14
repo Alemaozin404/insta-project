@@ -183,6 +183,13 @@ app.use("/api/*", async (c, next) => {
   await next();
 });
 
+// O banco precisa estar pronto em toda rota da API. Sem isso, uma instância
+// fria atendia /api/admin/* sem `setDb` e devolvia 500.
+app.use("/api/*", async (c, next) => {
+  await boot(c.env);
+  await next();
+});
+
 app.get("/api/health", (c) => c.json({ ok: true, at: now(), edge: true }));
 
 /* -------------------------------- bootstrap ------------------------------- */
