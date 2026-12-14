@@ -656,12 +656,12 @@ sqlite
   )
   .run(buyerId, janPlan.price_cents, "2026-01-10T12:00:00.000Z", "2026-01-10T12:00:00.000Z");
 
-// O imposto incluído nos pedidos pagos sai antes do lucro final.
+// O imposto incluído nos pedidos pagos não sai do lucro: ele já está no valor pago.
 const profitJan = await call("/api/admin/profit?month=2026-01", { cookie: ses });
 const profitDeductions = profitJan.body?.deductions ?? {};
 const expectedTaxes = Math.round(((profitJan.body?.sales?.ordersCents ?? 0) * 6) / 106);
 check(
-  "lucro desconta os impostos dos pedidos pagos",
+  "lucro mostra os impostos dos pedidos pagos",
   profitJan.status === 200 &&
     profitDeductions.taxesPercent === 6 &&
     profitDeductions.taxesCents === expectedTaxes &&
@@ -676,11 +676,18 @@ check(
   JSON.stringify({ orders: profitJan.body?.sales?.ordersCents, subs: profitJan.body?.sales?.subscriptionsCents }),
 );
 check(
-  "lucro final fecha com todos os descontos",
+  "lucro final fecha sem descontar o imposto",
   profitJan.body?.profitCents ===
     (profitJan.body?.sales?.totalCents ?? 0) -
-      (profitDeductions.collaboratorsCents + profitDeductions.distributorCents + profitDeductions.taxesCents + profitDeductions.reserveCents),
+      (profitDeductions.collaboratorsCents + profitDeductions.distributorCents + profitDeductions.reserveCents),
   JSON.stringify({ profit: profitJan.body?.profitCents, costs: profitJan.body?.costsCents }),
+);
+// O lucro fica o valor do imposto acima do que seria se ele fosse descontado.
+const profitWithoutTax = (profitJan.body?.sales?.totalCents ?? 0) - (profitJan.body?.costsCents ?? 0) - profitDeductions.taxesCents;
+check(
+  "imposto entra no lucro, não no custo",
+  profitDeductions.taxesCents > 0 && profitJan.body?.profitCents === profitWithoutTax + profitDeductions.taxesCents,
+  JSON.stringify({ profit: profitJan.body?.profitCents, profitWithoutTax, taxes: profitDeductions.taxesCents }),
 );
 const premiumOrder = await call("/api/orders", {
   body: { items: [{ packageId: pkg.id, quantity: 1 }] },
@@ -791,9 +798,9 @@ await call(`/api/admin/plans/${premiumPlanRow?.id}`, {
 });
 
 check(
-  "total de custos inclui o imposto",
+  "total de custos não inclui o imposto",
   profitJan.body?.costsCents ===
-    profitDeductions.collaboratorsCents + profitDeductions.distributorCents + profitDeductions.taxesCents + profitDeductions.reserveCents,
+    profitDeductions.collaboratorsCents + profitDeductions.distributorCents + profitDeductions.reserveCents,
   JSON.stringify(profitJan.body?.costsCents),
 );
 

@@ -264,9 +264,10 @@ admin.get("/profit", async (c) => {
   const distributorCents = distributor?.total ?? 0;
   // Imposto só dos pedidos: o preço pago já vem com o imposto dentro, então
   // a parte do imposto é `total * taxa / (100 + taxa)`. Assinatura fica de fora.
+  // O imposto não sai do lucro: ele já está no valor pago e fica com a empresa.
   const taxesCents = Math.round((ordersCents * taxesPercent) / (100 + taxesPercent));
   const reserveCents = Math.round((salesCents * percent) / 100);
-  const costsCents = collaboratorCents + distributorCents + taxesCents + reserveCents;
+  const costsCents = collaboratorCents + distributorCents + reserveCents;
   const profitCents = salesCents - costsCents;
 
   const list = months.map((r) => r.month);

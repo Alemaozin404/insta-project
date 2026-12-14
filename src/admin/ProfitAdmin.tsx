@@ -76,8 +76,8 @@ export default function ProfitAdmin() {
           <p className="eyebrow mb-2">Financeiro</p>
           <h1 className="font-display text-2xl font-bold tracking-tight">Lucro do mês</h1>
           <p className="mt-1 text-xs text-mist">
-            Vendas do mês menos o pagamento de colaboradores, o custo do distribuidor, os impostos dos pedidos e a
-            reserva para mais vendas.
+            Vendas do mês menos o pagamento de colaboradores, o custo do distribuidor e a reserva para mais vendas.
+            Os impostos já vêm dentro do valor pago e ficam no lucro.
           </p>
         </div>
         <div className="flex gap-2">
@@ -130,14 +130,13 @@ export default function ProfitAdmin() {
                 </p>
                 <p className="mt-1.5 text-xs leading-relaxed text-mist">
                   Colaboradores {money(data.deductions.collaboratorsCents)} · Distribuidor{" "}
-                  {money(data.deductions.distributorCents)} · Impostos {money(data.deductions.taxesCents)} · Reserva{" "}
-                  {money(data.deductions.reserveCents)}
+                  {money(data.deductions.distributorCents)} · Reserva {money(data.deductions.reserveCents)}
                 </p>
               </div>
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <StatCard
               label="Vendas do mês"
               value={money(data.sales.totalCents)}
@@ -164,6 +163,12 @@ export default function ProfitAdmin() {
               value={money(data.deductions.reserveCents)}
               hint="Guardado para mais vendas"
               icon="card"
+            />
+            <StatCard
+              label="Impostos no lucro"
+              value={money(data.deductions.taxesCents)}
+              hint={`${data.deductions.taxesPercent}% já incluído nos pedidos`}
+              icon="check"
             />
 
           </div>
@@ -212,15 +217,6 @@ export default function ProfitAdmin() {
                   </tr>
                   <tr>
                     <td>
-                      (-) Impostos incluídos nos pedidos
-                      <p className="text-[0.66rem] text-mist">
-                        {data.deductions.taxesPercent}% já dentro do valor pago
-                      </p>
-                    </td>
-                    <td className="text-right text-pink">{money(data.deductions.taxesCents)}</td>
-                  </tr>
-                  <tr>
-                    <td>
                       (-) Reserva para mais vendas
                       <p className="text-[0.66rem] text-mist">{data.deductions.reservePercent}% do total em vendas</p>
                     </td>
@@ -235,6 +231,15 @@ export default function ProfitAdmin() {
                     <td className="text-right font-display text-base font-bold text-emerald-300">
                       {money(data.profitCents)}
                     </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      Impostos já incluídos no lucro
+                      <p className="text-[0.66rem] text-mist">
+                        {data.deductions.taxesPercent}% do valor pago nos pedidos. Não é descontado.
+                      </p>
+                    </td>
+                    <td className="text-right text-emerald-300">{money(data.deductions.taxesCents)}</td>
                   </tr>
                 </tbody>
               </table>
