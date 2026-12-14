@@ -627,6 +627,21 @@ check(
   profit.status === 200 && !!profit.body?.month && typeof profit.body?.profitCents === "number",
   profit.text.slice(0, 250),
 );
+// Assinatura confirmada em janeiro: entra nas vendas, mas fica fora do imposto.
+const janPlan = sqlite.query("SELECT id, price_cents, discount_percent FROM subscription_plans WHERE slug = 'premium'").get() as any;
+sqlite
+  .query(
+    `INSERT INTO subscriptions (id, user_id, plan_id, status, change_type, price_cents, discount_percent, created_at)
+     VALUES ('sub-lucro', ?, ?, 'active', 'new', ?, ?, ?)`,
+  )
+  .run(buyerId, janPlan.id, janPlan.price_cents, janPlan.discount_percent, "2026-01-10T12:00:00.000Z");
+sqlite
+  .query(
+    `INSERT INTO subscription_payments (id, subscription_id, user_id, amount_cents, kind, status, paid_at, created_at)
+     VALUES ('pay-lucro', 'sub-lucro', ?, ?, 'subscription', 'confirmed', ?, ?)`,
+  )
+  .run(buyerId, janPlan.price_cents, "2026-01-10T12:00:00.000Z", "2026-01-10T12:00:00.000Z");
+
 // O imposto incluído nos pedidos pagos sai antes do lucro final.
 const profitJan = await call("/api/admin/profit?month=2026-01", { cookie: ses });
 const profitDeductions = profitJan.body?.deductions ?? {};
@@ -638,6 +653,13 @@ check(
     profitDeductions.taxesCents === expectedTaxes &&
     expectedTaxes > 0,
   JSON.stringify({ taxes: profitDeductions.taxesCents, expectedTaxes, percent: profitDeductions.taxesPercent }),
+);
+check(
+  "assinatura fica fora do imposto",
+  (profitJan.body?.sales?.subscriptionsCents ?? 0) > 0 &&
+    profitDeductions.taxesCents === Math.round(((profitJan.body?.sales?.ordersCents ?? 0) * 6) / 106) &&
+    profitDeductions.taxesCents !== Math.round(((profitJan.body?.sales?.totalCents ?? 0) * 6) / 106),
+  JSON.stringify({ orders: profitJan.body?.sales?.ordersCents, subs: profitJan.body?.sales?.subscriptionsCents }),
 );
 check(
   "lucro final fecha com todos os descontos",

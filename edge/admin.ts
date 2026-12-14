@@ -255,12 +255,14 @@ admin.get("/profit", async (c) => {
   const percent = await reservePercent();
   const rules = await pricingRules();
   const taxesPercent = Math.max(0, Math.min(100, Number(rules.taxes_percent ?? 0)));
-  const salesCents = (orderSales?.total ?? 0) + (subscriptionSales?.total ?? 0);
+  const ordersCents = orderSales?.total ?? 0;
+  const subscriptionsCents = subscriptionSales?.total ?? 0;
+  const salesCents = ordersCents + subscriptionsCents;
   const collaboratorCents = commission?.total ?? 0;
   const distributorCents = distributor?.total ?? 0;
-  // O imposto já vem dentro do preço pago: separa a parte que é imposto.
-  const ordersCents = orderSales?.total ?? 0;
-  const taxesCents = taxesPercent > 0 ? Math.round((ordersCents * taxesPercent) / (100 + taxesPercent)) : 0;
+  // Imposto só dos pedidos: o preço pago já vem com o imposto dentro, então
+  // a parte do imposto é `total * taxa / (100 + taxa)`. Assinatura fica de fora.
+  const taxesCents = Math.round((ordersCents * taxesPercent) / (100 + taxesPercent));
   const reserveCents = Math.round((salesCents * percent) / 100);
   const costsCents = collaboratorCents + distributorCents + taxesCents + reserveCents;
   const profitCents = salesCents - costsCents;
@@ -275,9 +277,9 @@ admin.get("/profit", async (c) => {
     months: list,
     sales: {
       totalCents: salesCents,
-      ordersCents: orderSales?.total ?? 0,
+      ordersCents,
       ordersCount: orderSales?.count ?? 0,
-      subscriptionsCents: subscriptionSales?.total ?? 0,
+      subscriptionsCents,
       subscriptionsCount: subscriptionSales?.count ?? 0,
     },
     deductions: {
