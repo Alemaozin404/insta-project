@@ -162,6 +162,17 @@ export function deliveryHoursForPlan(
   return PLAN_DELIVERY_HOURS[plan.slug] ?? NO_PLAN_DELIVERY_HOURS;
 }
 
+/** Prazo por slug para todos os planos, inclusive os arquivados: quem já
+    assina um plano arquivado continua com o prazo dele no checkout. */
+export async function deliveryHoursByPlan(): Promise<Record<string, number>> {
+  const rows = await D.all<{ slug: string; delivery_hours: number | null }>(
+    "SELECT slug, delivery_hours FROM subscription_plans",
+  );
+  const out: Record<string, number> = {};
+  for (const r of rows) out[r.slug] = deliveryHoursForPlan(r);
+  return out;
+}
+
 export async function plans(): Promise<Plan[]> {
   return D.all<Plan>("SELECT * FROM subscription_plans WHERE archived = 0 ORDER BY sort_order, price_cents");
 }

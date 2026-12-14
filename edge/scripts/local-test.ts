@@ -692,6 +692,21 @@ check(
   JSON.stringify({ status: premiumOrder.status, hours: premiumOrder.body?.order?.deliveryHours }),
 );
 
+// Plano arquivado sai da lista, mas o prazo continua no bootstrap para quem
+// já assina: o checkout não pode cair nas 24 horas.
+sqlite.query("UPDATE subscription_plans SET archived = 1 WHERE slug = 'premium'").run();
+const bootArchived = await call("/api/bootstrap");
+check(
+  "bootstrap traz o prazo de plano arquivado",
+  bootArchived.body?.pricing?.deliveryHours?.byPlanSlug?.premium === 6 &&
+    !bootArchived.body?.plans?.some((p: any) => p.slug === "premium"),
+  JSON.stringify({
+    hours: bootArchived.body?.pricing?.deliveryHours,
+    plans: bootArchived.body?.plans?.map((p: any) => p.slug),
+  }),
+);
+sqlite.query("UPDATE subscription_plans SET archived = 0 WHERE slug = 'premium'").run();
+
 // O prazo agora vive na tabela de planos: o painel manda, sem mexer no código.
 const premiumPlanRow = sqlite
   .query("SELECT id, delivery_hours FROM subscription_plans WHERE slug = 'premium'")
