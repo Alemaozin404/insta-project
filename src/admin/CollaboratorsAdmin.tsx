@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, dateTimeBR, money } from "@/lib/api";
 import { Icon } from "@/components/icons";
 import { Alert, Button, Chip, Field, Input, Modal, Select, Textarea } from "@/components/ui";
+import { referralLink } from "@/lib/referral";
 import { AdminError, AdminLoading, ConfirmAction, StatCard, useAdminData, useSaver } from "./shared";
 
 type Collaborator = {
@@ -177,6 +178,7 @@ export default function CollaboratorsAdmin() {
                           {collaborator.couponDiscountLabel} de desconto
                           {collaborator.couponStatus !== "active" ? " · cupom inativo" : ""}
                         </p>
+                        <CopyReferralLink code={collaborator.couponCode} />
                       </td>
                       <td className="font-medium">{collaborator.commissionPercent}%</td>
                       <td>
@@ -732,6 +734,30 @@ function CollaboratorMessages({
   );
 }
 
+function CopyReferralLink({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false);
+
+  return (
+    <button
+      type="button"
+      className="mt-1 text-[0.64rem] text-violet hover:underline"
+      title="Copiar o link de indicação deste colaborador"
+      onClick={async () => {
+        const link = referralLink(code);
+        try {
+          await navigator.clipboard.writeText(link);
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 2000);
+        } catch {
+          window.prompt("Copie o link do colaborador:", link);
+        }
+      }}
+    >
+      {copied ? "Link copiado!" : "Copiar link de indicação"}
+    </button>
+  );
+}
+
 function CollaboratorDetail({ collaborator, onClose }: { collaborator: Collaborator; onClose: () => void }) {
   const { data, loading, error, reload } = useAdminData<Detail>(`/admin/collaborators/${collaborator.id}`);
 
@@ -755,6 +781,15 @@ function CollaboratorDetail({ collaborator, onClose }: { collaborator: Collabora
         <AdminLoading rows={3} />
       ) : (
         <div className="space-y-4">
+          <div className="rounded-xl border border-white/8 bg-black/20 p-3">
+            <p className="text-[0.6rem] uppercase tracking-wider text-mist">Link de indicação</p>
+            <p className="mt-1 break-all text-[0.72rem] text-white/80">{referralLink(collaborator.couponCode)}</p>
+            <p className="mt-1 text-[0.64rem] text-mist">
+              Quem abrir este link já entra no checkout com o cupom {collaborator.couponCode} aplicado.
+            </p>
+            <CopyReferralLink code={collaborator.couponCode} />
+          </div>
+
           <div className="grid gap-2 sm:grid-cols-3">
             <div className="rounded-xl border border-white/8 bg-black/20 p-3">
               <p className="text-[0.6rem] uppercase tracking-wider text-mist">Confirmado</p>

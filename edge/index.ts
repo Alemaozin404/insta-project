@@ -626,6 +626,41 @@ app.get("/api/coupons/mine", async (c) => {
   return c.json(await couponsMine(user.id));
 });
 
+/* --------------------------- link do colaborador -------------------------- */
+
+// Confere o cupom que veio no link do colaborador (/c/CODIGO).
+app.get("/api/ref/:code", async (c) => {
+  const db = await boot(c.env);
+  const code = String(c.req.param("code") ?? "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, 40);
+  if (!code) return c.json({ ok: false, error: "Cupom inválido." }, 404);
+  await rateLimit(`ref:${clientIp(c)}`, 60, 60_000);
+
+  const row = await db.first<any>(
+    `SELECT c.code, c.status, c.starts_at, c.ends_at, c.type, c.value,
+            col.name AS collaborator_name, col.status AS collaborator_status
+       FROM coupons c LEFT JOIN collaborators col ON col.coupon_id = c.id
+      WHERE UPPER(c.code) = ? LIMIT 1`,
+    code,
+  );
+  if (!row) return c.json({ ok: false, code, error: "Cupom não encontrado." }, 404);
+
+  const today = now().slice(0, 10);
+  const inWindow = (!row.starts_at || row.starts_at <= today) && (!row.ends_at || row.ends_at >= today);
+  const collaboratorActive = row.collaborator_name ? row.collaborator_status === "active" : true;
+  const active = row.status === "active" && inWindow && collaboratorActive;
+
+  return c.json({
+    ok: active,
+    code: row.code,
+    collaboratorName: row.collaborator_name ?? null,
+    discountLabel: row.type === "fixed" ? toBRL(row.value) : `${row.value}%`,
+    error: active ? null : "Este cupom não está ativo.",
+  });
+});
+
 app.post("/api/cart/touch", async (c) => {
   await boot(c.env);
   const user = await requireUser(c);

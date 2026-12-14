@@ -879,6 +879,28 @@ check(
   collabDetail.status === 200 && collabDetail.body?.collaborator?.commissionPercent === 7,
   collabDetail.text.slice(0, 250),
 );
+// Link de indicação: /c/COLDOIS ativa o cupom do colaborador.
+const refLink = await call("/api/ref/COLDOIS");
+check(
+  "link do colaborador reconhece o cupom",
+  refLink.status === 200 &&
+    refLink.body?.ok === true &&
+    refLink.body?.code === "COLDOIS" &&
+    refLink.body?.collaboratorName === "Colaborador Dois" &&
+    refLink.body?.discountLabel === "6%",
+  refLink.text.slice(0, 250),
+);
+const refMissing = await call("/api/ref/NAOEXISTE");
+check("link com cupom inexistente devolve 404", refMissing.status === 404 && refMissing.body?.ok === false, refMissing.text.slice(0, 160));
+sqlite.query("UPDATE collaborators SET status = 'inactive' WHERE name = 'Colaborador Dois'").run();
+const refInactive = await call("/api/ref/COLDOIS");
+check(
+  "link de colaborador inativo avisa que o cupom parou",
+  refInactive.status === 200 && refInactive.body?.ok === false && !!refInactive.body?.error,
+  refInactive.text.slice(0, 160),
+);
+sqlite.query("UPDATE collaborators SET status = 'active' WHERE name = 'Colaborador Dois'").run();
+
 const collabDelete = await call(`/api/admin/collaborators/${collabCreate.body?.id}`, { method: "DELETE", cookie: ses });
 check("admin apaga colaborador sem comissão", collabDelete.status === 200 && collabDelete.body?.archived === false, collabDelete.text.slice(0, 160));
 

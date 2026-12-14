@@ -9,6 +9,7 @@ import { Alert, Button } from "./ui";
 import { CinemaPopup } from "./CinemaPopup";
 import { PaugeAssistant } from "@/lib/pauge";
 import { UmeeHost } from "@/lib/umee";
+import { saveReferral } from "@/lib/referral";
 
 /* ---------------------------------- header --------------------------------- */
 
@@ -845,6 +846,13 @@ export function SiteLayout() {
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
   }, [location.pathname]);
+
+  // Link do colaborador em qualquer página: `?cupom=CODIGO` ou `?ref=CODIGO`.
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const code = params.get("cupom") ?? params.get("ref");
+    if (code) saveReferral(code);
+  }, [location.search]);
 
   useEffect(() => {
     const main = document.querySelector("main");

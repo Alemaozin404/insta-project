@@ -4,6 +4,7 @@ import Home from "@/pages/Home";
 import Catalog from "@/pages/Catalog";
 import Plans from "@/pages/Plans";
 import Checkout from "@/pages/Checkout";
+import Referral from "@/pages/Referral";
 import OrderSuccess from "@/pages/OrderSuccess";
 import Account from "@/pages/Account";
 import Legal from "@/pages/Legal";
@@ -37,6 +38,7 @@ export default function App() {
         <Route path="/carregando" element={<Loading />} />
         <Route path="/catalogo" element={<Catalog />} />
         <Route path="/planos" element={<Plans />} />
+        <Route path="/c/:code" element={<Referral />} />
         <Route path="/checkout" element={<Checkout />} />
         <Route path="/pedido/:code" element={<OrderSuccess />} />
         <Route path="/conta" element={<Account />} />

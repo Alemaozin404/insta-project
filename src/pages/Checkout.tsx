@@ -4,6 +4,7 @@ import { api, ApiError, includedTax, money } from "@/lib/api";
 import { useApp, useCart, useToast } from "@/lib/store";
 import { Icon, WhatsAppIcon } from "@/components/icons";
 import { Alert, Button, EmptyState, Field, Input, Modal, Skeleton } from "@/components/ui";
+import { clearReferral, readReferral } from "@/lib/referral";
 
 type Preview = {
   ok: boolean;
@@ -37,7 +38,11 @@ export default function Checkout() {
   const navigate = useNavigate();
 
   const [searchParams] = useSearchParams();
-  const presetCoupon = (searchParams.get("cupom") ?? "").trim().toUpperCase();
+  const urlCoupon = (searchParams.get("cupom") ?? "").trim().toUpperCase();
+  const referralCoupon = readReferral();
+  // O cupom do link do colaborador entra sozinho; o código digitado na URL manda.
+  const presetCoupon = urlCoupon || referralCoupon;
+  const fromReferral = !urlCoupon && !!referralCoupon;
 
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewing, setPreviewing] = useState(false);
@@ -110,6 +115,7 @@ export default function Checkout() {
         { method: "POST", body: { items, couponCode: appliedCoupon, idempotencyKey: orderKeyRef.current, insurance } },
       );
       clear();
+      clearReferral();
       navigate(`/pedido/${res.order.code}`, {
         replace: true,
         state: { whatsappUrl: res.whatsappUrl },
@@ -382,6 +388,11 @@ export default function Checkout() {
                 <Icon name="checkCircle" className="h-3.5 w-3.5" /> Cupom {preview.couponCode} aplicado:
                 {" "}
                 {preview.couponDiscount} de desconto
+              </p>
+            )}
+            {fromReferral && appliedCoupon && (
+              <p className="mt-2 text-[0.7rem] text-mist">
+                Cupom do link do colaborador ativado automaticamente.
               </p>
             )}
             {preview?.couponHint && <p className="mt-3 text-[0.72rem] text-flame">{preview.couponHint}</p>}
