@@ -551,7 +551,7 @@ api.post("/auth/forgot", async (c) => {
 
   if (user) {
     const reset = createPasswordReset(user.id);
-    audit(user, "auth.forgot", "profile", user.id, { channel: localLinkEnabled ? "local" : "email-pending" });
+    audit(user, "auth.forgot", "profile", user.id);
     if (localLinkEnabled) resetUrl = reset.resetUrl;
   }
   return c.json({
@@ -559,7 +559,6 @@ api.post("/auth/forgot", async (c) => {
     message: "Se existir uma conta com este e-mail, um link de redefinição foi gerado.",
     resetUrl,
     localLinkEnabled,
-    emailDeliveryConfigured: false,
   });
 });
 
