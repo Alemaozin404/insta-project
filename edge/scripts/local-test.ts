@@ -627,6 +627,32 @@ check(
   profit.status === 200 && !!profit.body?.month && typeof profit.body?.profitCents === "number",
   profit.text.slice(0, 250),
 );
+// O imposto incluído nos pedidos pagos sai antes do lucro final.
+const profitJan = await call("/api/admin/profit?month=2026-01", { cookie: ses });
+const profitDeductions = profitJan.body?.deductions ?? {};
+const expectedTaxes = Math.round(((profitJan.body?.sales?.ordersCents ?? 0) * 6) / 106);
+check(
+  "lucro desconta os impostos dos pedidos pagos",
+  profitJan.status === 200 &&
+    profitDeductions.taxesPercent === 6 &&
+    profitDeductions.taxesCents === expectedTaxes &&
+    expectedTaxes > 0,
+  JSON.stringify({ taxes: profitDeductions.taxesCents, expectedTaxes, percent: profitDeductions.taxesPercent }),
+);
+check(
+  "lucro final fecha com todos os descontos",
+  profitJan.body?.profitCents ===
+    (profitJan.body?.sales?.totalCents ?? 0) -
+      (profitDeductions.collaboratorsCents + profitDeductions.distributorCents + profitDeductions.taxesCents + profitDeductions.reserveCents),
+  JSON.stringify({ profit: profitJan.body?.profitCents, costs: profitJan.body?.costsCents }),
+);
+check(
+  "total de custos inclui o imposto",
+  profitJan.body?.costsCents ===
+    profitDeductions.collaboratorsCents + profitDeductions.distributorCents + profitDeductions.taxesCents + profitDeductions.reserveCents,
+  JSON.stringify(profitJan.body?.costsCents),
+);
+
 const reserve = await call("/api/admin/profit/reserve", { method: "PUT", body: { percent: 12 }, cookie: ses });
 check("admin reserva de lucro", reserve.status === 200 && reserve.body?.reservePercent === 12, reserve.text);
 

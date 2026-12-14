@@ -253,11 +253,16 @@ admin.get("/profit", async (c) => {
   ]);
 
   const percent = await reservePercent();
+  const rules = await pricingRules();
+  const taxesPercent = Math.max(0, Math.min(100, Number(rules.taxes_percent ?? 0)));
   const salesCents = (orderSales?.total ?? 0) + (subscriptionSales?.total ?? 0);
   const collaboratorCents = commission?.total ?? 0;
   const distributorCents = distributor?.total ?? 0;
+  // O imposto já vem dentro do preço pago: separa a parte que é imposto.
+  const ordersCents = orderSales?.total ?? 0;
+  const taxesCents = taxesPercent > 0 ? Math.round((ordersCents * taxesPercent) / (100 + taxesPercent)) : 0;
   const reserveCents = Math.round((salesCents * percent) / 100);
-  const costsCents = collaboratorCents + distributorCents + reserveCents;
+  const costsCents = collaboratorCents + distributorCents + taxesCents + reserveCents;
   const profitCents = salesCents - costsCents;
 
   const list = months.map((r) => r.month);
@@ -281,6 +286,8 @@ admin.get("/profit", async (c) => {
       distributorItems: distributor?.items ?? 0,
       distributorMissingItems: distributor?.missing ?? 0,
       distributorEstimatedCents: distributor?.estimated ?? 0,
+      taxesCents,
+      taxesPercent,
       reserveCents,
       reservePercent: percent,
     },
