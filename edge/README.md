@@ -107,3 +107,22 @@ Regras:
 - Conta antiga: verificação argon2id e rehash para PBKDF2 no login seguinte.
 - Conta com autenticador (2FA) não entra nesta versão: o login devolve 409.
   Nunca emitimos sessão sem o segundo fator.
+
+## E-mail do link de redefinição
+
+`POST /api/auth/forgot` cria o token e envia o link por e-mail pela API do
+Resend (`edge/email.ts`). O token nunca volta na resposta HTTP: quem tem a
+conta recebe o link só na caixa de e-mail.
+
+Segredos do Sites (produção e preview):
+
+- `RESEND_API_KEY`: chave da API do Resend, com permissão de envio.
+- `RESEND_FROM`: remetente, por exemplo `postsallay <no-reply@seudominio.com>`.
+  O domínio ou o endereço precisa estar verificado no Resend. Sem domínio
+  verificado, o Resend só entrega para o e-mail dono da conta.
+- `APP_ORIGIN` (opcional): origem pública usada no link. Sem ela, o link usa a
+  origem da requisição.
+
+Sem `RESEND_API_KEY` a rota responde 200 do mesmo jeito, com
+`emailDeliveryConfigured: false`, e nenhum e-mail sai. Uma falha do provedor é
+registrada em `admin_logs` com o canal `email-failed`.

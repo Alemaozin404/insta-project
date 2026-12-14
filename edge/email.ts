@@ -1,0 +1,95 @@
+// Envio de e-mail transacional pela API do Resend (https://resend.com).
+//
+// A chave fica no segredo `RESEND_API_KEY` do Sites. Sem a chave, a API de
+// redefinição continua funcionando, mas não envia nada: o link só sai com
+// envio configurado, nunca na resposta HTTP.
+
+export type EmailBindings = {
+  RESEND_API_KEY?: string;
+  RESEND_FROM?: string;
+  APP_ORIGIN?: string;
+};
+
+const RESEND_ENDPOINT = "https://api.resend.com/emails";
+const DEFAULT_FROM = "postsallay <noreply@postsallay.app>";
+
+export function emailConfigured(env: EmailBindings): boolean {
+  return !!String(env.RESEND_API_KEY ?? "").trim();
+}
+
+/** Origem pública do site. Prefere `APP_ORIGIN` e não confia só no Host. */
+export function publicOrigin(env: EmailBindings, requestUrl: string): string {
+  const fixed = String(env.APP_ORIGIN ?? "").trim();
+  if (fixed) return fixed.replace(/\/+$/, "");
+  try {
+    return new URL(requestUrl).origin;
+  } catch {
+    return "https://cineflux-7wtm2u.freebuff.site";
+  }
+}
+
+const escapeHtml = (value: string) =>
+  value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+export function passwordResetEmail(name: string, link: string) {
+  const safeName = escapeHtml(name || "cliente");
+  const subject = "Redefinição de senha — postsallay";
+  const text = [
+    `Olá, ${name || "cliente"}.`,
+    "",
+    "Recebemos um pedido para redefinir a senha da sua conta postsallay.",
+    "Abra o link abaixo para criar uma senha nova:",
+    link,
+    "",
+    "O link vale por 1 hora e só funciona uma vez.",
+    "Se você não pediu a troca, ignore este e-mail: sua senha continua a mesma.",
+  ].join("\n");
+  const html = `<!doctype html>
+<html lang="pt-BR"><body style="margin:0;padding:24px;background:#f6f7fb;font-family:Arial,Helvetica,sans-serif;color:#1f2330">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:12px;padding:28px">
+    <tr><td>
+      <h1 style="margin:0 0 16px;font-size:20px">Redefinir sua senha</h1>
+      <p style="margin:0 0 12px;line-height:1.5">Olá, ${safeName}.</p>
+      <p style="margin:0 0 20px;line-height:1.5">Recebemos um pedido para redefinir a senha da sua conta postsallay. Clique no botão para criar uma senha nova.</p>
+      <p style="margin:0 0 24px">
+        <a href="${escapeHtml(link)}" style="display:inline-block;background:#5b3df5;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:bold">Criar senha nova</a>
+      </p>
+      <p style="margin:0 0 12px;font-size:13px;line-height:1.5;color:#5a6072">Se o botão não abrir, copie este endereço no navegador:<br><span style="word-break:break-all">${escapeHtml(link)}</span></p>
+      <p style="margin:0;font-size:13px;line-height:1.5;color:#5a6072">O link vale por 1 hora e só funciona uma vez. Se você não pediu a troca, ignore este e-mail: sua senha continua a mesma.</p>
+    </td></tr>
+  </table>
+</body></html>`;
+  return { subject, html, text };
+}
+
+export type SendResult = { ok: boolean; skipped?: boolean; status?: number; error?: string };
+
+/** Envia um e-mail pelo Resend. Nunca lança: o chamador decide o que fazer. */
+export async function sendEmail(
+  env: EmailBindings,
+  message: { to: string; subject: string; html: string; text?: string },
+): Promise<SendResult> {
+  const key = String(env.RESEND_API_KEY ?? "").trim();
+  if (!key) return { ok: false, skipped: true, error: "RESEND_API_KEY ausente" };
+
+  try {
+    const res = await fetch(RESEND_ENDPOINT, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: String(env.RESEND_FROM ?? "").trim() || DEFAULT_FROM,
+        to: [message.to],
+        subject: message.subject,
+        html: message.html,
+        text: message.text,
+      }),
+    });
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => "")).slice(0, 300);
+      return { ok: false, status: res.status, error: detail || `HTTP ${res.status}` };
+    }
+    return { ok: true, status: res.status };
+  } catch (err) {
+    return { ok: false, error: String((err as Error)?.message ?? err) };
+  }
+}

@@ -17,3 +17,6 @@ edge-build/
 edge-site/
 prod-site/
 edge/production-data.ts
+
+# Chaves e arquivos locais de segredo
+.secrets/

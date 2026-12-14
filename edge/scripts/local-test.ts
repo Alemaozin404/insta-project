@@ -54,7 +54,7 @@ type Result = { status: number; body: any; cookie: string | null; text: string }
 
 const call = async (
   path: string,
-  opts: { method?: string; body?: unknown; cookie?: string | null; origin?: string } = {},
+  opts: { method?: string; body?: unknown; cookie?: string | null; origin?: string; env?: Record<string, unknown> } = {},
 ): Promise<Result> => {
   const headers: Record<string, string> = {};
   if (opts.body !== undefined) headers["content-type"] = "application/json";
@@ -66,7 +66,7 @@ const call = async (
       headers,
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
     }),
-    { DB: fakeD1, ASSETS: assets } as any,
+    { DB: fakeD1, ASSETS: assets, ...(opts.env ?? {}) } as any,
   );
   const text = await res.text();
   let body: any = null;
@@ -783,6 +783,44 @@ check("senha nova é PBKDF2", hashAfterReset.startsWith("pbkdf2$"), hashAfterRes
 
 const oldLogin = await call("/api/auth/login", { body: { email: EMAIL, password: "NovaSenha2026" } });
 check("senha antiga não entra mais", oldLogin.status === 401, oldLogin.text.slice(0, 120));
+
+/* ------------------------------ e-mail de reset ---------------------------- */
+
+const mailCalls: { url: string; init: any }[] = [];
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (input: any, init: any) => {
+  mailCalls.push({ url: String(input), init });
+  return new Response(JSON.stringify({ id: "mail-teste" }), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+}) as any;
+
+const forgotEmail = await call("/api/auth/forgot", {
+  body: { email: EMAIL },
+  env: {
+    RESEND_API_KEY: "re_teste",
+    RESEND_FROM: "postsallay <no-reply@postsallay.test>",
+    APP_ORIGIN: "https://site.teste",
+  },
+});
+globalThis.fetch = realFetch;
+
+const mail = mailCalls.find((m) => m.url.includes("api.resend.com/emails"));
+check("recuperação envia e-mail pelo Resend", forgotEmail.status === 200 && !!mail, forgotEmail.text.slice(0, 200));
+const payload = mail ? JSON.parse(mail.init.body) : null;
+check("e-mail vai para o dono da conta", payload?.to?.[0] === EMAIL, JSON.stringify(payload?.to));
+check("remetente sai da configuração", String(payload?.from).includes("no-reply@postsallay.test"), String(payload?.from));
+check(
+  "e-mail tem o link no APP_ORIGIN",
+  String(payload?.html).includes("https://site.teste/redefinir-senha?token=") &&
+    String(payload?.text).includes("https://site.teste/redefinir-senha?token="),
+  String(payload?.html).slice(0, 160),
+);
+const mailToken = /token=([a-f0-9]+)/.exec(String(payload?.html))?.[1];
+check("token do e-mail existe no banco", !!mailToken && !!sqlite.query("SELECT token FROM password_resets WHERE token = ?").get(mailToken), String(mailToken));
+check("resposta nunca traz o token", !forgotEmail.text.includes(String(mailToken)), forgotEmail.text.slice(0, 160));
+check("resposta avisa que o envio está configurado", forgotEmail.body?.emailDeliveryConfigured === true, forgotEmail.text.slice(0, 160));
 
 /* --------------------------------- fim ------------------------------------ */
 

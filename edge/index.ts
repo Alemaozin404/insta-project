@@ -61,10 +61,14 @@ import { collaborators, setCollaboratorsDb } from "./collaborators";
 import { admin, setAdminDb } from "./admin";
 import { gamificationAdmin, setGamificationAdminDb } from "./admin-gamification";
 import { cachedInstagram, lookupInstagram } from "../server/instagram";
+import { emailConfigured, passwordResetEmail, publicOrigin, sendEmail } from "./email";
 
 type Bindings = {
   DB: any;
   ASSETS: { fetch: (request: Request) => Promise<Response> };
+  RESEND_API_KEY?: string;
+  RESEND_FROM?: string;
+  APP_ORIGIN?: string;
 };
 
 const SEED_MARKER = "edge_d1_schema_v1";
@@ -313,24 +317,33 @@ app.post("/api/auth/forgot", async (c) => {
 
   const user = await db.first<User>("SELECT * FROM profiles WHERE email = ?", email);
   if (user) {
+    const token = randomToken();
     await db.run(
       "INSERT INTO password_resets (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-      randomToken(),
+      token,
       user.id,
       now(),
       new Date(Date.now() + 60 * 60_000).toISOString(),
     );
-    await audit(user, "auth.forgot", "profile", user.id, { channel: "email-pending" });
+
+    // O link só sai por e-mail, nunca na resposta HTTP.
+    const link = `${publicOrigin(c.env, c.req.url)}/redefinir-senha?token=${token}`;
+    const mail = passwordResetEmail(user.name, link);
+    const result = await sendEmail(c.env, { to: user.email, ...mail });
+    if (!result.ok && !result.skipped) {
+      console.error("[auth.forgot] falha no envio do e-mail", result.status, result.error);
+    }
+    await audit(user, "auth.forgot", "profile", user.id, {
+      channel: result.ok ? "email" : result.skipped ? "email-not-configured" : "email-failed",
+    });
   }
 
-  // O link nunca volta para o público: o envio de e-mail ainda não existe aqui.
-  // Quem precisa do link pede ao administrador, no painel de usuários.
   return c.json({
     ok: true,
-    message: "Se existir uma conta com este e-mail, um link de redefinição foi gerado.",
+    message: "Se existir uma conta com este e-mail, um link de redefinição foi enviado.",
     resetUrl: null,
     localLinkEnabled: false,
-    emailDeliveryConfigured: false,
+    emailDeliveryConfigured: emailConfigured(c.env),
   });
 });
 
