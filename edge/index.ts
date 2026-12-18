@@ -418,6 +418,45 @@ async function prepare(db: Db, signal?: AbortSignal) {
 
   // Preços do catálogo TikTok: valor da tabela como preço promocional e o
   // dobro como preço normal ("de" riscado). Roda uma vez; depois o painel manda.
+  const igNoDiscountsMarker = await db
+    .first<{ name: string }>("SELECT name FROM schema_migrations WHERE name = ?", "instagram_no_discounts_v1")
+    .catch(() => null);
+  if (!igNoDiscountsMarker) {
+    if (signal?.aborted) return;
+    try {
+      const t = now();
+      // Instagram não tem desconto de oferta: mantém o preço atual e remove o
+      // preço riscado, a marcação de oferta e as promoções ativas do canal.
+      await db.run(
+        `UPDATE catalog_packages
+            SET original_price_cents = CASE
+                  WHEN promo_price_cents IS NOT NULL AND promo_price_cents > 0 THEN promo_price_cents
+                  ELSE original_price_cents
+                END,
+                promo_price_cents = NULL,
+                is_offer = 0,
+                updated_at = ?
+          WHERE product_id IN (
+            SELECT p.id FROM catalog_products p
+              JOIN catalog_categories c ON c.id = p.category_id
+             WHERE c.channel = 'instagram'
+          )`,
+        t,
+      );
+      await db.run(
+        "UPDATE promotions SET status = 'inactive' WHERE channel = 'instagram' AND status = 'active'",
+      );
+      await db.run(
+        "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM schema_migrations), ?, ?)",
+        "instagram_no_discounts_v1",
+        t,
+      );
+    } catch (err) {
+      if (signal?.aborted || err?.message?.includes("has since ended")) return;
+      throw err;
+    }
+  }
+
   const tiktokPricesMarker = await db
     .first<{ name: string }>("SELECT name FROM schema_migrations WHERE name = ?", "tiktok_prices_v2")
     .catch(() => null);
