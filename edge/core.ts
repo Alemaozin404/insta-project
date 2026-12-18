@@ -91,6 +91,27 @@ export function normalizeChannel(value: unknown): Channel {
   return String(value ?? "").toLowerCase() === "tiktok" ? "tiktok" : "instagram";
 }
 
+// Oferta de fim de semana do TikTok: 15% de desconto automático, só no sábado
+// e no domingo (horário de Brasília, UTC-3, sem horário de verão).
+const BRASILIA_UTC_OFFSET_MS = 3 * 60 * 60 * 1000;
+export function isTikTokWeekendOfferActive(at: Date = new Date()): boolean {
+  const day = new Date(at.getTime() - BRASILIA_UTC_OFFSET_MS).getUTCDay();
+  return day === 0 || day === 6;
+}
+
+/** Aplica a oferta de fim de semana do TikTok sem gravar no banco: o preço
+    normal vira o "de" riscado e o preço com 15% de desconto vira o atual. */
+export function applyChannelOffer<T extends PackageRow>(
+  pkg: T,
+  channel: Channel,
+  weekend: boolean = isTikTokWeekendOfferActive(),
+): T {
+  if (channel !== "tiktok" || !weekend || !pkg.active) return pkg;
+  const offerPrice = Math.round((pkg.original_price_cents * 85) / 100);
+  if (offerPrice <= 0 || offerPrice >= pkg.original_price_cents) return pkg;
+  return { ...pkg, promo_price_cents: offerPrice, is_offer: 1 };
+}
+
 export async function buildCatalogWithDb(
   db: Db,
   user: User | null,
@@ -126,23 +147,24 @@ export async function buildCatalogWithDb(
         packages: packages
           .filter((pkg) => pkg.product_id === p.id)
           .map((pkg) => {
-            const { base, final, discountPercent, discountCents } = pricePackage(pkg, sub);
+            const eff = applyChannelOffer(pkg, channel);
+            const { base, final, discountPercent, discountCents } = pricePackage(eff, sub);
             return {
-              id: pkg.id,
-              quantity: pkg.quantity,
+              id: eff.id,
+              quantity: eff.quantity,
               priceCents: final,
               price: toBRL(final),
               basePriceCents: base,
               basePrice: toBRL(base),
-              originalPriceCents: pkg.original_price_cents,
-              originalPrice: toBRL(pkg.original_price_cents),
+              originalPriceCents: eff.original_price_cents,
+              originalPrice: toBRL(eff.original_price_cents),
               discountPercent,
               discountCents,
-              isOffer: !!pkg.is_offer || (pkg.promo_price_cents ?? 0) > 0,
-              isNew: !!pkg.is_new,
-              popular: pkg.popularity >= 40,
+              isOffer: !!eff.is_offer || (eff.promo_price_cents ?? 0) > 0,
+              isNew: !!eff.is_new,
+              popular: eff.popularity >= 40,
               available: true,
-              offerEndsAt: pkg.offer_ends_at,
+              offerEndsAt: eff.offer_ends_at,
             };
           }),
       })),
@@ -557,12 +579,17 @@ export async function activePromotions() {
   return rows.filter((p) => withinWindow(p.starts_at, p.ends_at));
 }
 
+export const TIKTOK_WEEKEND_PROMO_ID = "tt-promo-fim-de-semana";
 export async function activePromotionsWithDb(db: Db, channel: Channel = "instagram") {
   const rows = await db.all<any>(
     "SELECT * FROM promotions WHERE status = 'active' AND (COALESCE(channel, 'instagram') = ? OR channel = 'all') ORDER BY created_at DESC",
     channel,
   );
-  return rows.filter((p) => withinWindow(p.starts_at, p.ends_at));
+  const weekend = isTikTokWeekendOfferActive();
+  return rows.filter((p) => {
+    if (p.id === TIKTOK_WEEKEND_PROMO_ID && (channel !== "tiktok" || !weekend)) return false;
+    return withinWindow(p.starts_at, p.ends_at);
+  });
 }
 
 export async function activePopupsWithDb(db: Db, sub: Subscription | null, channel: Channel = "instagram") {

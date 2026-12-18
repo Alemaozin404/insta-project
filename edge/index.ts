@@ -557,6 +557,68 @@ async function prepare(db: Db, signal?: AbortSignal) {
       throw err;
     }
   }
+
+  // Preços normais do TikTok com aumento permanente de 25% (tabela × 2,5).
+  // A oferta de 15% do fim de semana é aplicada em memória, só sábado e domingo.
+  const tiktokPricesV4Marker = await db
+    .first<{ name: string }>("SELECT name FROM schema_migrations WHERE name = ?", "tiktok_prices_v4")
+    .catch(() => null);
+  if (!tiktokPricesV4Marker) {
+    if (signal?.aborted) return;
+    try {
+      const t = now();
+      await db.run(
+        `UPDATE catalog_packages
+            SET original_price_cents = CAST((original_price_cents * 5 + 2) / 4 AS INTEGER),
+                promo_price_cents = NULL,
+                is_offer = 0,
+                updated_at = ?
+          WHERE product_id IN (
+            SELECT p.id FROM catalog_products p
+              JOIN catalog_categories c ON c.id = p.category_id
+             WHERE c.channel = 'tiktok'
+          )`,
+        t,
+      );
+      await db.run(
+        "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM schema_migrations), ?, ?)",
+        "tiktok_prices_v4",
+        t,
+      );
+    } catch (err) {
+      if (signal?.aborted || err?.message?.includes("has since ended")) return;
+      throw err;
+    }
+  }
+
+  // Oferta de fim de semana do TikTok: um único banner de 15% OFF, visível só
+  // no sábado e no domingo. As promoções antigas do TikTok saem do ar.
+  const tiktokWeekendMarker = await db
+    .first<{ name: string }>("SELECT name FROM schema_migrations WHERE name = ?", "tiktok_weekend_offer_v1")
+    .catch(() => null);
+  if (!tiktokWeekendMarker) {
+    if (signal?.aborted) return;
+    try {
+      const t = now();
+      await db.run(
+        "UPDATE promotions SET status = 'inactive' WHERE channel = 'tiktok' AND id IN ('tt-promo-seguidores', 'tt-promo-visualizacoes')",
+      );
+      await db.run(
+        `INSERT OR REPLACE INTO promotions
+           (id, name, description, banner_text, category_id, discount_percent, starts_at, ends_at, max_uses, uses, audience, status, created_at, channel)
+         VALUES ('tt-promo-fim-de-semana', 'Oferta de fim de semana', '15% de desconto automático em todos os serviços do TikTok, todo sábado e domingo.', '15% OFF em todo o TikTok sábado e domingo', NULL, 15, NULL, NULL, NULL, 0, 'all', 'active', ?, 'tiktok')`,
+        t,
+      );
+      await db.run(
+        "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM schema_migrations), ?, ?)",
+        "tiktok_weekend_offer_v1",
+        t,
+      );
+    } catch (err) {
+      if (signal?.aborted || err?.message?.includes("has since ended")) return;
+      throw err;
+    }
+  }
 }
 
 const app = new Hono<{ Bindings: Bindings }>();

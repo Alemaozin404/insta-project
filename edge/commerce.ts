@@ -11,6 +11,7 @@ import { HttpError } from "./auth";
 import {
   activeSubscription,
   activeSubscriptionWithDb,
+  applyChannelOffer,
   basePrice,
   deliveryHoursForPlan,
   getSettings,
@@ -154,9 +155,10 @@ export async function computeOrderWithDb(
       throw new HttpError(400, "Separe os serviços do Instagram e do TikTok em pedidos diferentes.");
     }
     orderChannel = lineChannel;
+    const eff = applyChannelOffer(pkg, lineChannel);
     const qty = Math.max(1, Math.min(10, int(item?.quantity ?? 1, 1)));
-    const base = basePrice(pkg);
-    lines.push({ pkg, qty, base, lineBase: base * qty, lineFinal: base * qty });
+    const base = basePrice(eff);
+    lines.push({ pkg: eff, qty, base, lineBase: base * qty, lineFinal: base * qty });
   }
   const channel = orderChannel ?? "instagram";
 
@@ -610,11 +612,13 @@ export type CatalogItem = PackageRow & {
   category_id: string;
   category_name: string;
   category_slug: string;
+  category_channel?: string | null;
 };
 
 export function catalogItem(packageId: string): Promise<CatalogItem | null> {
   return D.first<CatalogItem>(
-    `SELECT pkg.*, pr.name AS product_name, pr.category_id, cat.name AS category_name, cat.slug AS category_slug
+    `SELECT pkg.*, pr.name AS product_name, pr.category_id, cat.name AS category_name, cat.slug AS category_slug,
+            cat.channel AS category_channel
        FROM catalog_packages pkg
        JOIN catalog_products pr ON pr.id = pkg.product_id
        JOIN catalog_categories cat ON cat.id = pr.category_id
@@ -772,8 +776,9 @@ export async function computeOrder(
 
   const lines: PricedLine[] = [];
   for (const item of rawItems) {
-    const pkg = await catalogItem(String(item?.packageId ?? ""));
-    if (!pkg || !pkg.active) throw new HttpError(400, "Um dos pacotes selecionados não está disponível.");
+    const found = await catalogItem(String(item?.packageId ?? ""));
+    if (!found || !found.active) throw new HttpError(400, "Um dos pacotes selecionados não está disponível.");
+    const pkg = applyChannelOffer(found, channelOf(found.category_channel));
     const qty = Math.max(1, Math.min(10, int(item?.quantity ?? 1, 1)));
     const base = basePrice(pkg);
     lines.push({ pkg, qty, base, lineBase: base * qty, lineFinal: base * qty });

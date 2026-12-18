@@ -265,7 +265,8 @@ const pkg = sqlite
   .query(
     `SELECT pkg.id, pkg.promo_price_cents, pkg.original_price_cents
        FROM catalog_packages pkg JOIN catalog_products pr ON pr.id = pkg.product_id
-      WHERE pkg.active = 1 ORDER BY pkg.original_price_cents LIMIT 1`,
+       JOIN catalog_categories cat ON cat.id = pr.category_id
+      WHERE pkg.active = 1 AND cat.channel = 'instagram' ORDER BY pkg.original_price_cents LIMIT 1`,
   )
   .get() as any;
 check("pacote do catálogo disponível", !!pkg);
