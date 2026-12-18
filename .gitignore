@@ -20,3 +20,6 @@ edge/production-data.ts
 
 # Chaves e arquivos locais de segredo
 .secrets/
+
+# Arquivos temporários de verificação
+/tmp/prod-*.json
