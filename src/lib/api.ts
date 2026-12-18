@@ -1,4 +1,5 @@
 import { copy } from "./copy";
+import { currentChannel } from "./channel";
 
 /** Base URL of the separately hosted API (empty in dev, where Vite proxies /api). */
 export const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) || "";
@@ -24,10 +25,12 @@ export async function api<T = any>(path: string, options: Options = {}): Promise
   const apiBase = API_BASE;
   let res: Response;
   try {
+    const headers: Record<string, string> = { "x-channel": currentChannel() };
+    if (body !== undefined) headers["content-type"] = "application/json";
     res = await fetch(`${apiBase}/api${path}`, {
       method,
       credentials: "include",
-      headers: body === undefined ? undefined : { "content-type": "application/json" },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
     });

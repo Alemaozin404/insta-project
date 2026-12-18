@@ -6,6 +6,7 @@ import { useCopyPack } from "@/lib/copy";
 import type { Category, PackageItem } from "@/lib/types";
 import { Icon } from "@/components/icons";
 import { Alert, Button, EmptyState, Skeleton } from "@/components/ui";
+import { useChannel } from "@/lib/channel";
 
 type Sort = "recommended" | "price-asc" | "price-desc" | "popular";
 
@@ -22,6 +23,7 @@ export default function Catalog() {
   const toast = useToast();
   const { openCart } = useOutletContext<{ openCart: () => void }>();
   const [params, setParams] = useSearchParams();
+  const { isTiktok } = useChannel();
 
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<Sort>("recommended");
@@ -287,8 +289,9 @@ export default function Catalog() {
                 <span className="cine-title-soft block">O PODER.</span>
               </h1>
               <p className="cine-lead">
-                Pacotes para Instagram com preços calculados no servidor. Descontos de assinatura
-                aplicados automaticamente no valor final.
+                {isTiktok
+                  ? "Pacotes exclusivos para TikTok com preços calculados no servidor. Ofertas e cupons da aba TikTok aplicados no checkout."
+                  : "Pacotes para Instagram com preços calculados no servidor. Descontos de assinatura aplicados automaticamente no valor final."}
               </p>
             </div>
 
@@ -500,6 +503,11 @@ export default function Catalog() {
                         {sortPackages(product.packages).map((pkg, i) => {
                           const inCart = has(pkg.id);
                           const tax = includedTax(pkg.priceCents, boot.pricing.taxesPercent);
+                          const oldPriceCents = Math.max(pkg.originalPriceCents ?? 0, pkg.basePriceCents);
+                          const hasOldPrice = oldPriceCents > pkg.priceCents;
+                          const savePercent = hasOldPrice
+                            ? Math.round((1 - pkg.priceCents / oldPriceCents) * 100)
+                            : 0;
                           const status = pkg.isOffer
                             ? { label: "OFERTA", tone: "flame" }
                             : pkg.isNew
@@ -548,8 +556,8 @@ export default function Catalog() {
                               </span>
 
                               <span className="cine-price">
-                                {pkg.basePriceCents > pkg.priceCents && (
-                                  <span className="cine-price-old">{pkg.basePrice}</span>
+                                {hasOldPrice && (
+                                  <span className="cine-price-old">{money(oldPriceCents)}</span>
                                 )}
                                 <span className="cine-price-now">{pkg.price}</span>
                               </span>
@@ -560,18 +568,20 @@ export default function Catalog() {
                                 </span>
                               )}
 
-                              {(status || pkg.basePriceCents > pkg.priceCents) && (
+                              {(status || hasOldPrice) && (
                                 <span className="cine-badges">
                                   {status && (
                                     <span className={`cine-badge cine-badge-${status.tone}`}>
                                       {status.label}
                                     </span>
                                   )}
-                                  {pkg.discountPercent > 0 && (
+                                  {pkg.discountPercent > 0 ? (
                                     <span className="cine-badge cine-badge-green">
                                       −{pkg.discountPercent}%
                                     </span>
-                                  )}
+                                  ) : savePercent > 0 ? (
+                                    <span className="cine-badge cine-badge-green">−{savePercent}%</span>
+                                  ) : null}
                                 </span>
                               )}
 

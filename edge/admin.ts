@@ -10,7 +10,7 @@
 
 import { Hono } from "hono";
 import { now, uuid, type Db } from "./db";
-import { HttpError, assertEmail, assertPassword, audit, requireAdmin, str } from "./auth";
+import { HttpError, assertEmail, assertPassword, audit, auditWithDb, requireAdmin, str } from "./auth";
 import { hashPassword } from "./passwords";
 import type { User } from "./core";
 import {
@@ -34,6 +34,24 @@ let D: Db;
 export function setAdminDb(db: Db) {
   D = db;
 }
+
+// Funções WithDb para evitar uso de variável global em concorrência.
+
+export async function affiliateListWithDb(db: Db) {
+  // Implementação similar à affiliateList original, mas usando db
+  const rows = await db.all<any>(
+    `SELECT a.*, p.name AS user_name, p.email AS user_email,
+            COUNT(DISTINCT o.id) AS orders_count,
+            SUM(o.total_cents) AS total_cents
+     FROM collaborator_affiliates a
+     JOIN profiles p ON p.id = a.user_id
+     LEFT JOIN orders o ON o.affiliate_id = a.id AND o.status IN ('paid','processing','completed')
+     GROUP BY a.id
+     ORDER BY a.created_at DESC`,
+  );
+  return rows;
+}
+
 
 export const admin = new Hono<{ Variables: { adminUser: User } }>();
 
@@ -315,7 +333,7 @@ admin.put("/profit/reserve", async (c) => {
     throw new HttpError(400, "A reserva precisa ser um número inteiro entre 0 e 100.");
   }
   await saveSettings({ profit_reserve_percent: String(percent) });
-  await audit(actor(c), "profit.reserve.update", "settings", "profit_reserve_percent", { percent });
+  await auditWithDb(D, actor(c), "profit.reserve.update", "settings", "profit_reserve_percent", { percent });
   return c.json({ ok: true, reservePercent: percent });
 });
 
@@ -339,6 +357,7 @@ admin.get("/catalog", async (c) => {
       imageUrl: cat.image_url,
       sortOrder: cat.sort_order,
       active: !!cat.active,
+      channel: cat.channel ?? "instagram",
       products: products
         .filter((p) => p.category_id === cat.id)
         .map((p) => ({
@@ -397,7 +416,10 @@ admin.post("/categories", async (c) => {
     b.active === false ? 0 : 1,
     now(),
   );
-  await audit(actor(c), "category.create", "catalog_category", id, { name });
+  if (b.channel !== undefined) {
+    await D.run("UPDATE catalog_categories SET channel = ? WHERE id = ?", b.channel === "tiktok" ? "tiktok" : "instagram", id);
+  }
+  await auditWithDb(D, actor(c), "category.create", "catalog_category", id, { name });
   return c.json({ id }, 201);
 });
 
@@ -419,15 +441,16 @@ admin.patch("/categories/:id", async (c) => {
   if (b.imageUrl !== undefined) set("image_url", str(b.imageUrl, 500));
   if (b.sortOrder !== undefined) set("sort_order", int(b.sortOrder));
   if (b.active !== undefined) set("active", bool(b.active));
+  if (b.channel !== undefined) set("channel", b.channel === "tiktok" ? "tiktok" : "instagram");
   if (fields.length) await D.run(`UPDATE catalog_categories SET ${fields.join(", ")} WHERE id = ?`, ...values, id);
-  await audit(actor(c), "category.update", "catalog_category", id, b);
+  await auditWithDb(D, actor(c), "category.update", "catalog_category", id, b);
   return c.json({ ok: true });
 });
 
 admin.delete("/categories/:id", async (c) => {
   const id = c.req.param("id");
   await D.run("DELETE FROM catalog_categories WHERE id = ?", id);
-  await audit(actor(c), "category.delete", "catalog_category", id);
+  await auditWithDb(D, actor(c), "category.delete", "catalog_category", id);
   return c.json({ ok: true });
 });
 
@@ -452,7 +475,7 @@ admin.post("/products", async (c) => {
     int(b.sortOrder, 0),
     now(),
   );
-  await audit(actor(c), "product.create", "catalog_product", id, { name });
+  await auditWithDb(D, actor(c), "product.create", "catalog_product", id, { name });
   return c.json({ id }, 201);
 });
 
@@ -481,14 +504,14 @@ admin.patch("/products/:id", async (c) => {
   if (b.featured !== undefined) set("featured", bool(b.featured));
   if (b.sortOrder !== undefined) set("sort_order", int(b.sortOrder));
   if (fields.length) await D.run(`UPDATE catalog_products SET ${fields.join(", ")} WHERE id = ?`, ...values, id);
-  await audit(actor(c), "product.update", "catalog_product", id, b);
+  await auditWithDb(D, actor(c), "product.update", "catalog_product", id, b);
   return c.json({ ok: true });
 });
 
 admin.delete("/products/:id", async (c) => {
   const id = c.req.param("id");
   await D.run("DELETE FROM catalog_products WHERE id = ?", id);
-  await audit(actor(c), "product.delete", "catalog_product", id);
+  await auditWithDb(D, actor(c), "product.delete", "catalog_product", id);
   return c.json({ ok: true });
 });
 
@@ -575,7 +598,7 @@ admin.post("/packages", async (c) => {
     t,
     t,
   );
-  await audit(actor(c), "package.create", "catalog_package", id, {
+  await auditWithDb(D, actor(c), "package.create", "catalog_package", id, {
     quantity: b.quantity,
     original,
     override: !!b.override,
@@ -639,14 +662,14 @@ admin.patch("/packages/:id", async (c) => {
   if (b.sortOrder !== undefined) set("sort_order", int(b.sortOrder));
   set("updated_at", now());
   await D.run(`UPDATE catalog_packages SET ${fields.join(", ")} WHERE id = ?`, ...values, id);
-  await audit(actor(c), "package.update", "catalog_package", id, { ...b, override: !!b.override, reason: b.reason ?? null });
+  await auditWithDb(D, actor(c), "package.update", "catalog_package", id, { ...b, override: !!b.override, reason: b.reason ?? null });
   return c.json({ ok: true });
 });
 
 admin.delete("/packages/:id", async (c) => {
   const id = c.req.param("id");
   await D.run("DELETE FROM catalog_packages WHERE id = ?", id);
-  await audit(actor(c), "package.delete", "catalog_package", id);
+  await auditWithDb(D, actor(c), "package.delete", "catalog_package", id);
   return c.json({ ok: true });
 });
 
@@ -676,7 +699,7 @@ admin.post("/packages/:id/duplicate", async (c) => {
     t,
     t,
   );
-  await audit(actor(c), "package.duplicate", "catalog_package", newId, { from: id });
+  await auditWithDb(D, actor(c), "package.duplicate", "catalog_package", newId, { from: id });
   return c.json({ id: newId }, 201);
 });
 
@@ -785,7 +808,7 @@ admin.put("/pricing/rules", async (c) => {
     next.taxesPercent,
     now(),
   );
-  await audit(actor(c), "pricing.rules.update", "pricing_rules", "default", b);
+  await auditWithDb(D, actor(c), "pricing.rules.update", "pricing_rules", "default", b);
   return c.json({ rules: await pricingRules() });
 });
 
@@ -815,7 +838,7 @@ admin.put("/plans/delivery-without-plan", async (c) => {
   const hours = planDeliveryHoursField(b.hours, "", null);
   if (hours === null) throw new HttpError(400, "Informe o prazo de entrega em horas.");
   await saveSettings({ no_plan_delivery_hours: String(hours) });
-  await audit(actor(c), "plan.delivery-without-plan.update", "settings", "no_plan_delivery_hours", { hours });
+  await auditWithDb(D, actor(c), "plan.delivery-without-plan.update", "settings", "no_plan_delivery_hours", { hours });
   return c.json({ ok: true, noPlanDeliveryHours: hours });
 });
 
@@ -860,7 +883,7 @@ admin.post("/plans", async (c) => {
     int(b.sortOrder, 10),
     now(),
   );
-  await audit(actor(c), "plan.create", "subscription_plan", id, { name });
+  await auditWithDb(D, actor(c), "plan.create", "subscription_plan", id, { name });
   return c.json({ id }, 201);
 });
 
@@ -899,7 +922,7 @@ admin.patch("/plans/:id", async (c) => {
   if (b.active !== undefined) set("active", bool(b.active));
   if (b.sortOrder !== undefined) set("sort_order", int(b.sortOrder));
   if (fields.length) await D.run(`UPDATE subscription_plans SET ${fields.join(", ")} WHERE id = ?`, ...values, id);
-  await audit(actor(c), "plan.update", "subscription_plan", id, b);
+  await auditWithDb(D, actor(c), "plan.update", "subscription_plan", id, b);
   return c.json({ ok: true });
 });
 
@@ -909,11 +932,11 @@ admin.delete("/plans/:id", async (c) => {
     (await D.first<{ c: number }>("SELECT COUNT(*) AS c FROM subscriptions WHERE plan_id = ?", id))?.c ?? 0;
   if (count > 0) {
     await D.run("UPDATE subscription_plans SET archived = 1, active = 0 WHERE id = ?", id);
-    await audit(actor(c), "plan.archive", "subscription_plan", id, { subscribers: count });
+    await auditWithDb(D, actor(c), "plan.archive", "subscription_plan", id, { subscribers: count });
     return c.json({ ok: true, archived: true });
   }
   await D.run("DELETE FROM subscription_plans WHERE id = ?", id);
-  await audit(actor(c), "plan.delete", "subscription_plan", id);
+  await auditWithDb(D, actor(c), "plan.delete", "subscription_plan", id);
   return c.json({ ok: true, archived: false });
 });
 
@@ -1036,6 +1059,7 @@ function couponPayload(b: any) {
     campaign_name: str(b.campaignName, 80),
     benefit_type: benefitType,
     special_benefit: specialBenefit || null,
+    channel: b.channel === "tiktok" ? "tiktok" : b.channel === "all" ? "all" : "instagram",
   };
 }
 
@@ -1050,8 +1074,8 @@ admin.post("/coupons", async (c) => {
   await D.run(
     `INSERT INTO coupons (id, code, type, value, starts_at, ends_at, max_uses, max_uses_per_user, min_purchase_cents, category_id,
       required_plan_id, eligible, requires_approval, status, description, campaign_name, benefit_type, special_benefit,
-      first_purchase_only, eligibility_json, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?)`,
+      first_purchase_only, eligibility_json, created_at, updated_at, channel)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?, ?)`,
     id,
     payload.code,
     payload.type,
@@ -1073,8 +1097,9 @@ admin.post("/coupons", async (c) => {
     payload.first_purchase_only,
     now(),
     now(),
+    payload.channel,
   );
-  await audit(actor(c), "coupon.create", "coupon", id, payload);
+  await auditWithDb(D, actor(c), "coupon.create", "coupon", id, payload);
   return c.json({ id }, 201);
 });
 
@@ -1110,6 +1135,7 @@ admin.patch("/coupons/:id", async (c) => {
     campaignName: keep(b.campaignName, existing.campaign_name ?? ""),
     benefitType: keep(b.benefitType, existing.benefit_type ?? existing.type),
     specialBenefit: keep(b.specialBenefit, existing.special_benefit ?? ""),
+    channel: keep(b.channel, existing.channel ?? "instagram"),
   });
   if (!payload.code) throw new HttpError(400, "Informe o código do cupom.");
   const clash = await D.first<{ id: string }>(
@@ -1122,7 +1148,7 @@ admin.patch("/coupons/:id", async (c) => {
   await D.run(
     `UPDATE coupons SET code = ?, type = ?, value = ?, starts_at = ?, ends_at = ?, max_uses = ?, max_uses_per_user = ?,
       min_purchase_cents = ?, category_id = ?, required_plan_id = ?, eligible = ?, requires_approval = ?, status = ?, description = ?,
-      campaign_name = ?, benefit_type = ?, special_benefit = ?, first_purchase_only = ?, updated_at = ?
+      campaign_name = ?, benefit_type = ?, special_benefit = ?, first_purchase_only = ?, channel = ?, updated_at = ?
      WHERE id = ?`,
     payload.code,
     payload.type,
@@ -1142,10 +1168,11 @@ admin.patch("/coupons/:id", async (c) => {
     payload.benefit_type,
     payload.special_benefit,
     payload.first_purchase_only,
+    payload.channel,
     now(),
     id,
   );
-  await audit(actor(c), "coupon.update", "coupon", id, payload);
+  await auditWithDb(D, actor(c), "coupon.update", "coupon", id, payload);
   return c.json({ ok: true });
 });
 
@@ -1159,14 +1186,14 @@ admin.delete("/coupons/:id", async (c) => {
     const t = now();
     await D.run("UPDATE coupons SET status = 'inactive', updated_at = ? WHERE id = ?", t, id);
     await D.run("UPDATE collaborators SET status = 'inactive', updated_at = ? WHERE id = ?", t, linked.id);
-    await audit(actor(c), "coupon.deactivate", "coupon", id, {
+    await auditWithDb(D, actor(c), "coupon.deactivate", "coupon", id, {
       collaboratorId: linked.id,
       collaboratorName: linked.name,
     });
     return c.json({ ok: true, archived: true, collaboratorId: linked.id });
   }
   await D.run("DELETE FROM coupons WHERE id = ?", id);
-  await audit(actor(c), "coupon.delete", "coupon", id);
+  await auditWithDb(D, actor(c), "coupon.delete", "coupon", id);
   return c.json({ ok: true, archived: false });
 });
 
@@ -1238,7 +1265,7 @@ admin.post("/coupons/:id/release", async (c) => {
     now(),
     id,
   );
-  await audit(actor(c), "coupon.release", "coupon", id, {
+  await auditWithDb(D, actor(c), "coupon.release", "coupon", id, {
     mode,
     recipients: recipients.length,
     eligibility,
@@ -1251,7 +1278,7 @@ admin.post("/coupons/:id/suspend", async (c) => {
   const coupon = await D.first<any>("SELECT * FROM coupons WHERE id = ?", id);
   if (!coupon) throw new HttpError(404, "Cupom não encontrado.");
   await D.run("UPDATE coupons SET status = 'suspended', suspended_at = ?, updated_at = ? WHERE id = ?", now(), now(), id);
-  await audit(actor(c), "coupon.suspend", "coupon", id, { code: coupon.code });
+  await auditWithDb(D, actor(c), "coupon.suspend", "coupon", id, { code: coupon.code });
   return c.json({ ok: true });
 });
 
@@ -1265,7 +1292,7 @@ admin.post("/coupons/:id/cancel", async (c) => {
     now(),
     id,
   );
-  await audit(actor(c), "coupon.cancel", "coupon", id, { code: coupon.code });
+  await auditWithDb(D, actor(c), "coupon.cancel", "coupon", id, { code: coupon.code });
   return c.json({ ok: true });
 });
 
@@ -1312,6 +1339,108 @@ async function collaboratorUserId(email: string, currentId?: string): Promise<st
   );
   if (linked) throw new HttpError(409, `Este e-mail já está vinculado ao colaborador ${linked.name}.`);
   return profile.id;
+}
+
+async function affiliateList(collaboratorId?: string) {
+  const rows = await D.all<any>(
+    `SELECT a.id, a.code, a.status, a.commission_percent, a.created_at,
+            a.collaborator_id, p.name AS affiliate_name, p.email AS affiliate_email,
+            col.name AS collaborator_name, cp.code AS collaborator_coupon_code,
+            COALESCE(SUM(CASE WHEN o.status IN ('paid','processing','completed') THEN 1 ELSE 0 END), 0) AS confirmed_count,
+            COALESCE(SUM(CASE WHEN o.status IN ('paid','processing','completed') THEN o.total_cents ELSE 0 END), 0) AS confirmed_sales,
+            COALESCE(SUM(CASE WHEN o.status IN ('paid','processing','completed') THEN COALESCE(cc.commission_cents, 0) ELSE 0 END), 0) AS confirmed_generated,
+            COALESCE(SUM(CASE WHEN o.status IN ('awaiting','reviewing','awaiting_payment') THEN 1 ELSE 0 END), 0) AS pending_count,
+            COALESCE(SUM(CASE WHEN o.status IN ('awaiting','reviewing','awaiting_payment') THEN o.total_cents ELSE 0 END), 0) AS pending_sales,
+            COALESCE(SUM(CASE WHEN o.status IN ('awaiting','reviewing','awaiting_payment') THEN COALESCE(cc.commission_cents, 0) ELSE 0 END), 0) AS pending_generated
+       FROM collaborator_affiliates a
+       JOIN profiles p ON p.id = a.user_id
+       JOIN collaborators col ON col.id = a.collaborator_id
+       JOIN coupons cp ON cp.id = col.coupon_id
+       LEFT JOIN orders o ON o.affiliate_id = a.id
+       LEFT JOIN collaborator_commissions cc ON cc.order_id = o.id
+      ${collaboratorId ? "WHERE a.collaborator_id = ?" : ""}
+      GROUP BY a.id
+      ORDER BY a.created_at DESC`,
+    ...(collaboratorId ? [collaboratorId] : []),
+  );
+
+  const [milestoneRows, prizeRows] = await Promise.all([
+    D.all<{ affiliate_id: string; c: number }>(
+      "SELECT affiliate_id, COUNT(*) AS c FROM affiliate_milestones GROUP BY affiliate_id",
+    ),
+    D.all<any>(
+      `SELECT affiliate_id, goal, prize_type, quantity, status, released_at, claimed_at
+         FROM affiliate_prizes ORDER BY goal`,
+    ),
+  ]);
+  const milestoneMap = new Map(milestoneRows.map((row) => [row.affiliate_id, Number(row.c)]));
+  const prizeMap = new Map<string, any[]>();
+  for (const prize of prizeRows) {
+    const list = prizeMap.get(prize.affiliate_id) ?? [];
+    list.push({
+      goal: Number(prize.goal),
+      type: prize.prize_type,
+      quantity: Number(prize.quantity),
+      status: prize.status,
+      releasedAt: prize.released_at,
+      claimedAt: prize.claimed_at,
+    });
+    prizeMap.set(prize.affiliate_id, list);
+  }
+
+  return rows.map((r) => {
+    const prizes = prizeMap.get(r.id) ?? [];
+    return {
+      id: r.id,
+      name: r.affiliate_name,
+      email: r.affiliate_email,
+      code: r.code,
+      status: r.status,
+      commissionPercent: r.commission_percent,
+      createdAt: r.created_at,
+      collaboratorId: r.collaborator_id,
+      collaboratorName: r.collaborator_name,
+      collaboratorCouponCode: r.collaborator_coupon_code,
+      confirmed: {
+        salesCount: Number(r.confirmed_count),
+        salesCents: Number(r.confirmed_sales),
+        generatedProfitCents: Number(r.confirmed_generated),
+      },
+      pending: {
+        salesCount: Number(r.pending_count),
+        salesCents: Number(r.pending_sales),
+        generatedProfitCents: Number(r.pending_generated),
+      },
+      couponsGranted: milestoneMap.get(r.id) ?? 0,
+      prizes,
+    };
+  });
+}
+
+function affiliateSummary(affiliates: Awaited<ReturnType<typeof affiliateList>>) {
+  return affiliates.reduce(
+    (acc, a) => {
+      if (a.status === "active") acc.active += 1;
+      acc.total += 1;
+      acc.salesCount += a.confirmed.salesCount;
+      acc.salesCents += a.confirmed.salesCents;
+      acc.generatedProfitCents += a.confirmed.generatedProfitCents;
+      acc.couponsGranted += a.couponsGranted;
+      acc.prizesReleased += a.prizes.length;
+      acc.prizesClaimed += a.prizes.filter((p: any) => p.status === "claimed").length;
+      return acc;
+    },
+    {
+      active: 0,
+      total: 0,
+      salesCount: 0,
+      salesCents: 0,
+      generatedProfitCents: 0,
+      couponsGranted: 0,
+      prizesReleased: 0,
+      prizesClaimed: 0,
+    },
+  );
 }
 
 async function collaboratorPayload(row: any) {
@@ -1378,9 +1507,13 @@ admin.get("/collaborators", async (c) => {
       ORDER BY a.month DESC LIMIT 36`,
   );
 
+  const affiliates = await affiliateList();
+
   return c.json({
     collaborators,
     summary,
+    affiliates,
+    affiliateSummary: affiliateSummary(affiliates),
     awards: awards.map((row) => ({
       month: row.month,
       monthLabel: monthLabel(row.month),
@@ -1396,7 +1529,7 @@ admin.get("/collaborators", async (c) => {
 
 admin.post("/collaborator-awards/close", async (c) => {
   const closed = await settlePendingMonths();
-  await audit(actor(c), "collaborator.awards.close", "collaborator_month_awards", "pending", { closed });
+  await auditWithDb(D, actor(c), "collaborator.awards.close", "collaborator_month_awards", "pending", { closed });
   return c.json({ ok: true, closed });
 });
 
@@ -1419,6 +1552,7 @@ admin.get("/collaborators/:id", async (c) => {
   );
   return c.json({
     collaborator: await collaboratorPayload(row),
+    affiliates: await affiliateList(id),
     commissions: commissions.map((r) => ({
       id: r.id,
       orderCode: r.order_code,
@@ -1485,7 +1619,7 @@ admin.post("/collaborators", async (c) => {
     await D.run("DELETE FROM coupons WHERE id = ?", couponId);
     throw err;
   }
-  await audit(actor(c), "collaborator.create", "collaborator", id, { name, code, commission, discount });
+  await auditWithDb(D, actor(c), "collaborator.create", "collaborator", id, { name, code, commission, discount });
   return c.json({ id, couponId, couponCode: code }, 201);
 });
 
@@ -1525,7 +1659,7 @@ admin.patch("/collaborators/:id", async (c) => {
   if (fields.length) {
     set("updated_at", now());
     await D.run(`UPDATE collaborators SET ${fields.join(", ")} WHERE id = ?`, ...values, id);
-    await audit(actor(c), "collaborator.update", "collaborator", id, b);
+    await auditWithDb(D, actor(c), "collaborator.update", "collaborator", id, b);
   }
   return c.json({ ok: true });
 });
@@ -1542,11 +1676,11 @@ admin.delete("/collaborators/:id", async (c) => {
   }
   if (used > 0) {
     await D.run("UPDATE collaborators SET status = 'inactive', updated_at = ? WHERE id = ?", now(), id);
-    await audit(actor(c), "collaborator.deactivate", "collaborator", id, { commissions: used });
+    await auditWithDb(D, actor(c), "collaborator.deactivate", "collaborator", id, { commissions: used });
     return c.json({ ok: true, archived: true, commissions: used });
   }
   await D.run("DELETE FROM collaborators WHERE id = ?", id);
-  await audit(actor(c), "collaborator.delete", "collaborator", id, { name: current.name });
+  await auditWithDb(D, actor(c), "collaborator.delete", "collaborator", id, { name: current.name });
   return c.json({ ok: true, archived: false });
 });
 
@@ -1601,7 +1735,7 @@ admin.post("/collaborator-messages", async (c) => {
       t,
     );
   }
-  await audit(actor(c), "collaborator.message", "collaborator", recipients.map((r) => r.id).join(","), {
+  await auditWithDb(D, actor(c), "collaborator.message", "collaborator", recipients.map((r) => r.id).join(","), {
     title,
     recipients: recipients.length,
   });
@@ -1616,7 +1750,7 @@ admin.delete("/collaborator-messages/:id", async (c) => {
   );
   if (!message) throw new HttpError(404, "Mensagem não encontrada.");
   await D.run("DELETE FROM collaborator_messages WHERE id = ?", id);
-  await audit(actor(c), "collaborator.message.delete", "collaborator", message.collaborator_id, {
+  await auditWithDb(D, actor(c), "collaborator.message.delete", "collaborator", message.collaborator_id, {
     title: message.title,
     messageId: id,
   });
@@ -1635,8 +1769,8 @@ admin.post("/promotions", async (c) => {
   if (!name) throw new HttpError(400, "Informe o nome da oferta.");
   const id = uuid();
   await D.run(
-    `INSERT INTO promotions (id, name, description, banner_text, category_id, discount_percent, starts_at, ends_at, max_uses, audience, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO promotions (id, name, description, banner_text, category_id, discount_percent, starts_at, ends_at, max_uses, audience, status, created_at, channel)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     name,
     str(b.description, 400),
@@ -1649,8 +1783,9 @@ admin.post("/promotions", async (c) => {
     ["all", "subscribers", "non_subscribers", "essential", "premium"].includes(b.audience) ? b.audience : "all",
     b.status === "inactive" ? "inactive" : "active",
     now(),
+    b.channel === "tiktok" ? "tiktok" : b.channel === "all" ? "all" : "instagram",
   );
-  await audit(actor(c), "promotion.create", "promotion", id, { name });
+  await auditWithDb(D, actor(c), "promotion.create", "promotion", id, { name });
   return c.json({ id }, 201);
 });
 
@@ -1674,15 +1809,16 @@ admin.patch("/promotions/:id", async (c) => {
   if (b.maxUses !== undefined) set("max_uses", b.maxUses ? int(b.maxUses) : null);
   if (b.audience !== undefined) set("audience", b.audience);
   if (b.status !== undefined) set("status", b.status === "active" ? "active" : "inactive");
+  if (b.channel !== undefined) set("channel", b.channel === "tiktok" ? "tiktok" : b.channel === "all" ? "all" : "instagram");
   if (fields.length) await D.run(`UPDATE promotions SET ${fields.join(", ")} WHERE id = ?`, ...values, id);
-  await audit(actor(c), "promotion.update", "promotion", id, b);
+  await auditWithDb(D, actor(c), "promotion.update", "promotion", id, b);
   return c.json({ ok: true });
 });
 
 admin.delete("/promotions/:id", async (c) => {
   const id = c.req.param("id");
   await D.run("DELETE FROM promotions WHERE id = ?", id);
-  await audit(actor(c), "promotion.delete", "promotion", id);
+  await auditWithDb(D, actor(c), "promotion.delete", "promotion", id);
   return c.json({ ok: true });
 });
 
@@ -1698,8 +1834,8 @@ admin.post("/popups", async (c) => {
   if (!title) throw new HttpError(400, "Informe o título do pop-up.");
   const id = uuid();
   await D.run(
-    `INSERT INTO popups (id, type, title, description, image_url, cta_label, cta_url, audience, category_id, priority, starts_at, ends_at, frequency, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO popups (id, type, title, description, image_url, cta_label, cta_url, audience, category_id, priority, starts_at, ends_at, frequency, status, created_at, channel)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     ["modal", "banner", "toast", "card", "new_package"].includes(b.type) ? b.type : "modal",
     title,
@@ -1715,8 +1851,9 @@ admin.post("/popups", async (c) => {
     ["once_per_session", "once_per_day", "once_per_week", "always"].includes(b.frequency) ? b.frequency : "once_per_day",
     b.status === "inactive" ? "inactive" : "active",
     now(),
+    b.channel === "tiktok" ? "tiktok" : b.channel === "all" ? "all" : "instagram",
   );
-  await audit(actor(c), "popup.create", "popup", id, { title });
+  await auditWithDb(D, actor(c), "popup.create", "popup", id, { title });
   return c.json({ id }, 201);
 });
 
@@ -1747,15 +1884,16 @@ admin.patch("/popups/:id", async (c) => {
   if (b.startsAt !== undefined) set("starts_at", b.startsAt || null);
   if (b.endsAt !== undefined) set("ends_at", b.endsAt || null);
   if (b.status !== undefined) set("status", b.status === "active" ? "active" : "inactive");
+  if (b.channel !== undefined) set("channel", b.channel === "tiktok" ? "tiktok" : b.channel === "all" ? "all" : "instagram");
   if (fields.length) await D.run(`UPDATE popups SET ${fields.join(", ")} WHERE id = ?`, ...values, id);
-  await audit(actor(c), "popup.update", "popup", id, b);
+  await auditWithDb(D, actor(c), "popup.update", "popup", id, b);
   return c.json({ ok: true });
 });
 
 admin.delete("/popups/:id", async (c) => {
   const id = c.req.param("id");
   await D.run("DELETE FROM popups WHERE id = ?", id);
-  await audit(actor(c), "popup.delete", "popup", id);
+  await auditWithDb(D, actor(c), "popup.delete", "popup", id);
   return c.json({ ok: true });
 });
 
@@ -2030,12 +2168,12 @@ admin.patch("/orders/:code", async (c) => {
   if (b.status !== undefined) {
     if (!ORDER_STATUSES.includes(b.status)) throw new HttpError(400, "Status inválido.");
     await D.run("UPDATE orders SET status = ?, updated_at = ? WHERE id = ?", b.status, now(), order.id);
-    await audit(actor(c), "order.status", "order", order.id, { from: order.status, to: b.status });
+    await auditWithDb(D, actor(c), "order.status", "order", order.id, { from: order.status, to: b.status });
   }
   if (b.notes !== undefined) {
     const notes = str(b.notes, 2000);
     await D.run("UPDATE orders SET notes = ?, updated_at = ? WHERE id = ?", notes, now(), order.id);
-    await audit(actor(c), "order.notes", "order", order.id, { notes });
+    await auditWithDb(D, actor(c), "order.notes", "order", order.id, { notes });
   }
   return c.json({ ok: true });
 });
@@ -2046,7 +2184,7 @@ admin.delete("/orders/:code", async (c) => {
   if (!order) throw new HttpError(404, "Pedido não encontrado.");
   await D.run("DELETE FROM coupon_redemptions WHERE order_id = ?", order.id);
   await D.run("DELETE FROM orders WHERE id = ?", order.id);
-  await audit(actor(c), "order.delete", "order", order.id, {
+  await auditWithDb(D, actor(c), "order.delete", "order", order.id, {
     code: order.code,
     status: order.status,
     totalCents: order.total_cents,
@@ -2139,7 +2277,7 @@ admin.post("/subscriptions/:id/confirm", async (c) => {
     t,
     id,
   );
-  await audit(actor(c), "subscription.confirm", "subscription", id, { plan: sub.plan_id, previous: previous?.id ?? null });
+  await auditWithDb(D, actor(c), "subscription.confirm", "subscription", id, { plan: sub.plan_id, previous: previous?.id ?? null });
   return c.json({ ok: true });
 });
 
@@ -2152,7 +2290,7 @@ admin.post("/subscriptions/:id/cancel", async (c) => {
     "UPDATE subscription_payments SET status = 'cancelled' WHERE subscription_id = ? AND status = 'pending'",
     id,
   );
-  await audit(actor(c), "subscription.cancel", "subscription", id);
+  await auditWithDb(D, actor(c), "subscription.cancel", "subscription", id);
   return c.json({ ok: true });
 });
 
@@ -2180,7 +2318,7 @@ admin.patch("/payments/:id", async (c) => {
     status === "confirmed" ? now() : null,
     id,
   );
-  await audit(actor(c), "payment.status", "subscription_payment", id, { status });
+  await auditWithDb(D, actor(c), "payment.status", "subscription_payment", id, { status });
   return c.json({ ok: true });
 });
 
@@ -2234,7 +2372,7 @@ admin.put("/settings", async (c) => {
     patch.whatsapp_number = digits;
   }
   await saveSettings(patch);
-  await audit(actor(c), "settings.update", "platform_settings", "global", Object.keys(patch));
+  await auditWithDb(D, actor(c), "settings.update", "platform_settings", "global", Object.keys(patch));
   return c.json({ settings: await getSettings() });
 });
 

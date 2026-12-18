@@ -2,9 +2,11 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { AppProvider, CartProvider } from "./lib/store";
+import { ChannelProvider } from "./lib/channel";
 import App from "./App";
 import "./styles.css";
 import "./cinema.css";
+import "./tiktok.css";
 import { startUIE, stopUIE } from "./lib/uie";
 import { startADRE, stopADRE } from "./lib/adre";
 import { startPAUGE, stopPAUGE, postsallay_GUIDES } from "./lib/pauge";
@@ -15,12 +17,14 @@ startADRE({ appName: "postsallay" });
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, "") || "/"}>
-      <AppProvider>
-        <CartProvider>
-          <App />
-        </CartProvider>
-      </AppProvider>
+            <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, "") || "/"}>
+      <ChannelProvider>
+        <AppProvider>
+          <CartProvider>
+            <App />
+          </CartProvider>
+        </AppProvider>
+      </ChannelProvider>
     </BrowserRouter>
   </StrictMode>,
 );

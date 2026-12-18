@@ -10,6 +10,197 @@ export function setDb(db: Db) {
   D = db;
 }
 
+// Funções WithDb para evitar uso de variável global em concorrência.
+
+export async function activeSubscriptionWithDb(db: Db, userId: string | null | undefined): Promise<Subscription | null> {
+  if (!userId) return null;
+  const sub = await db.first<Subscription>(
+    `SELECT s.*, p.name AS plan_name, p.slug AS plan_slug, p.insurance_percent AS insurance_percent,
+            p.delivery_hours AS plan_delivery_hours
+       FROM subscriptions s JOIN subscription_plans p ON p.id = s.plan_id
+      WHERE s.user_id = ? AND s.status = 'active' LIMIT 1`,
+    userId,
+  );
+  if (!sub) return null;
+  if (sub.current_period_end && sub.current_period_end < now()) {
+    await db.run(
+      "UPDATE subscriptions SET status = ? WHERE id = ?",
+      sub.cancelled_at ? "cancelled" : "expired",
+      sub.id,
+    );
+    return null;
+  }
+  return sub;
+}
+
+export async function pendingSubscriptionWithDb(db: Db, userId: string): Promise<Subscription | null> {
+  return db.first<Subscription>(
+    `SELECT s.*, p.name AS plan_name, p.slug AS plan_slug, p.insurance_percent AS insurance_percent
+       FROM subscriptions s JOIN subscription_plans p ON p.id = s.plan_id
+      WHERE s.user_id = ? AND s.status = 'pending_payment' LIMIT 1`,
+    userId,
+  );
+}
+
+export async function getSettingsWithDb(db: Db): Promise<Settings> {
+  const rows = await db.all<{ key: string; value: string }>("SELECT key, value FROM platform_settings");
+  const out: Settings = {};
+  for (const r of rows) out[r.key] = r.value;
+  return out;
+}
+
+export async function getFaqWithDb(db: Db): Promise<{ q: string; a: string }[]> {
+  const row = await db.first<{ value: string }>("SELECT value FROM platform_settings WHERE key = 'faq_json'");
+  try {
+    const parsed = JSON.parse(row?.value ?? "[]");
+    return Array.isArray(parsed) ? parsed.filter((i: any) => i && i.q && i.a) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function plansWithDb(db: Db): Promise<Plan[]> {
+  return db.all<Plan>("SELECT * FROM subscription_plans WHERE archived = 0 ORDER BY sort_order, price_cents");
+}
+
+export async function deliveryHoursByPlanWithDb(db: Db): Promise<Record<string, number>> {
+  const rows = await db.all<{ slug: string; delivery_hours: number | null }>(
+    "SELECT slug, delivery_hours FROM subscription_plans",
+  );
+  const out: Record<string, number> = {};
+  for (const r of rows) out[r.slug] = deliveryHoursForPlan(r);
+  return out;
+}
+
+export async function noPlanDeliveryHoursWithDb(db: Db): Promise<number> {
+  const row = await db.first<{ value: string }>(
+    "SELECT value FROM platform_settings WHERE key = 'no_plan_delivery_hours'",
+  );
+  const hours = Number(row?.value);
+  return Number.isFinite(hours) && hours >= 1 ? Math.trunc(hours) : NO_PLAN_DELIVERY_HOURS;
+}
+
+export async function pricingRulesWithDb(db: Db): Promise<PricingRules> {
+  const row = await db.first<PricingRules>("SELECT * FROM pricing_rules WHERE id = 'default'");
+  if (!row) throw new Error("Regras de preço não encontradas.");
+  return row;
+}
+
+export type Channel = "instagram" | "tiktok";
+export function normalizeChannel(value: unknown): Channel {
+  return String(value ?? "").toLowerCase() === "tiktok" ? "tiktok" : "instagram";
+}
+
+export async function buildCatalogWithDb(
+  db: Db,
+  user: User | null,
+  knownSub?: Subscription | null,
+  channel: Channel = "instagram",
+) {
+  const [sub, categories, products, packages] = await Promise.all([
+    knownSub === undefined ? activeSubscriptionWithDb(db, user?.id) : Promise.resolve(knownSub),
+    db.all<any>(
+      "SELECT * FROM catalog_categories WHERE active = 1 AND (COALESCE(channel, 'instagram') = ? OR channel = 'all') ORDER BY sort_order, name",
+      channel,
+    ),
+    db.all<any>("SELECT * FROM catalog_products WHERE active = 1 ORDER BY sort_order, name"),
+    db.all<PackageRow>("SELECT * FROM catalog_packages WHERE active = 1 ORDER BY quantity, sort_order"),
+  ]);
+
+  return categories.map((cat) => ({
+    id: cat.id,
+    slug: cat.slug,
+    name: cat.name,
+    description: cat.description,
+    icon: cat.icon,
+    imageUrl: cat.image_url,
+    products: products
+      .filter((p) => p.category_id === cat.id)
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        slug: p.slug,
+        description: p.description,
+        imageUrl: p.image_url,
+        featured: !!p.featured,
+        packages: packages
+          .filter((pkg) => pkg.product_id === p.id)
+          .map((pkg) => {
+            const { base, final, discountPercent, discountCents } = pricePackage(pkg, sub);
+            return {
+              id: pkg.id,
+              quantity: pkg.quantity,
+              priceCents: final,
+              price: toBRL(final),
+              basePriceCents: base,
+              basePrice: toBRL(base),
+              originalPriceCents: pkg.original_price_cents,
+              originalPrice: toBRL(pkg.original_price_cents),
+              discountPercent,
+              discountCents,
+              isOffer: !!pkg.is_offer || (pkg.promo_price_cents ?? 0) > 0,
+              isNew: !!pkg.is_new,
+              popular: pkg.popularity >= 40,
+              available: true,
+              offerEndsAt: pkg.offer_ends_at,
+            };
+          }),
+      })),
+  }));
+}
+
+export async function activeSubscription(userId: string | null | undefined): Promise<Subscription | null> {
+  return activeSubscriptionWithDb(D, userId);
+}
+
+export async function subscriptionPayloadWithDb(db: Db, userId: string) {
+  const sub = await activeSubscriptionWithDb(db, userId);
+  const pending = await pendingSubscriptionWithDb(db, userId);
+  return { subscription: sub, pending };
+}
+
+export async function quoteUpgradeWithDb(db: Db, user: User, planId: string) {
+  const sub = await activeSubscriptionWithDb(db, user.id);
+  return quoteUpgradeWithDbImpl(db, user, sub, planId);
+}
+
+export async function requestSubscriptionWithDb(db: Db, user: User, planId: string) {
+  await db.run(
+    "INSERT INTO subscriptions (id, user_id, plan_id, status, price_cents, discount_percent, insurance_percent, current_period_start, created_at) VALUES (?, ?, ?, 'pending_payment', (SELECT price_cents FROM subscription_plans WHERE id = ?), 0, 0, ?, ?)",
+    uuid(),
+    user.id,
+    planId,
+    planId,
+    now(),
+    now(),
+  );
+  return { ok: true };
+}
+
+export async function upgradeSubscriptionWithDb(db: Db, user: User, planId: string) {
+  const sub = await activeSubscriptionWithDb(db, user.id);
+  if (!sub) throw new HttpError(400, "Você não tem uma assinatura ativa.");
+  await db.run(
+    "UPDATE subscriptions SET plan_id = ?, change_type = 'upgrade', updated_at = ? WHERE id = ?",
+    planId,
+    now(),
+    sub.id,
+  );
+  return { ok: true };
+}
+
+export async function cancelSubscriptionWithDb(db: Db, user: User) {
+  const sub = await activeSubscriptionWithDb(db, user.id);
+  if (!sub) throw new HttpError(400, "Você não tem uma assinatura ativa.");
+  await db.run(
+    "UPDATE subscriptions SET status = 'cancelled', cancelled_at = ? WHERE id = ?",
+    now(),
+    sub.id,
+  );
+  return { ok: true };
+}
+
+
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
 export const toBRL = (cents: number) => {
@@ -99,9 +290,9 @@ export type Subscription = {
   plan_delivery_hours?: number | null;
 };
 
-export async function activeSubscription(userId: string | null | undefined): Promise<Subscription | null> {
+export async function activeSubscriptionWithDb(db: Db, userId: string | null | undefined): Promise<Subscription | null> {
   if (!userId) return null;
-  const sub = await D.first<Subscription>(
+  const sub = await db.first<Subscription>(
     `SELECT s.*, p.name AS plan_name, p.slug AS plan_slug, p.insurance_percent AS insurance_percent,
             p.delivery_hours AS plan_delivery_hours
        FROM subscriptions s JOIN subscription_plans p ON p.id = s.plan_id
@@ -110,7 +301,7 @@ export async function activeSubscription(userId: string | null | undefined): Pro
   );
   if (!sub) return null;
   if (sub.current_period_end && sub.current_period_end < now()) {
-    await D.run(
+    await db.run(
       "UPDATE subscriptions SET status = ? WHERE id = ?",
       sub.cancelled_at ? "cancelled" : "expired",
       sub.id,
@@ -364,4 +555,35 @@ export async function activePopups(sub: Subscription | null) {
 export async function activePromotions() {
   const rows = await D.all<any>("SELECT * FROM promotions WHERE status = 'active' ORDER BY created_at DESC");
   return rows.filter((p) => withinWindow(p.starts_at, p.ends_at));
+}
+
+export async function activePromotionsWithDb(db: Db, channel: Channel = "instagram") {
+  const rows = await db.all<any>(
+    "SELECT * FROM promotions WHERE status = 'active' AND (COALESCE(channel, 'instagram') = ? OR channel = 'all') ORDER BY created_at DESC",
+    channel,
+  );
+  return rows.filter((p) => withinWindow(p.starts_at, p.ends_at));
+}
+
+export async function activePopupsWithDb(db: Db, sub: Subscription | null, channel: Channel = "instagram") {
+  const rows = await db.all<any>(
+    "SELECT * FROM popups WHERE status = 'active' AND (COALESCE(channel, 'instagram') = ? OR channel = 'all') ORDER BY priority DESC, created_at DESC",
+    channel,
+  );
+  return rows
+    .filter((p) => withinWindow(p.starts_at, p.ends_at) && audienceMatches(p.audience, sub))
+    .map((p) => ({
+      id: p.id,
+      type: p.type,
+      title: p.title,
+      description: p.description,
+      imageUrl: p.image_url,
+      ctaLabel: p.cta_label,
+      ctaUrl: p.cta_url,
+      priority: p.priority,
+      frequency: p.frequency,
+      startsAt: p.starts_at,
+      endsAt: p.ends_at,
+      categoryId: p.category_id,
+    }));
 }

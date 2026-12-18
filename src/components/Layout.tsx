@@ -4,18 +4,20 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-do
 import { useApp, useCart, useToast } from "@/lib/store";
 import { money } from "@/lib/api";
 import type { Popup } from "@/lib/types";
-import { Icon, InstagramIcon, LogoMark, WhatsAppIcon } from "./icons";
+import { Icon, InstagramIcon, LogoMark, TikTokIcon, WhatsAppIcon } from "./icons";
+import { useChannel } from "@/lib/channel";
 import { Alert, Button } from "./ui";
 import { CinemaPopup } from "./CinemaPopup";
 import { PaugeAssistant } from "@/lib/pauge";
 import { UmeeHost } from "@/lib/umee";
-import { saveReferral } from "@/lib/referral";
+import { saveReferral, saveReferralAffiliate } from "@/lib/referral";
 
 /* ---------------------------------- header --------------------------------- */
 
 export function Header({ onOpenCart }: { onOpenCart: () => void }) {
   const { boot, logout } = useApp();
   const { count } = useCart();
+  const { isTiktok, setChannel } = useChannel();
   const [scrolled, setScrolled] = useState(false);
   const [menu, setMenu] = useState(false);
   const [account, setAccount] = useState(false);
@@ -92,6 +94,11 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
 
   return (
     <>
+      {isTiktok && (
+        <div className="relative z-40 border-b border-white/8 bg-gradient-to-r from-[#25f4ee]/20 via-transparent to-[#fe2c55]/25 px-4 py-2 text-center text-[0.72rem] font-semibold tracking-wide text-white/90">
+          Aba TikTok ativa · preços, ofertas e cupons do TikTok
+        </div>
+      )}
       {settings?.noticeBar ? (
         <div className="relative z-40 border-b border-white/8 bg-violet/15 px-4 py-2 text-center text-[0.72rem] font-medium tracking-wide text-white/85">
           {settings.noticeBar}
@@ -154,6 +161,16 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
           </nav>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setChannel(isTiktok ? "instagram" : "tiktok")}
+              className={`tt-switch ${isTiktok ? "tt-switch-on" : ""}`}
+              aria-label={isTiktok ? "Voltar para a aba Instagram" : "Entrar na aba TikTok"}
+              title={isTiktok ? "Voltar para a aba Instagram" : "Entrar na aba TikTok"}
+            >
+              {isTiktok ? <InstagramIcon className="h-3.5 w-3.5" /> : <TikTokIcon className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">{isTiktok ? "Instagram" : "TikTok"}</span>
+            </button>
             <button
               onClick={onOpenCart}
               className="relative flex h-10 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3.5 text-sm text-white/85 transition hover:border-white/20 hover:bg-white/10"
@@ -344,6 +361,18 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
             </nav>
 
             <div className="mnav-foot">
+              <button
+                type="button"
+                onClick={() => {
+                  setChannel(isTiktok ? "instagram" : "tiktok");
+                  setMenu(false);
+                  navigate("/");
+                }}
+                className={`tt-switch mb-3 w-full justify-center ${isTiktok ? "tt-switch-on" : ""}`}
+              >
+                {isTiktok ? <InstagramIcon className="h-4 w-4" /> : <TikTokIcon className="h-4 w-4" />}
+                {isTiktok ? "Voltar para a aba Instagram" : "Entrar na aba TikTok"}
+              </button>
               {user ? (
                 <>
                   <div className="mnav-user">
@@ -394,6 +423,7 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
 
 export function Footer() {
   const { boot } = useApp();
+  const { isTiktok } = useChannel();
   const settings = boot?.settings;
   const year = new Date().getFullYear();
 
@@ -413,7 +443,9 @@ export function Footer() {
               </span>
             </div>
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-mist">
-              Serviços para fortalecer sua presença no Instagram, com preços transparentes e atendimento humano.
+              {isTiktok
+                ? "Serviços para fortalecer sua presença no TikTok, com preços transparentes e atendimento humano."
+                : "Serviços para fortalecer sua presença no Instagram, com preços transparentes e atendimento humano."}
             </p>
             <div className="mt-5 flex gap-2">
               {settings?.instagramUrl && (
@@ -636,9 +668,9 @@ export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => vo
                       </button>
                     </div>
                     <div className="text-right">
-                      {line.pkg.basePriceCents > line.pkg.priceCents && (
+                      {Math.max(line.pkg.originalPriceCents ?? 0, line.pkg.basePriceCents) > line.pkg.priceCents && (
                         <p className="text-[0.68rem] text-mist line-through">
-                          {money(line.pkg.basePriceCents * line.qty)}
+                          {money(Math.max(line.pkg.originalPriceCents ?? 0, line.pkg.basePriceCents) * line.qty)}
                         </p>
                       )}
                       <p className="font-display text-sm font-bold">
@@ -847,11 +879,14 @@ export function SiteLayout() {
     window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
   }, [location.pathname]);
 
-  // Link do colaborador em qualquer página: `?cupom=CODIGO` ou `?ref=CODIGO`.
+  // Link do colaborador ou do afiliado em qualquer página: `?cupom=`, `?ref=`,
+  // `?afiliado=` ou `?aff=`.
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const code = params.get("cupom") ?? params.get("ref");
     if (code) saveReferral(code);
+    const aff = params.get("afiliado") ?? params.get("aff");
+    if (aff) saveReferralAffiliate(aff);
   }, [location.search]);
 
   useEffect(() => {

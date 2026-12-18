@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, dateTimeBR, money } from "@/lib/api";
 import { Icon } from "@/components/icons";
 import { Alert, Button, Chip, Field, Input, Modal, Select, Textarea } from "@/components/ui";
-import { referralLink } from "@/lib/referral";
+import { affiliateLink, referralLink } from "@/lib/referral";
 import { AdminError, AdminLoading, ConfirmAction, StatCard, useAdminData, useSaver } from "./shared";
 
 type Collaborator = {
@@ -41,9 +41,52 @@ type Award = {
   collectedAt: string | null;
 };
 
+type AffiliateStats = {
+  salesCount: number;
+  salesCents: number;
+  generatedProfitCents: number;
+};
+
+type AffiliatePrize = {
+  goal: number;
+  type: string;
+  quantity: number;
+  status: string;
+  releasedAt: string | null;
+  claimedAt: string | null;
+};
+
+type AffiliateItem = {
+  id: string;
+  name: string;
+  email: string;
+  code: string;
+  status: string;
+  commissionPercent: number;
+  createdAt: string;
+  collaboratorId: string;
+  collaboratorName: string;
+  collaboratorCouponCode: string;
+  confirmed: AffiliateStats;
+  pending: AffiliateStats;
+  couponsGranted: number;
+  prizes: AffiliatePrize[];
+};
+
 type Center = {
   collaborators: Collaborator[];
   awards: Award[];
+  affiliates: AffiliateItem[];
+  affiliateSummary: {
+    active: number;
+    total: number;
+    salesCount: number;
+    salesCents: number;
+    generatedProfitCents: number;
+    couponsGranted: number;
+    prizesReleased: number;
+    prizesClaimed: number;
+  };
   summary: {
     active: number;
     confirmedCents: number;
@@ -65,7 +108,9 @@ type Commission = {
   createdAt: string;
 };
 
-type Detail = { collaborator: Collaborator; commissions: Commission[] };
+type Detail = { collaborator: Collaborator; commissions: Commission[]; affiliates: AffiliateItem[] };
+
+type Section = "colaboradores" | "afiliados" | "premios";
 
 export default function CollaboratorsAdmin() {
   const { data, loading, error, reload } = useAdminData<Center>("/admin/collaborators");
@@ -75,7 +120,16 @@ export default function CollaboratorsAdmin() {
   const [removing, setRemoving] = useState<Collaborator | null>(null);
   const [messaging, setMessaging] = useState<Collaborator | null>(null);
   const [showMessages, setShowMessages] = useState(false);
+  const [section, setSection] = useState<Section>("colaboradores");
   const { save, busy } = useSaver();
+  const affiliatePrizeRows = (data?.affiliates ?? []).flatMap((affiliate) =>
+    affiliate.prizes.map((prize) => ({
+      ...prize,
+      affiliateName: affiliate.name,
+      collaboratorName: affiliate.collaboratorName,
+      affiliateId: affiliate.id,
+    })),
+  );
 
   return (
     <div className="space-y-5">
@@ -84,7 +138,8 @@ export default function CollaboratorsAdmin() {
           <p className="eyebrow mb-2">Parcerias</p>
           <h1 className="font-display text-2xl font-bold tracking-tight">Colaboradores</h1>
           <p className="mt-1 text-xs text-mist">
-            Cada colaborador divulga com o próprio cupom. Toda compra feita com o cupom gera a comissão dele.
+            Cada colaborador divulga com o próprio cupom. Os afiliados dele ganham cupons a cada 5 vendas e prêmios
+            nas metas de 15, 50, 100, 150 e 200 vendas.
           </p>
         </div>
         <div className="flex gap-2">
@@ -100,12 +155,36 @@ export default function CollaboratorsAdmin() {
         </div>
       </div>
 
+      <div className="flex gap-1.5 overflow-x-auto">
+        {(
+          [
+            { id: "colaboradores", label: "Colaboradores", icon: "users" },
+            { id: "afiliados", label: "Afiliados", icon: "chart" },
+            { id: "premios", label: "Prêmios", icon: "gift" },
+          ] as { id: Section; label: string; icon: string }[]
+        ).map((item) => (
+          <button
+            key={item.id}
+            onClick={() => setSection(item.id)}
+            className={`flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition ${
+              section === item.id
+                ? "bg-white text-ink"
+                : "border border-white/10 bg-white/5 text-white/70 hover:bg-white/10"
+            }`}
+          >
+            <Icon name={item.icon} className="h-3.5 w-3.5" /> {item.label}
+          </button>
+        ))}
+      </div>
+
       {error && <AdminError message={error} onRetry={() => void reload()} />}
 
       {loading || !data ? (
         <AdminLoading rows={4} />
       ) : (
         <>
+          {section === "colaboradores" && (
+            <>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard
               label="Comissões confirmadas"
@@ -244,82 +323,257 @@ export default function CollaboratorsAdmin() {
               </table>
             </div>
           )}
+            </>
+          )}
 
-          <div className="card p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
-                <Icon name="gift" className="h-4 w-4 text-violet" /> Prêmios mensais
-              </h2>
-              <div className="flex items-center gap-2">
-                {data.awards.length > 0 && <Chip tone="chip-muted">{data.awards.length} mês(es)</Chip>}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon="clock"
-                  loading={busy === "close"}
-                  onClick={async () => {
-                    const ok = await save(
-                      "close",
-                      () => api<{ closed: number }>("/admin/collaborator-awards/close", { method: "POST" }),
-                      "Meses pendentes fechados.",
-                    );
-                    if (ok) await reload();
-                  }}
-                >
-                  Fechar meses pendentes
-                </Button>
+          {section === "afiliados" && (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <StatCard
+                  label="Afiliados ativos"
+                  value={data.affiliateSummary.active}
+                  hint={`${data.affiliateSummary.total} cadastrado(s)`}
+                  icon="users"
+                  tone="pink"
+                />
+                <StatCard
+                  label="Vendas por afiliados"
+                  value={money(data.affiliateSummary.salesCents)}
+                  hint={`${data.affiliateSummary.salesCount} pedidos confirmados`}
+                  icon="cart"
+                  tone="violet"
+                />
+                <StatCard
+                  label="Lucro gerado pelos afiliados"
+                  value={money(data.affiliateSummary.generatedProfitCents)}
+                  hint="Lucro do colaborador nas vendas dos afiliados"
+                  icon="trending"
+                  tone="green"
+                />
+                <StatCard
+                  label="Cupons e prêmios"
+                  value={data.affiliateSummary.couponsGranted}
+                  hint={`${data.affiliateSummary.prizesReleased} prêmio(s) · ${data.affiliateSummary.prizesClaimed} resgatado(s)`}
+                  icon="gift"
+                  tone="flame"
+                />
               </div>
-            </div>
-            <p className="mt-1 text-[0.72rem] text-mist">
-              Em cada mês já fechado, o colaborador que mais vendeu ganha um cupom exclusivo de 25%, de uso único.
-            </p>
-            {data.awards.length === 0 ? (
-              <p className="py-6 text-center text-xs text-mist">
-                Nenhum prêmio entregue ainda. O mês fecha quando o mês seguinte começa.
+
+              <div className="card overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/8 px-5 py-3.5">
+                  <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
+                    <Icon name="chart" className="h-4 w-4 text-violet" /> Afiliados dos colaboradores
+                  </h2>
+                  <Chip tone="chip-muted">{data.affiliates.length} cadastrado(s)</Chip>
+                </div>
+                {data.affiliates.length === 0 ? (
+                  <p className="px-5 py-10 text-center text-xs text-mist">Nenhum afiliado cadastrado ainda.</p>
+                ) : (
+                  <div className="tbl-wrap border-0">
+                    <table className="tbl">
+                      <thead>
+                        <tr>
+                          <th>Afiliado</th>
+                          <th>Colaborador</th>
+                          <th>Link</th>
+                          <th>Vendas</th>
+                          <th>Lucro gerado pelo afiliado</th>
+                          <th>Cupons</th>
+                          <th>Prêmios</th>
+                          <th>Status</th>
+                          <th>Criado em</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.affiliates.map((item) => (
+                          <tr key={item.id}>
+                            <td>
+                              <p className="font-medium">{item.name}</p>
+                              <p className="text-[0.66rem] text-mist">{item.email}</p>
+                              <p className="text-[0.64rem] text-mist">Código {item.code}</p>
+                            </td>
+                            <td>
+                              <p className="font-medium">{item.collaboratorName}</p>
+                              <p className="text-[0.66rem] text-mist">Cupom {item.collaboratorCouponCode}</p>
+                            </td>
+                            <td>
+                              <CopyAffiliateLink code={item.code} />
+                            </td>
+                            <td>
+                              {item.confirmed.salesCount}
+                              {item.pending.salesCount > 0 && (
+                                <p className="text-[0.64rem] text-mist">{item.pending.salesCount} aguardando</p>
+                              )}
+                            </td>
+                            <td>
+                              <p className="font-medium">{money(item.confirmed.generatedProfitCents)}</p>
+                              {item.pending.generatedProfitCents > 0 && (
+                                <p className="text-[0.64rem] text-mist">
+                                  + {money(item.pending.generatedProfitCents)} pendente
+                                </p>
+                              )}
+                            </td>
+                            <td className="font-semibold">{item.couponsGranted}</td>
+                            <td>
+                              <p className="font-semibold">{item.prizes.length}/5</p>
+                              <p className="text-[0.64rem] text-mist">
+                                {item.prizes.filter((prize) => prize.status === "claimed").length} resgatado(s)
+                              </p>
+                            </td>
+                            <td>
+                              <Chip tone={item.status === "active" ? "chip-green" : "chip-muted"}>
+                                {item.status === "active" ? "ativo" : "inativo"}
+                              </Chip>
+                            </td>
+                            <td className="text-[0.7rem] text-mist">{dateTimeBR(item.createdAt)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+
+          {section === "premios" && (
+            <div className="space-y-4">
+            <div className="card p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
+                  <Icon name="gift" className="h-4 w-4 text-violet" /> Prêmios mensais
+                </h2>
+                <div className="flex items-center gap-2">
+                  {data.awards.length > 0 && <Chip tone="chip-muted">{data.awards.length} mês(es)</Chip>}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon="clock"
+                    loading={busy === "close"}
+                    onClick={async () => {
+                      const ok = await save(
+                        "close",
+                        () => api<{ closed: number }>("/admin/collaborator-awards/close", { method: "POST" }),
+                        "Meses pendentes fechados.",
+                      );
+                      if (ok) await reload();
+                    }}
+                  >
+                    Fechar meses pendentes
+                  </Button>
+                </div>
+              </div>
+              <p className="mt-1 text-[0.72rem] text-mist">
+                Em cada mês já fechado, o colaborador que mais vendeu ganha um cupom exclusivo de 25%, de uso único.
               </p>
-            ) : (
-              <div className="tbl-wrap mt-4">
-                <table className="tbl">
-                  <thead>
-                    <tr>
-                      <th>Mês</th>
-                      <th>Vencedor</th>
-                      <th>Valor vendido</th>
-                      <th>Cupom</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.awards.map((award) => (
-                      <tr key={award.month}>
-                        <td className="first-letter:uppercase">{award.monthLabel}</td>
-                        <td className="font-medium">{award.collaboratorName}</td>
-                        <td>
-                          {money(award.salesCents)}
-                          <p className="text-[0.64rem] text-mist">
-                            {award.orders} {award.orders === 1 ? "pedido" : "pedidos"}
-                          </p>
-                        </td>
-                        <td>
-                          <p className="font-display font-semibold tracking-wider">{award.couponCode}</p>
-                          <p className="text-[0.64rem] text-mist">
-                            {award.collectedAt ? "cupom coletado" : "aguardando coleta"}
-                          </p>
-                        </td>
+              {data.awards.length === 0 ? (
+                <p className="py-6 text-center text-xs text-mist">
+                  Nenhum prêmio entregue ainda. O mês fecha quando o mês seguinte começa.
+                </p>
+              ) : (
+                <div className="tbl-wrap mt-4">
+                  <table className="tbl">
+                    <thead>
+                      <tr>
+                        <th>Mês</th>
+                        <th>Vencedor</th>
+                        <th>Valor vendido</th>
+                        <th>Cupom</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {data.awards.map((award) => (
+                        <tr key={award.month}>
+                          <td className="first-letter:uppercase">{award.monthLabel}</td>
+                          <td className="font-medium">{award.collaboratorName}</td>
+                          <td>
+                            {money(award.salesCents)}
+                            <p className="text-[0.64rem] text-mist">
+                              {award.orders} {award.orders === 1 ? "pedido" : "pedidos"}
+                            </p>
+                          </td>
+                          <td>
+                            <p className="font-display font-semibold tracking-wider">{award.couponCode}</p>
+                            <p className="text-[0.64rem] text-mist">
+                              {award.collectedAt ? "cupom coletado" : "aguardando coleta"}
+                            </p>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="card p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
+                  <Icon name="users" className="h-4 w-4 text-violet" /> Prêmios dos afiliados
+                </h2>
+                <Chip tone="chip-muted">{affiliatePrizeRows.length} liberado(s)</Chip>
               </div>
-            )}
-          </div>
+              <p className="mt-1 text-[0.72rem] text-mist">
+                Prêmios de seguidores, visualizações ou curtidas que os colaboradores liberaram nas metas de 15, 50, 100,
+                150 e 200 vendas.
+              </p>
+              {affiliatePrizeRows.length === 0 ? (
+                <p className="py-6 text-center text-xs text-mist">Nenhum prêmio de afiliado liberado ainda.</p>
+              ) : (
+                <div className="tbl-wrap mt-4">
+                  <table className="tbl">
+                    <thead>
+                      <tr>
+                        <th>Afiliado</th>
+                        <th>Colaborador</th>
+                        <th>Meta</th>
+                        <th>Prêmio</th>
+                        <th>Status</th>
+                        <th>Liberado em</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {affiliatePrizeRows.map((prize) => (
+                        <tr key={`${prize.affiliateId}-${prize.goal}`}>
+                          <td className="font-medium">{prize.affiliateName}</td>
+                          <td>{prize.collaboratorName}</td>
+                          <td>{prize.goal} vendas</td>
+                          <td>
+                            {prize.quantity.toLocaleString("pt-BR")} {PRIZE_LABELS[prize.type] ?? prize.type}
+                          </td>
+                          <td>
+                            <Chip tone={prize.status === "claimed" ? "chip-green" : "chip-flame"}>
+                              {prize.status === "claimed" ? "resgatado" : "liberado"}
+                            </Chip>
+                          </td>
+                          <td className="text-[0.7rem] text-mist">{dateTimeBR(prize.releasedAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+            </div>
+          )}
         </>
       )}
 
-      <Alert tone="info">
-        O cupom do colaborador vale para qualquer cliente, novo ou antigo, e continua funcionando enquanto o
-        colaborador estiver ativo. A comissão é calculada sobre o total do pedido já com o desconto do cupom, e só
-        entra no total confirmado quando o pedido é marcado como pago, em processamento ou concluído.
-      </Alert>
+      {section === "colaboradores" && (
+        <Alert tone="info">
+          O cupom do colaborador vale para qualquer cliente, novo ou antigo, e continua funcionando enquanto o
+          colaborador estiver ativo. A comissão é calculada sobre o total do pedido já com o desconto do cupom, e só
+          entra no total confirmado quando o pedido é marcado como pago, em processamento ou concluído.
+        </Alert>
+      )}
+
+      {section === "afiliados" && (
+        <Alert tone="info">
+          O afiliado ganha um cupom de 5% a cada 5 vendas confirmadas e um cupom de 25% a cada 50 vendas. O colaborador
+          libera prêmios de seguidores, visualizações ou curtidas nas metas de 15, 50, 100, 150 e 200 vendas. A contagem
+          usa pedidos pagos, em processamento ou concluídos.
+        </Alert>
+      )}
 
       {creating && (
         <CollaboratorEditor
@@ -734,6 +988,12 @@ function CollaboratorMessages({
   );
 }
 
+const PRIZE_LABELS: Record<string, string> = {
+  followers: "seguidores",
+  views: "visualizações",
+  likes: "curtidas",
+};
+
 function CopyReferralLink({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
 
@@ -754,6 +1014,30 @@ function CopyReferralLink({ code }: { code: string }) {
       }}
     >
       {copied ? "Link copiado!" : "Copiar link de indicação"}
+    </button>
+  );
+}
+
+function CopyAffiliateLink({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false);
+
+  return (
+    <button
+      type="button"
+      className="text-[0.64rem] text-violet hover:underline"
+      title="Copiar o link de divulgação deste afiliado"
+      onClick={async () => {
+        const link = affiliateLink(code);
+        try {
+          await navigator.clipboard.writeText(link);
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 2000);
+        } catch {
+          window.prompt("Copie o link do afiliado:", link);
+        }
+      }}
+    >
+      {copied ? "Link copiado!" : "Copiar link"}
     </button>
   );
 }
@@ -806,6 +1090,52 @@ function CollaboratorDetail({ collaborator, onClose }: { collaborator: Collabora
               <p className="mt-1 font-display text-lg font-bold">{money(data.collaborator.confirmedSalesCents)}</p>
               <p className="text-[0.64rem] text-mist">pedidos confirmados</p>
             </div>
+          </div>
+
+          <div>
+            <h3 className="mb-2 font-display text-sm font-semibold">Afiliados ({data.affiliates.length})</h3>
+            {data.affiliates.length === 0 ? (
+              <p className="rounded-xl border border-white/8 bg-black/20 p-3 text-[0.72rem] text-mist">
+                Nenhum afiliado cadastrado para este colaborador.
+              </p>
+            ) : (
+              <div className="tbl-wrap">
+                <table className="tbl">
+                  <thead>
+                    <tr>
+                      <th>Afiliado</th>
+                      <th>Vendas</th>
+                      <th>Lucro gerado</th>
+                      <th>Cupons</th>
+                      <th>Prêmios</th>
+                      <th>Link</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.affiliates.map((item) => (
+                      <tr key={item.id}>
+                        <td>
+                          <p className="font-medium">{item.name}</p>
+                          <p className="text-[0.64rem] text-mist">{item.email}</p>
+                        </td>
+                        <td>{item.confirmed.salesCount}</td>
+                        <td>{money(item.confirmed.generatedProfitCents)}</td>
+                        <td>{item.couponsGranted}</td>
+                        <td>
+                          {item.prizes.length}/5
+                          <p className="text-[0.64rem] text-mist">
+                            {item.prizes.filter((prize) => prize.status === "claimed").length} resgatado(s)
+                          </p>
+                        </td>
+                        <td>
+                          <CopyAffiliateLink code={item.code} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
           {data.commissions.length === 0 ? (

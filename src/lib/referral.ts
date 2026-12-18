@@ -1,9 +1,11 @@
-// Link de indicação do colaborador.
+// Link de indicação do colaborador e link de afiliado.
 //
-// O link é `/c/<CUPOM>`. Ao abrir, o cupom fica guardado no navegador e o
-// checkout já o aplica, sem o cliente digitar nada.
+// O link do colaborador é `/c/<CUPOM>`. O link do afiliado é `/a/<CÓDIGO>` e
+// aplica o cupom do colaborador guardando também o código do afiliado, para que
+// a comissão dele seja calculada no pedido.
 
 const KEY = "postsallay_referral_coupon";
+const AFFILIATE_KEY = "postsallay_referral_affiliate";
 
 export function normalizeReferralCode(input: string | null | undefined): string {
   return String(input ?? "")
@@ -32,9 +34,30 @@ export function readReferral(): string {
   }
 }
 
+/** Guarda o código do afiliado que veio no link. */
+export function saveReferralAffiliate(input: string | null | undefined): string {
+  const code = normalizeReferralCode(input);
+  if (!code) return "";
+  try {
+    localStorage.setItem(AFFILIATE_KEY, code);
+  } catch {
+    /* navegador sem armazenamento */
+  }
+  return code;
+}
+
+export function readReferralAffiliate(): string {
+  try {
+    return normalizeReferralCode(localStorage.getItem(AFFILIATE_KEY));
+  } catch {
+    return "";
+  }
+}
+
 export function clearReferral() {
   try {
     localStorage.removeItem(KEY);
+    localStorage.removeItem(AFFILIATE_KEY);
   } catch {
     /* navegador sem armazenamento */
   }
@@ -44,4 +67,16 @@ export function clearReferral() {
 export function referralLink(code: string): string {
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   return `${origin}/c/${normalizeReferralCode(code)}`;
+}
+
+/** Link de divulgação de um afiliado. */
+export function affiliateLink(code: string): string {
+  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  return `${origin}/a/${normalizeReferralCode(code)}`;
+}
+
+/** Link único do colaborador para novas contas entrarem como afiliadas. */
+export function affiliateInviteLink(couponCode: string): string {
+  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  return `${origin}/afiliado/${normalizeReferralCode(couponCode)}`;
 }

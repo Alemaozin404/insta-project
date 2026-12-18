@@ -199,6 +199,14 @@ export function InstagramIcon({ className = "h-5 w-5" }: { className?: string })
   );
 }
 
+export function TikTokIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M16.6 2h-3.1v13.2a2.7 2.7 0 1 1-2.7-2.7c.3 0 .6 0 .8.1V9.4a5.8 5.8 0 1 0 5 5.7V7.6a7.4 7.4 0 0 0 4.2 1.3V5.8a4.4 4.4 0 0 1-4.2-3.8z" />
+    </svg>
+  );
+}
+
 export function LogoMark({ className = "h-9 w-9" }: { className?: string }) {
   return (
     <span className={`relative inline-flex items-center justify-center overflow-hidden rounded-xl ${className}`}>

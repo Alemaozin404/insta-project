@@ -4,7 +4,7 @@ import Home from "@/pages/Home";
 import Catalog from "@/pages/Catalog";
 import Plans from "@/pages/Plans";
 import Checkout from "@/pages/Checkout";
-import Referral from "@/pages/Referral";
+import Referral, { AffiliateJoin, AffiliateReferral } from "@/pages/Referral";
 import OrderSuccess from "@/pages/OrderSuccess";
 import Account from "@/pages/Account";
 import Legal from "@/pages/Legal";
@@ -14,6 +14,7 @@ import { ForgotPage, LoginPage, RegisterPage, ResetPage } from "@/pages/Auth";
 import AdminLayout from "@/admin/AdminLayout";
 import Dashboard from "@/admin/Dashboard";
 import CatalogAdmin from "@/admin/CatalogAdmin";
+import TikTokAdmin from "@/admin/TikTokAdmin";
 import PricingAdmin from "@/admin/PricingAdmin";
 import PlansAdmin from "@/admin/PlansAdmin";
 import CouponsAdmin from "@/admin/CouponsAdmin";
@@ -28,17 +29,31 @@ import ActivityAdmin from "@/admin/ActivityAdmin";
 import SecurityAdmin from "@/admin/SecurityAdmin";
 import Diagnostico from "@/admin/Diagnostico";
 import { UmeeAdminPage, UmeeProgressPage } from "@/lib/umee";
+import { useEffect } from "react";
+import { useChannel } from "@/lib/channel";
+
+/** Entrada direta /tiktok: ativa a aba TikTok e mostra a página inicial. */
+function TikTokEntry() {
+  const { setChannel } = useChannel();
+  useEffect(() => {
+    setChannel("tiktok");
+  }, [setChannel]);
+  return <Home />;
+}
 
 export default function App() {
   return (
     <Routes>
       <Route element={<SiteLayout />}>
         <Route path="/" element={<Home />} />
+        <Route path="/tiktok" element={<TikTokEntry />} />
         <Route path="/loading" element={<Loading />} />
         <Route path="/carregando" element={<Loading />} />
         <Route path="/catalogo" element={<Catalog />} />
         <Route path="/planos" element={<Plans />} />
         <Route path="/c/:code" element={<Referral />} />
+        <Route path="/a/:code" element={<AffiliateReferral />} />
+        <Route path="/afiliado/:code" element={<AffiliateJoin />} />
         <Route path="/checkout" element={<Checkout />} />
         <Route path="/pedido/:code" element={<OrderSuccess />} />
         <Route path="/conta" element={<Account />} />
@@ -55,6 +70,7 @@ export default function App() {
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<Dashboard />} />
         <Route path="catalogo" element={<CatalogAdmin />} />
+        <Route path="tiktok" element={<TikTokAdmin />} />
         <Route path="precos" element={<PricingAdmin />} />
         <Route path="planos" element={<PlansAdmin />} />
         <Route path="cupons" element={<CouponsAdmin />} />

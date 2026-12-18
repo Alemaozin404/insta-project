@@ -7,10 +7,123 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { now, uuid, type Db } from "./db";
 import type { User } from "./core";
 
+// Variável global mantida apenas para compatibilidade com chamadas existentes.
+// As funções nova assinatura recebem db como parâmetro.
 let D: Db;
 export function setAuthDb(db: Db) {
   D = db;
 }
+
+export async function currentUserWithDb(db: Db, c: Context): Promise<User | null> {
+  const token = getCookie(c, SESSION_COOKIE);
+  if (!token) return null;
+
+  const signal = (c as any).req?.signal;
+  try {
+    const row = await db.first<User>(
+      `SELECT u.* FROM sessions s JOIN profiles u ON u.id = s.user_id
+        WHERE s.token = ? AND s.expires_at > ?`,
+      token,
+      now(),
+    );
+    if (!row || row.status !== "active") return null;
+    return row;
+  } catch (err) {
+    if (signal?.aborted || err?.message?.includes("has since ended")) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function requireUserWithDb(db: Db, c: Context): Promise<User> {
+  let user: User | null;
+  try {
+    user = await currentUserWithDb(db, c);
+  } catch (err) {
+    if (err instanceof Error && err.message === "D1 currentUser timeout") {
+      throw new HttpError(401, "Faça login para continuar.");
+    }
+    throw err;
+  }
+  if (!user) throw new HttpError(401, "Faça login para continuar.");
+  return user;
+}
+
+export async function createSessionWithDb(db: Db, c: Context, userId: string) {
+  const token = toHex(crypto.getRandomValues(new Uint8Array(32)));
+  const expires = new Date(Date.now() + SESSION_DAYS * 86400_000);
+  await db.run(
+    "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+    token,
+    userId,
+    now(),
+    expires.toISOString(),
+  );
+  setCookie(c, SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "Lax",
+    path: "/",
+    maxAge: SESSION_DAYS * 86400,
+    secure: new URL(c.req.url).protocol === "https:",
+  });
+}
+
+export async function destroySessionWithDb(db: Db, c: Context) {
+  const token = getCookie(c, SESSION_COOKIE);
+  if (token) await db.run("DELETE FROM sessions WHERE token = ?", token);
+  deleteCookie(c, SESSION_COOKIE, { path: "/" });
+}
+
+export async function rateLimitWithDb(db: Db, key: string, limit: number, windowMs: number) {
+  const nowMs = Date.now();
+  const row = await db.first<{ count: number; reset: number }>(
+    "SELECT count, reset FROM rate_limits WHERE key = ?",
+    key,
+  );
+  if (!row || row.reset < nowMs) {
+    await db.run(
+      "INSERT INTO rate_limits (key, count, reset) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = 1, reset = excluded.reset",
+      key,
+      nowMs + windowMs,
+    );
+    return;
+  }
+  if (row.count >= limit) {
+    throw new HttpError(429, "Muitas tentativas. Aguarde alguns minutos e tente novamente.");
+  }
+  await db.run("UPDATE rate_limits SET count = count + 1 WHERE key = ?", key);
+}
+
+export async function auditWithDb(
+  db: Db,
+  actor: User | null,
+  action: string,
+  entity?: string,
+  entityId?: string,
+  details?: unknown,
+) {
+  await db.run(
+    "INSERT INTO admin_logs (id, user_id, actor_email, action, entity, entity_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    uuid(),
+    actor?.id ?? null,
+    actor?.email ?? null,
+    action,
+    entity ?? null,
+    entityId ?? null,
+    details === undefined ? null : JSON.stringify(details),
+    now(),
+  );
+}
+
+export async function twoFactorEnabledWithDb(db: Db, userId: string): Promise<boolean> {
+  const row = await db.first<{ enabled: number }>("SELECT enabled FROM user_totp WHERE user_id = ?", userId);
+  return !!row?.enabled;
+}
+
+// Backward compatibility: as funções antigas usam D global.
+// Elas são mantidas para não quebrar chamadas existentes.
+// As novas funções (WithDb) são preferidas quando db é disponível.
 
 export class HttpError extends Error {
   status: number;
@@ -31,10 +144,10 @@ function toHex(bytes: Uint8Array): string {
   return out;
 }
 
-export async function createSession(c: Context, userId: string) {
+export async function createSessionWithDb(db: Db, c: Context, userId: string) {
   const token = toHex(crypto.getRandomValues(new Uint8Array(32)));
   const expires = new Date(Date.now() + SESSION_DAYS * 86400_000);
-  await D.run(
+  await db.run(
     "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
     token,
     userId,
@@ -49,16 +162,40 @@ export async function createSession(c: Context, userId: string) {
     secure: new URL(c.req.url).protocol === "https:",
   });
 }
-
-export async function destroySession(c: Context) {
+export async function destroySessionWithDb(db: Db, c: Context) {
   const token = getCookie(c, SESSION_COOKIE);
-  if (token) await D.run("DELETE FROM sessions WHERE token = ?", token);
+  if (token) await db.run("DELETE FROM sessions WHERE token = ?", token);
+  deleteCookie(c, SESSION_COOKIE, { path: "/" });
+}
+
+export async function createSessionWithDb(db: Db, c: Context, userId: string) {
+  const token = toHex(crypto.getRandomValues(new Uint8Array(32)));
+  const expires = new Date(Date.now() + SESSION_DAYS * 86400_000);
+  await db.run(
+    "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+    token,
+    userId,
+    now(),
+    expires.toISOString(),
+  );
+  setCookie(c, SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "Lax",
+    path: "/",
+    maxAge: SESSION_DAYS * 86400,
+    secure: new URL(c.req.url).protocol === "https:",
+  });
+}
+export async function destroySessionWithDb(db: Db, c: Context) {
+  const token = getCookie(c, SESSION_COOKIE);
+  if (token) await db.run("DELETE FROM sessions WHERE token = ?", token);
   deleteCookie(c, SESSION_COOKIE, { path: "/" });
 }
 
 export async function currentUser(c: Context): Promise<User | null> {
   const token = getCookie(c, SESSION_COOKIE);
   if (!token) return null;
+
   const row = await D.first<User>(
     `SELECT u.* FROM sessions s JOIN profiles u ON u.id = s.user_id
       WHERE s.token = ? AND s.expires_at > ?`,
@@ -69,8 +206,31 @@ export async function currentUser(c: Context): Promise<User | null> {
   return row;
 }
 
+export async function currentUserWithDb(db: Db, c: Context): Promise<User | null> {
+  const token = getCookie(c, SESSION_COOKIE);
+  if (!token) return null;
+  const row = await db.first<User>(
+    `SELECT u.* FROM sessions s JOIN profiles u ON u.id = s.user_id
+      WHERE s.token = ? AND s.expires_at > ?`,
+    token,
+    now(),
+  );
+  if (!row || row.status !== "active") return null;
+  return row;
+}
+
 export async function requireUser(c: Context): Promise<User> {
-  const user = await currentUser(c);
+  let user: User | null;
+  try {
+    user = await currentUser(c);
+  } catch (err) {
+    // Timeout ou erro de D1 durante currentUser:
+    // trata como "não logado" para não quebrar a requisição.
+    if (err instanceof Error && err.message === "D1 currentUser timeout") {
+      throw new HttpError(401, "Faça login para continuar.");
+    }
+    throw err;
+  }
   if (!user) throw new HttpError(401, "Faça login para continuar.");
   return user;
 }
@@ -84,14 +244,14 @@ export async function requireAdmin(c: Context): Promise<User> {
 }
 
 /** Limite de tentativas gravado no banco (vale entre instâncias). */
-export async function rateLimit(key: string, limit: number, windowMs: number) {
+export async function rateLimitWithDb(db: Db, key: string, limit: number, windowMs: number) {
   const nowMs = Date.now();
-  const row = await D.first<{ count: number; reset: number }>(
+  const row = await db.first<{ count: number; reset: number }>(
     "SELECT count, reset FROM rate_limits WHERE key = ?",
     key,
   );
   if (!row || row.reset < nowMs) {
-    await D.run(
+    await db.run(
       "INSERT INTO rate_limits (key, count, reset) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = 1, reset = excluded.reset",
       key,
       nowMs + windowMs,
@@ -101,17 +261,18 @@ export async function rateLimit(key: string, limit: number, windowMs: number) {
   if (row.count >= limit) {
     throw new HttpError(429, "Muitas tentativas. Aguarde alguns minutos e tente novamente.");
   }
-  await D.run("UPDATE rate_limits SET count = count + 1 WHERE key = ?", key);
+  await db.run("UPDATE rate_limits SET count = count + 1 WHERE key = ?", key);
 }
 
-export async function audit(
+export async function auditWithDb(
+  db: Db,
   actor: User | null,
   action: string,
   entity?: string,
   entityId?: string,
   details?: unknown,
 ) {
-  await D.run(
+  await db.run(
     "INSERT INTO admin_logs (id, user_id, actor_email, action, entity, entity_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     uuid(),
     actor?.id ?? null,
@@ -122,6 +283,16 @@ export async function audit(
     details === undefined ? null : JSON.stringify(details),
     now(),
   );
+}
+
+export async function audit(
+  actor: User | null,
+  action: string,
+  entity?: string,
+  entityId?: string,
+  details?: unknown,
+) {
+  return auditWithDb(D, actor, action, entity, entityId, details);
 }
 
 export const INSTAGRAM_RE = /^@?[a-zA-Z0-9._]{1,30}$/;

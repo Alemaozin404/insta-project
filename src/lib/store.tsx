@@ -13,6 +13,7 @@ import { vary } from "./copy";
 import type { Bootstrap, Category, PackageItem } from "./types";
 import { Icon } from "@/components/icons";
 import { Modal, Button } from "@/components/ui";
+import { useChannel, type Channel } from "./channel";
 
 /* ---------------------------------- toasts --------------------------------- */
 
@@ -70,6 +71,7 @@ const AppCtx = createContext<AppState>({
 export const useApp = () => useContext(AppCtx);
 
 export function AppProvider({ children }: { children: ReactNode }) {
+  const { channel } = useChannel();
   const [boot, setBootState] = useState<Bootstrap | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -131,7 +133,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     inFlight.current = attempt;
     return attempt;
-  }, []);
+  }, [channel]);
 
   useEffect(() => {
     refreshRef.current = refresh;
@@ -280,10 +282,11 @@ const CartCtx = createContext<CartState>({
 export const useCart = () => useContext(CartCtx);
 
 const STORAGE_KEY = "postsallay_cart_v1";
+const storageKeyFor = (channel: Channel) => (channel === "tiktok" ? "postsallay_cart_tiktok_v1" : STORAGE_KEY);
 
-function readCart(): CartEntry[] {
+function readCart(key = STORAGE_KEY): CartEntry[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -297,16 +300,22 @@ function readCart(): CartEntry[] {
 }
 
 export function CartProvider({ children }: { children: ReactNode }) {
+  const { channel } = useChannel();
+  return <CartInner key={channel} channel={channel}>{children}</CartInner>;
+}
+
+function CartInner({ children, channel }: { children: ReactNode; channel: Channel }) {
   const { boot } = useApp();
   const toast = useToast();
-  const [entries, setEntries] = useState<CartEntry[]>(() => readCart());
+  const storageKey = storageKeyFor(channel);
+  const [entries, setEntries] = useState<CartEntry[]>(() => readCart(storageKey));
   const [recoveryCoupon, setRecoveryCoupon] = useState<CartCoupon | null>(null);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+      localStorage.setItem(storageKey, JSON.stringify(entries));
     } catch {}
-  }, [entries]);
+  }, [entries, storageKey]);
 
   const userId = boot?.user?.id ?? null;
   useEffect(() => {

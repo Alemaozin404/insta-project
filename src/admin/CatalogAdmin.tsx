@@ -47,6 +47,7 @@ type Category = {
   description: string | null;
   icon: string;
   active: boolean;
+  channel?: string;
   products: Product[];
 };
 
@@ -54,10 +55,12 @@ type CatalogData = { categories: Category[]; rules: { min_margin: number } };
 
 const ICONS = ["users", "heart", "play", "eye", "spark", "star", "zap", "crown"];
 
-export default function CatalogAdmin() {
+export default function CatalogAdmin({ channel = "instagram" }: { channel?: "instagram" | "tiktok" }) {
   const { data, loading, error, reload } = useAdminData<CatalogData>("/admin/catalog");
   const { save, busy } = useSaver();
   const toast = useToast();
+  const isTiktok = channel === "tiktok";
+  const categories = (data?.categories ?? []).filter((c) => (c.channel ?? "instagram") === channel);
 
   const [categoryModal, setCategoryModal] = useState<{ open: boolean; category?: Category }>({ open: false });
   const [productModal, setProductModal] = useState<{ open: boolean; product?: Product; categoryId?: string }>({
@@ -80,10 +83,14 @@ export default function CatalogAdmin() {
     <div className="space-y-5">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="eyebrow mb-2">Catálogo</p>
-          <h1 className="font-display text-2xl font-bold tracking-tight">Serviços e pacotes</h1>
+          <p className="eyebrow mb-2">{isTiktok ? "Catálogo TikTok" : "Catálogo"}</p>
+          <h1 className="font-display text-2xl font-bold tracking-tight">
+            {isTiktok ? "Serviços e pacotes TikTok" : "Serviços e pacotes"}
+          </h1>
           <p className="mt-1 text-xs text-mist">
-            Toda alteração é aplicada ao catálogo público imediatamente, sem republicar o site.
+            {isTiktok
+              ? "Categorias, serviços e pacotes exibidos apenas na aba TikTok. As alterações valem na hora."
+              : "Toda alteração é aplicada ao catálogo público imediatamente, sem republicar o site."}
           </p>
         </div>
         <div className="flex gap-2">
@@ -102,7 +109,7 @@ export default function CatalogAdmin() {
         <AdminLoading rows={5} />
       ) : (
         <>
-          {data.categories.length === 0 && (
+          {categories.length === 0 && (
             <AdminSection title="Nenhuma categoria" description="Crie a primeira categoria para montar o catálogo.">
               <Button onClick={() => setCategoryModal({ open: true })} icon="plus">
                 Criar categoria
@@ -110,7 +117,7 @@ export default function CatalogAdmin() {
             </AdminSection>
           )}
 
-          {data.categories.map((category) => {
+          {categories.map((category) => {
             const expanded = openCategories[category.id] ?? true;
             return (
               <AdminSection
@@ -282,7 +289,9 @@ export default function CatalogAdmin() {
           })}
 
           <Alert tone="info">
-            Os preços do catálogo público são calculados a partir destes valores e do desconto do plano do usuário.
+            {isTiktok
+              ? "Estes itens aparecem somente na aba TikTok. Preços, promoções e cupons do TikTok ficam separados do Instagram."
+              : "Os preços do catálogo público são calculados a partir destes valores e do desconto do plano do usuário."}{" "}
             Alterações são aplicadas na próxima atualização da página do cliente.
           </Alert>
         </>
@@ -291,6 +300,7 @@ export default function CatalogAdmin() {
       {categoryModal.open && (
         <CategoryEditor
           category={categoryModal.category}
+          channel={channel}
           onClose={() => setCategoryModal({ open: false })}
           onSaved={() => {
             setCategoryModal({ open: false });
@@ -377,10 +387,12 @@ export default function CatalogAdmin() {
 
 function CategoryEditor({
   category,
+  channel = "instagram",
   onClose,
   onSaved,
 }: {
   category?: Category;
+  channel?: "instagram" | "tiktok";
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -391,6 +403,7 @@ function CategoryEditor({
     description: category?.description ?? "",
     icon: category?.icon ?? "spark",
     active: category?.active ?? true,
+    channel: category?.channel ?? channel,
   });
 
   return (

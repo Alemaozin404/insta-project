@@ -2,11 +2,6 @@
 //
 // Criação e liberação de cupons são rotas administrativas (etapa 5). Aqui o
 // usuário só consulta o que recebeu e usa o código no checkout.
-//
-// A recompensa de nível (cupom sorteado a cada 10 níveis) está em
-// `grantLevelRewardCoupons`, emitida junto da escrita de XP na gamificação e
-// repetida aqui como backfill. O desbloqueio de cupons gerais liberados pela
-// administração depende só de XP e do perfil.
 
 import { now, uuid, type Db } from "./db";
 import { levelFor, xpToReach } from "../server/gamification-core";
@@ -27,13 +22,52 @@ export function setCouponsDb(db: Db) {
   D = db;
 }
 
+function normalizeChannel(value: unknown): "instagram" | "tiktok" {
+  return String(value ?? "").toLowerCase() === "tiktok" ? "tiktok" : "instagram";
+}
+
+async function totalXpWithDb(db: Db, userId: string): Promise<number> {
+  const row = await db.first<{ total: number }>(
+    `SELECT COALESCE(SUM(total),0) AS total FROM (
+       SELECT SUM(points) AS total FROM gamification_events WHERE user_id = ?
+       UNION ALL SELECT SUM(xp_awarded) AS total FROM gamification_achievements WHERE user_id = ?
+       UNION ALL SELECT SUM(xp_awarded) AS total FROM gamification_challenge_completions WHERE user_id = ?
+     )`,
+    userId,
+    userId,
+    userId,
+  );
+  return Number(row?.total ?? 0);
+}
+
+async function couponCounts(db: Db, couponId: string) {
+  const [uses, issued, redeemed, available] = await Promise.all([
+    db.first<{ count: number }>("SELECT COUNT(*) AS count FROM coupon_redemptions WHERE coupon_id = ?", couponId),
+    db.first<{ count: number }>("SELECT COUNT(*) AS count FROM coupon_grants WHERE coupon_id = ?", couponId),
+    db.first<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM coupon_grants WHERE coupon_id = ? AND status = 'redeemed'",
+      couponId,
+    ),
+    db.first<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM coupon_grants WHERE coupon_id = ? AND status = 'available'",
+      couponId,
+    ),
+  ]);
+  return {
+    uses: uses?.count ?? 0,
+    issued: issued?.count ?? 0,
+    redeemed: redeemed?.count ?? 0,
+    available: available?.count ?? 0,
+  };
+}
+
 /* --------------------- cupom de carrinho abandonado (2%) -------------------- */
 
-async function ensureCartCoupon(): Promise<CouponRow | null> {
-  const existing = await D.first<CouponRow>("SELECT * FROM coupons WHERE UPPER(code) = ?", CART_COUPON_CODE);
+async function ensureCartCouponWithDb(db: Db): Promise<CouponRow | null> {
+  const existing = await db.first<CouponRow>("SELECT * FROM coupons WHERE UPPER(code) = ?", CART_COUPON_CODE);
   if (existing) return existing;
   const t = now();
-  await D.run(
+  await db.run(
     `INSERT OR IGNORE INTO coupons
        (id, code, type, value, max_uses, max_uses_per_user, min_purchase_cents, eligible,
         requires_approval, first_purchase_only, status, description, campaign_name, benefit_type,
@@ -46,7 +80,7 @@ async function ensureCartCoupon(): Promise<CouponRow | null> {
     t,
     t,
   );
-  return D.first<CouponRow>("SELECT * FROM coupons WHERE UPPER(code) = ?", CART_COUPON_CODE);
+  return db.first<CouponRow>("SELECT * FROM coupons WHERE UPPER(code) = ?", CART_COUPON_CODE);
 }
 
 type CartRecovery = {
@@ -55,18 +89,14 @@ type CartRecovery = {
   coupon: { code: string; value: number; description: string | null } | null;
 };
 
-/**
- * Libera o cupom de 2% quando o carrinho está parado há mais de dois dias.
- * Cada usuário recebe uma única vez: a concessão existente nunca é recriada.
- */
-async function cartRecoveryFor(userId: string, startedAt: string | null): Promise<CartRecovery> {
-  const coupon = await ensureCartCoupon();
+async function cartRecoveryForWithDb(db: Db, userId: string, startedAt: string | null): Promise<CartRecovery> {
+  const coupon = await ensureCartCouponWithDb(db);
   const hours = cartIdleHours(startedAt);
   if (!coupon) return { hours, unlocked: false, coupon: null };
 
   const usable =
     ["active", "available", "released"].includes(coupon.status) && !coupon.canceled_at && !coupon.suspended_at;
-  const grant = await D.first<{ status: string }>(
+  const grant = await db.first<{ status: string }>(
     "SELECT status FROM coupon_grants WHERE coupon_id = ? AND user_id = ?",
     coupon.id,
     userId,
@@ -80,7 +110,7 @@ async function cartRecoveryFor(userId: string, startedAt: string | null): Promis
     return { hours, unlocked: false, coupon: available };
   }
 
-  await D.run(
+  await db.run(
     "INSERT OR IGNORE INTO coupon_grants (id, coupon_id, user_id, status, issued_at) VALUES (?, ?, ?, 'available', ?)",
     uuid(),
     coupon.id,
@@ -96,37 +126,26 @@ async function cartRecoveryFor(userId: string, startedAt: string | null): Promis
 
 /* ------------------- cupons gerais liberados por nível -------------------- */
 
-async function totalXpFor(userId: string): Promise<number> {
-  const row = await D.first<{ total: number }>(
-    `SELECT COALESCE(SUM(total),0) AS total FROM (
-       SELECT SUM(points) AS total FROM gamification_events WHERE user_id = ?
-       UNION ALL SELECT SUM(xp_awarded) AS total FROM gamification_achievements WHERE user_id = ?
-       UNION ALL SELECT SUM(xp_awarded) AS total FROM gamification_challenge_completions WHERE user_id = ?
-     )`,
-    userId,
-    userId,
-    userId,
-  );
-  return row?.total ?? 0;
-}
-
-/**
- * Libera automaticamente, na consulta do usuário, os cupons gerais cujo nível
- * mínimo ele já atingiu. Quem chega ao nível depois também recebe.
- */
-export async function grantLevelCoupons(userId: string): Promise<void> {
-  const coupons = await D.all<CouponRow>(
-    "SELECT * FROM coupons WHERE status = 'released' AND distribution = 'general'",
+export async function grantLevelCouponsWithDb(
+  db: Db,
+  userId: string,
+  channel: "instagram" | "tiktok" = "instagram",
+): Promise<void> {
+  const coupons = await db.all<CouponRow>(
+    `SELECT * FROM coupons
+      WHERE status = 'released' AND distribution = 'general'
+        AND (COALESCE(channel, 'instagram') = ? OR channel = 'all')`,
+    channel,
   );
   if (coupons.length === 0) return;
 
-  const profile = await D.first<{ name: string | null; instagram: string | null; status: string }>(
+  const profile = await db.first<{ name: string | null; instagram: string | null; status: string }>(
     "SELECT name, instagram, status FROM profiles WHERE id = ?",
     userId,
   );
   if (!profile || profile.status !== "active") return;
 
-  const hasActiveSub = !!(await D.first(
+  const hasActiveSub = !!(await db.first(
     "SELECT 1 AS ok FROM subscriptions WHERE user_id = ? AND status = 'active' AND (current_period_end IS NULL OR current_period_end > ?) LIMIT 1",
     userId,
     now(),
@@ -134,7 +153,7 @@ export async function grantLevelCoupons(userId: string): Promise<void> {
 
   let xpCache: number | null = null;
   for (const coupon of coupons) {
-    const already = await D.first("SELECT id FROM coupon_grants WHERE coupon_id = ? AND user_id = ?", coupon.id, userId);
+    const already = await db.first("SELECT id FROM coupon_grants WHERE coupon_id = ? AND user_id = ?", coupon.id, userId);
     if (already) continue;
     if (coupon.canceled_at || coupon.suspended_at) continue;
     if (coupon.ends_at && coupon.ends_at < now()) continue;
@@ -148,7 +167,7 @@ export async function grantLevelCoupons(userId: string): Promise<void> {
     const minLevel = Math.max(1, Number(elig.minLevel) || 1);
     const minXp = Math.max(0, Number(elig.minXp) || 0);
     const threshold = Math.max(minXp, xpToReach(minLevel));
-    if (xpCache === null) xpCache = await totalXpFor(userId);
+    if (xpCache === null) xpCache = await totalXpWithDb(db, userId);
     if (xpCache < threshold) continue;
 
     if (elig.requiresProfile) {
@@ -159,7 +178,7 @@ export async function grantLevelCoupons(userId: string): Promise<void> {
     if (coupon.eligible === "subscribers" && !hasActiveSub) continue;
     if (coupon.eligible === "non_subscribers" && hasActiveSub) continue;
     if (coupon.required_plan_id) {
-      const onPlan = await D.first(
+      const onPlan = await db.first(
         "SELECT 1 AS ok FROM subscriptions WHERE user_id = ? AND plan_id = ? AND status = 'active' AND (current_period_end IS NULL OR current_period_end > ?) LIMIT 1",
         userId,
         coupon.required_plan_id,
@@ -168,7 +187,7 @@ export async function grantLevelCoupons(userId: string): Promise<void> {
       if (!onPlan) continue;
     }
     if (coupon.first_purchase_only) {
-      const bought = await D.first(
+      const bought = await db.first(
         "SELECT 1 AS ok FROM orders WHERE user_id = ? AND status NOT IN ('cancelled','refunded') LIMIT 1",
         userId,
       );
@@ -176,11 +195,11 @@ export async function grantLevelCoupons(userId: string): Promise<void> {
     }
 
     if (coupon.max_uses !== null) {
-      const counts = await couponCounts(coupon.id);
+      const counts = await couponCounts(db, coupon.id);
       if (remainingIssues(coupon, counts) === 0) continue;
     }
 
-    await D.run(
+    await db.run(
       "INSERT OR IGNORE INTO coupon_grants (id, coupon_id, user_id, status, issued_at) VALUES (?, ?, ?, 'available', ?)",
       uuid(),
       coupon.id,
@@ -192,19 +211,14 @@ export async function grantLevelCoupons(userId: string): Promise<void> {
 
 /* --------------- recompensa de nível: cupom sorteado a cada 10 níveis --------------- */
 
-/**
- * Cada 10 níveis alcançados libera um cupom aleatório (comum 5%, raro 10%, épico 15%).
- * O marco fica registrado em coupon_grants.milestone_level e nunca é concedido de novo.
- * O cupom tem validade (LEVEL_REWARD_VALID_DAYS); depois disso ele não pode ser usado.
- */
-export async function grantLevelRewardCoupons(userId: string): Promise<void> {
-  const level = levelFor(await totalXpFor(userId)).level;
+export async function grantLevelRewardCouponsWithDb(db: Db, userId: string): Promise<void> {
+  const level = levelFor(await totalXpWithDb(db, userId)).level;
   const milestones = Math.floor(level / LEVEL_REWARD_EVERY);
   if (milestones <= 0) return;
 
   const issued = new Set(
     (
-      await D.all<{ milestone_level: number }>(
+      await db.all<{ milestone_level: number }>(
         "SELECT milestone_level FROM coupon_grants WHERE user_id = ? AND milestone_level IS NOT NULL",
         userId,
       )
@@ -220,7 +234,7 @@ export async function grantLevelRewardCoupons(userId: string): Promise<void> {
     const couponId = uuid();
     const code = `NV${milestone}-${tier.rarity.toUpperCase()}-${couponId.slice(0, 4).toUpperCase()}`;
 
-    await D.run(
+    await db.run(
       `INSERT OR IGNORE INTO coupons
          (id, code, type, value, max_uses, max_uses_per_user, min_purchase_cents, eligible,
           requires_approval, first_purchase_only, status, description, campaign_name, benefit_type,
@@ -236,7 +250,7 @@ export async function grantLevelRewardCoupons(userId: string): Promise<void> {
       t,
       expiresAt,
     );
-    const granted = await D.run(
+    const granted = await db.run(
       "INSERT OR IGNORE INTO coupon_grants (id, coupon_id, user_id, status, issued_at, milestone_level) VALUES (?, ?, ?, 'available', ?, ?)",
       uuid(),
       couponId,
@@ -244,60 +258,44 @@ export async function grantLevelRewardCoupons(userId: string): Promise<void> {
       t,
       milestone,
     );
-    // Sem a concessão o cupom fica órfão: apaga para não sujar a central.
-    if (granted.changes === 0) await D.run("DELETE FROM coupons WHERE id = ?", couponId);
+    if (granted.changes === 0) await db.run("DELETE FROM coupons WHERE id = ?", couponId);
   }
-}
-
-async function couponCounts(couponId: string) {
-  const [uses, issued, redeemed, available] = await Promise.all([
-    D.first<{ count: number }>("SELECT COUNT(*) AS count FROM coupon_redemptions WHERE coupon_id = ?", couponId),
-    D.first<{ count: number }>("SELECT COUNT(*) AS count FROM coupon_grants WHERE coupon_id = ?", couponId),
-    D.first<{ count: number }>(
-      "SELECT COUNT(*) AS count FROM coupon_grants WHERE coupon_id = ? AND status = 'redeemed'",
-      couponId,
-    ),
-    D.first<{ count: number }>(
-      "SELECT COUNT(*) AS count FROM coupon_grants WHERE coupon_id = ? AND status = 'available'",
-      couponId,
-    ),
-  ]);
-  return {
-    uses: uses?.count ?? 0,
-    issued: issued?.count ?? 0,
-    redeemed: redeemed?.count ?? 0,
-    available: available?.count ?? 0,
-  };
 }
 
 /* -------------------------------- usuário --------------------------------- */
 
-export async function couponsMine(userId: string) {
-  await grantLevelCoupons(userId);
-  // Só backfill: a emissão normal acontece junto da escrita de XP, na gamificação.
-  await grantLevelRewardCoupons(userId);
-  const cartActivity = await D.first<{ started_at: string }>(
+export async function couponsMineWithDb(
+  db: Db,
+  userId: string,
+  channel: "instagram" | "tiktok" = "instagram",
+) {
+  await grantLevelCouponsWithDb(db, userId, channel);
+  await grantLevelRewardCouponsWithDb(db, userId);
+  const cartActivity = await db.first<{ started_at: string }>(
     "SELECT started_at FROM cart_activity WHERE user_id = ?",
     userId,
   );
-  if (cartActivity) await cartRecoveryFor(userId, cartActivity.started_at);
+  if (cartActivity) await cartRecoveryForWithDb(db, userId, cartActivity.started_at);
 
-  const rows = await D.all<any>(
+  const rows = await db.all<any>(
     `SELECT g.id AS grant_id, g.status AS grant_status, g.issued_at, g.redeemed_at,
             c.id, c.code, c.type, c.value, c.description, c.starts_at, c.ends_at, c.max_uses_per_user,
             c.min_purchase_cents, c.category_id, c.required_plan_id, c.eligible, c.requires_approval,
             c.status, c.campaign_name, c.benefit_type, c.special_benefit, c.distribution, c.rarity,
             c.canceled_at, c.suspended_at, c.released_at
        FROM coupon_grants g JOIN coupons c ON c.id = g.coupon_id
-      WHERE g.user_id = ? ORDER BY g.issued_at DESC`,
+      WHERE g.user_id = ?
+        AND (COALESCE(c.channel, 'instagram') = ? OR c.channel = 'all')
+      ORDER BY g.issued_at DESC`,
     userId,
+    channel,
   );
 
   const coupons = [];
   for (const row of rows) {
     const coupon = row as CouponRow;
     const redemptions =
-      (await D.first<{ count: number }>(
+      (await db.first<{ count: number }>(
         "SELECT COUNT(*) AS count FROM coupon_redemptions WHERE coupon_id = ? AND user_id = ?",
         row.id,
         userId,
@@ -323,7 +321,7 @@ export async function couponsMine(userId: string) {
     });
   }
 
-  const history = await D.all<any>(
+  const history = await db.all<any>(
     `SELECT r.created_at, r.discount_cents, c.code, o.code AS order_code
        FROM coupon_redemptions r JOIN coupons c ON c.id = r.coupon_id
        LEFT JOIN orders o ON o.id = r.order_id
@@ -342,34 +340,47 @@ export async function couponsMine(userId: string) {
   };
 }
 
-/**
- * Sinal do carrinho: registra desde quando o usuário tem itens e libera o
- * cupom de 2% quando o carrinho fica parado por mais de dois dias.
- */
-export async function cartTouch(userId: string, active: boolean) {
-  // A data de início é sempre do servidor; qualquer data do cliente é ignorada.
+export async function cartTouchWithDb(db: Db, userId: string, active: boolean) {
   if (!active) {
-    await D.run("DELETE FROM cart_activity WHERE user_id = ?", userId);
+    await db.run("DELETE FROM cart_activity WHERE user_id = ?", userId);
     return { ok: true, hours: 0, unlocked: false, coupon: null };
   }
 
-  let activity = await D.first<{ started_at: string }>(
+  let activity = await db.first<{ started_at: string }>(
     "SELECT started_at FROM cart_activity WHERE user_id = ?",
     userId,
   );
   if (!activity) {
     const t = now();
-    await D.run(
+    await db.run(
       "INSERT OR IGNORE INTO cart_activity (user_id, started_at, updated_at) VALUES (?, ?, ?)",
       userId,
       t,
       t,
     );
-    activity = await D.first<{ started_at: string }>("SELECT started_at FROM cart_activity WHERE user_id = ?", userId);
+    activity = await db.first<{ started_at: string }>("SELECT started_at FROM cart_activity WHERE user_id = ?", userId);
   } else {
-    await D.run("UPDATE cart_activity SET updated_at = ? WHERE user_id = ?", now(), userId);
+    await db.run("UPDATE cart_activity SET updated_at = ? WHERE user_id = ?", now(), userId);
   }
 
-  const recovery = await cartRecoveryFor(userId, activity?.started_at ?? null);
+  const recovery = await cartRecoveryForWithDb(db, userId, activity?.started_at ?? null);
   return { ok: true, ...recovery };
+}
+
+/* --------- compatibilidade com chamadas antigas (gamification.ts) --------- */
+
+export async function grantLevelCoupons(userId: string): Promise<void> {
+  return grantLevelCouponsWithDb(D, userId);
+}
+
+export async function grantLevelRewardCoupons(userId: string): Promise<void> {
+  return grantLevelRewardCouponsWithDb(D, userId);
+}
+
+export async function couponsMine(userId: string) {
+  return couponsMineWithDb(D, userId);
+}
+
+export async function cartTouch(userId: string, active: boolean) {
+  return cartTouchWithDb(D, userId, active);
 }

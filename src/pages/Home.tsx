@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { Link, useNavigate, useOutletContext } from "react-router-dom";
 import { useApp, useCart, useToast } from "@/lib/store";
 import { includedTax, money } from "@/lib/api";
-import { Icon } from "@/components/icons";
+import { Icon, InstagramIcon, TikTokIcon } from "@/components/icons";
+import { useChannel } from "@/lib/channel";
 import { Button, SectionHead, Skeleton } from "@/components/ui";
 
 export default function Home() {
@@ -10,6 +11,14 @@ export default function Home() {
   const { add } = useCart();
   const { openCart } = useOutletContext<{ openCart: () => void }>();
   const toast = useToast();
+  const navigate = useNavigate();
+  const { isTiktok, setChannel } = useChannel();
+
+  const switchChannel = (next: "instagram" | "tiktok") => {
+    setChannel(next);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (window.location.pathname === "/tiktok") navigate("/");
+  };
 
   const [activeCategory, setActiveCategory] = useState(0);
   const categories = boot?.catalog ?? [];
@@ -26,7 +35,9 @@ export default function Home() {
         <div className="container-x relative">
           <h1 className="display hero-title-gradient text-[2.6rem] leading-[0.92] sm:text-6xl">postsallay</h1>
           <p className="mt-6 max-w-xl text-[0.95rem] leading-relaxed text-white/70 sm:text-base">
-            Serviços para Instagram com entrega rápida e segura. A plataforma completa está disponível quando o backend estiver conectado.
+            {isTiktok
+              ? "Serviços para TikTok com entrega rápida e segura. A plataforma completa está disponível quando o backend estiver conectado."
+              : "Serviços para Instagram com entrega rápida e segura. A plataforma completa está disponível quando o backend estiver conectado."}
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <Link to="/catalogo" className="btn btn-primary btn-lg">EXPLORAR CATÁLOGO</Link>
@@ -61,25 +72,40 @@ export default function Home() {
 
         <div className="container-x relative grid items-center gap-12 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
           <div>
+            {!isTiktok ? (
+              <button type="button" onClick={() => switchChannel("tiktok")} className="tt-cta mb-5">
+                <TikTokIcon className="h-4 w-4" />
+                ENTRAR NA ABA TIKTOK
+                <Icon name="arrowRight" className="h-4 w-4" />
+              </button>
+            ) : (
+              <button type="button" onClick={() => switchChannel("instagram")} className="tt-switch tt-switch-on mb-5">
+                <InstagramIcon className="h-4 w-4" />
+                Voltar para a aba Instagram
+              </button>
+            )}
+
             <div className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/5 px-3.5 py-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-white/75 backdrop-blur">
               <span className="relative flex h-1.5 w-1.5">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#5ee7b0] opacity-70" />
                 <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#5ee7b0]" />
               </span>
-              {settings.heroEyebrow || "SERVIÇOS PARA INSTAGRAM"}
+              {isTiktok ? "SERVIÇOS PARA TIKTOK" : settings.heroEyebrow || "SERVIÇOS PARA INSTAGRAM"}
             </div>
 
             <h1 className="display hero-title-gradient mt-6 text-[2.2rem] leading-[0.92] sm:text-5xl lg:text-[4.2rem]">
-              {settings.heroTitle}
+              {isTiktok ? "IMPULSIONE SUA PRESENÇA NO TIKTOK." : settings.heroTitle}
             </h1>
 
             <p className="mt-6 max-w-xl text-[0.95rem] leading-relaxed text-white/70 sm:text-base">
-              {settings.heroSubtitle}
+              {isTiktok
+                ? "Serviços para seguidores, curtidas e visualizações no TikTok, com preços, ofertas e cupons exclusivos da aba TikTok."
+                : settings.heroSubtitle}
             </p>
 
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link to="/catalogo" className="btn btn-primary btn-lg">
-                {settings.heroPrimaryLabel || "EXPLORAR CATÁLOGO"}
+                {isTiktok ? "EXPLORAR CATÁLOGO TIKTOK" : settings.heroPrimaryLabel || "EXPLORAR CATÁLOGO"}
                 <Icon name="arrowRight" className="h-4 w-4" />
               </Link>
               <Link to="/planos" className="btn btn-ghost btn-lg">
@@ -164,9 +190,12 @@ export default function Home() {
                         </span>
                       </span>
                       <span className="text-right">
-                        {pkg.discountPercent > 0 && (
-                          <span className="mr-2 text-[0.65rem] text-mist line-through">{pkg.basePrice}</span>
-                        )}
+                        {(() => {
+                          const oldPriceCents = Math.max(pkg.originalPriceCents ?? 0, pkg.basePriceCents);
+                          return oldPriceCents > pkg.priceCents ? (
+                            <span className="mr-2 text-[0.65rem] text-mist line-through">{money(oldPriceCents)}</span>
+                          ) : null;
+                        })()}
                         <span className="font-display text-[0.82rem] font-bold">{pkg.price}</span>
                         {includedTax(pkg.priceCents, boot.pricing.taxesPercent) > 0 && (
                           <span className="mt-0.5 block text-[0.55rem] font-normal text-mist">
@@ -209,13 +238,17 @@ export default function Home() {
       {/* -------------------------------- services -------------------------------- */}
       <section id="servicos" className="container-x py-16 sm:py-24">
         <SectionHead
-          eyebrow="Catálogo"
+          eyebrow={isTiktok ? "Catálogo TikTok" : "Catálogo"}
           title={
             <>
               Escolha o que <span className="grad-text">impulsionar</span>
             </>
           }
-          description="Pacotes organizados por objetivo, com preços atualizados em tempo real e desconto automático para assinantes."
+          description={
+            isTiktok
+              ? "Pacotes exclusivos para TikTok, com preços próprios, ofertas e cupons da aba TikTok."
+              : "Pacotes organizados por objetivo, com preços atualizados em tempo real e desconto automático para assinantes."
+          }
           action={
             <Link to="/catalogo" className="btn btn-ghost btn-sm shrink-0">
               Ver todos os pacotes <Icon name="arrowUpRight" className="h-3.5 w-3.5" />
@@ -261,7 +294,11 @@ export default function Home() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
             { icon: "shield", title: "Preço calculado no servidor", text: "Cupons, descontos e totais são recalculados na confirmação. Nada depende do navegador." },
-            { icon: "at", title: "Instagram obrigatório", text: "Todo pedido exige um @ válido, com regras contra alterações abusivas." },
+            {
+              icon: "at",
+              title: isTiktok ? "TikTok obrigatório" : "Instagram obrigatório",
+              text: "Todo pedido exige um @ válido, com regras contra alterações abusivas.",
+            },
             { icon: "box", title: "Pedido rastreável", text: "Cada pedido recebe um código único, data e histórico de status." },
             { icon: "clock", title: "Atendimento humano", text: "Você é levado ao WhatsApp comercial com todos os dados do pedido preenchidos." },
           ].map((item, i) => (
@@ -347,7 +384,11 @@ export default function Home() {
               Ofertas em <span className="grad-text">destaque</span>
             </>
           }
-          description="Campanhas ativas no momento, criadas pela administração da plataforma."
+          description={
+            isTiktok
+              ? "Ofertas e campanhas ativas da aba TikTok."
+              : "Campanhas ativas no momento, criadas pela administração da plataforma."
+          }
         />
 
         {boot.promotions.length === 0 ? (

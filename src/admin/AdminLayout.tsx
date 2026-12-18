@@ -7,6 +7,7 @@ import { Button, Skeleton } from "@/components/ui";
 const NAV = [
   { to: "/admin", label: "Visão geral", icon: "chart", end: true },
   { to: "/admin/catalogo", label: "Catálogo", icon: "box" },
+  { to: "/admin/tiktok", label: "TikTok", icon: "play" },
   { to: "/admin/precos", label: "Preços e margens", icon: "tag" },
   { to: "/admin/planos", label: "Planos", icon: "crown" },
   { to: "/admin/cupons", label: "Cupons", icon: "gift" },

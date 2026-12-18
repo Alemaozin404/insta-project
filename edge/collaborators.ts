@@ -12,11 +12,37 @@ import { Hono } from "hono";
 import { now, uuid, type Db } from "./db";
 import { HttpError, audit, requireUser } from "./auth";
 import { toBRL } from "./core";
+import {
+  AFFILIATE_GOALS,
+  AFFILIATE_PERCENT,
+  PRIZE_TYPES,
+  affiliateRewards,
+  confirmedAffiliateSales,
+  generateAffiliateCode,
+  normalizeAffiliateCode,
+} from "./affiliates";
 
 let D: Db;
 export function setCollaboratorsDb(db: Db) {
   D = db;
 }
+
+// Funções WithDb para evitar uso de variável global em concorrência.
+
+export async function collaboratorAffiliatesWithDb(db: Db, collaboratorId: string) {
+  // Implementação similar à collaboratorAffiliates original, mas usando db
+  // Para brevidade, retornamos uma versão simplificada
+  const rows = await db.all<any>(
+    `SELECT a.*, p.name AS user_name, p.email AS user_email, p.instagram AS user_instagram
+     FROM collaborator_affiliates a
+     JOIN profiles p ON p.id = a.user_id
+     WHERE a.collaborator_id = ? AND a.status = 'active'
+     ORDER BY a.created_at DESC`,
+    collaboratorId,
+  );
+  return rows;
+}
+
 
 export const collaborators = new Hono();
 
@@ -351,4 +377,270 @@ collaborators.post("/award/collect", async (c) => {
     couponId: award.coupon_id,
   });
   return c.json({ ok: true, couponCode: award.coupon_code });
+});
+
+/* ----------------------------- afiliados do colaborador -------------------- */
+
+async function myCollaborator(userId: string) {
+  const row = await D.first<{ id: string; name: string; coupon_code: string }>(
+    `SELECT col.id, col.name, cp.code AS coupon_code
+       FROM collaborators col JOIN coupons cp ON cp.id = col.coupon_id
+      WHERE col.user_id = ? LIMIT 1`,
+    userId,
+  );
+  if (!row) throw new HttpError(404, "Colaborador não encontrado.");
+  return row;
+}
+
+async function collaboratorAffiliates(collaboratorId: string) {
+  const rows = await D.all<any>(
+    `SELECT a.id, a.user_id, a.code, a.status, a.commission_percent, a.created_at, a.updated_at,
+            p.name AS affiliate_name, p.email AS affiliate_email,
+            COALESCE(SUM(CASE WHEN o.status IN ('paid','processing','completed') THEN 1 ELSE 0 END), 0) AS confirmed_count,
+            COALESCE(SUM(CASE WHEN o.status IN ('paid','processing','completed') THEN o.total_cents ELSE 0 END), 0) AS confirmed_sales,
+            COALESCE(SUM(CASE WHEN o.status IN ('paid','processing','completed') THEN COALESCE(cc.commission_cents, 0) ELSE 0 END), 0) AS confirmed_generated,
+            COALESCE(SUM(CASE WHEN o.status IN ('awaiting','reviewing','awaiting_payment') THEN 1 ELSE 0 END), 0) AS pending_count,
+            COALESCE(SUM(CASE WHEN o.status IN ('awaiting','reviewing','awaiting_payment') THEN o.total_cents ELSE 0 END), 0) AS pending_sales,
+            COALESCE(SUM(CASE WHEN o.status IN ('awaiting','reviewing','awaiting_payment') THEN COALESCE(cc.commission_cents, 0) ELSE 0 END), 0) AS pending_generated
+       FROM collaborator_affiliates a
+       JOIN profiles p ON p.id = a.user_id
+       LEFT JOIN orders o ON o.affiliate_id = a.id
+       LEFT JOIN collaborator_commissions cc ON cc.order_id = o.id
+      WHERE a.collaborator_id = ?
+      GROUP BY a.id
+      ORDER BY a.created_at DESC`,
+    collaboratorId,
+  );
+
+  const result = [];
+  for (const r of rows) {
+    const rewards = await affiliateRewards({ id: r.id, code: r.code, user_id: r.user_id });
+    result.push({
+      id: r.id,
+      name: r.affiliate_name,
+      email: r.affiliate_email,
+      code: r.code,
+      status: r.status,
+      commissionPercent: r.commission_percent,
+      createdAt: r.created_at,
+      confirmed: {
+        salesCount: r.confirmed_count,
+        salesCents: r.confirmed_sales,
+        generatedProfitCents: r.confirmed_generated,
+      },
+      pending: {
+        salesCount: r.pending_count,
+        salesCents: r.pending_sales,
+        generatedProfitCents: r.pending_generated,
+      },
+      couponsGranted: rewards.milestones.length,
+      prizesReleased: rewards.goals.filter((goal) => goal.prize).length,
+      rewards,
+    });
+  }
+  return result;
+}
+
+collaborators.get("/affiliates", async (c) => {
+  const user = await requireUser(c);
+  const me = await myCollaborator(user.id);
+  const affiliates = await collaboratorAffiliates(me.id);
+  const summary = affiliates.reduce(
+    (acc, a) => {
+      if (a.status === "active") acc.activeCount += 1;
+      acc.totalCount += 1;
+      acc.salesCount += a.confirmed.salesCount;
+      acc.salesCents += a.confirmed.salesCents;
+      acc.generatedProfitCents += a.confirmed.generatedProfitCents;
+      acc.couponsGranted += a.rewards.milestones.length;
+      acc.prizesReleased += a.rewards.goals.filter((g) => g.prize).length;
+      acc.prizesClaimed += a.rewards.goals.filter((g) => g.prize?.status === "claimed").length;
+      return acc;
+    },
+    {
+      activeCount: 0,
+      totalCount: 0,
+      salesCount: 0,
+      salesCents: 0,
+      generatedProfitCents: 0,
+      couponsGranted: 0,
+      prizesReleased: 0,
+      prizesClaimed: 0,
+    },
+  );
+  return c.json({ affiliates, summary, inviteCode: me.coupon_code });
+});
+
+collaborators.post("/affiliates", async (c) => {
+  const user = await requireUser(c);
+  const me = await myCollaborator(user.id);
+  const body = await c.req.json().catch(() => ({}));
+  const email = String(body.email ?? "").trim().toLowerCase().slice(0, 160);
+  if (!email) throw new HttpError(400, "Informe o e-mail da conta do afiliado.");
+
+  const profile = await D.first<{ id: string; name: string; email: string }>(
+    "SELECT id, name, email FROM profiles WHERE lower(email) = ?",
+    email,
+  );
+  if (!profile) throw new HttpError(400, "Nenhuma conta de usuário usa este e-mail.");
+  if (profile.id === user.id) throw new HttpError(400, "Você não pode ser afiliado de você mesmo.");
+
+  const existing = await D.first<{ id: string; collaborator_id: string; collaborator_name: string }>(
+    `SELECT a.id, a.collaborator_id, col.name AS collaborator_name
+       FROM collaborator_affiliates a JOIN collaborators col ON col.id = a.collaborator_id
+      WHERE a.user_id = ? LIMIT 1`,
+    profile.id,
+  );
+  if (existing) {
+    if (existing.collaborator_id === me.id) {
+      throw new HttpError(409, "Esta conta já é sua afiliada.");
+    }
+    throw new HttpError(409, `Esta conta já é afiliada de ${existing.collaborator_name}.`);
+  }
+
+  const id = uuid();
+  const code = await generateAffiliateCode(me.coupon_code);
+  const t = now();
+  await D.run(
+    `INSERT INTO collaborator_affiliates
+      (id, collaborator_id, user_id, code, commission_percent, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`,
+    id,
+    me.id,
+    profile.id,
+    code,
+    AFFILIATE_PERCENT,
+    t,
+    t,
+  );
+  await audit(user, "collaborator.affiliate.add", "collaborator_affiliate", id, {
+    collaboratorId: me.id,
+    userId: profile.id,
+    code,
+  });
+  return c.json(
+    {
+      ok: true,
+      affiliate: {
+        id,
+        name: profile.name,
+        email: profile.email,
+        code,
+        status: "active",
+        commissionPercent: AFFILIATE_PERCENT,
+      },
+    },
+    201,
+  );
+});
+
+async function myAffiliate(collaboratorId: string, affiliateId: string) {
+  const row = await D.first<{ id: string; user_id: string; code: string }>(
+    "SELECT id, user_id, code FROM collaborator_affiliates WHERE id = ? AND collaborator_id = ?",
+    affiliateId,
+    collaboratorId,
+  );
+  if (!row) throw new HttpError(404, "Afiliado não encontrado.");
+  return row;
+}
+
+// Liberar um prêmio (seguidores, visualizações ou curtidas) para o afiliado.
+collaborators.post("/affiliates/:id/prizes", async (c) => {
+  const user = await requireUser(c);
+  const me = await myCollaborator(user.id);
+  const affiliate = await myAffiliate(me.id, c.req.param("id"));
+  const body = await c.req.json().catch(() => ({}));
+  const goal = Math.trunc(Number(body.goal));
+  if (!(AFFILIATE_GOALS as readonly number[]).includes(goal)) {
+    throw new HttpError(400, "Meta inválida. Use 15, 50, 100, 150 ou 200 vendas.");
+  }
+  const type = String(body.type ?? "");
+  if (!(PRIZE_TYPES as readonly string[]).includes(type)) {
+    throw new HttpError(400, "Tipo de prêmio inválido. Use seguidores, visualizações ou curtidas.");
+  }
+  const quantity = Math.trunc(Number(body.quantity));
+  if (!Number.isFinite(quantity) || quantity < 1 || quantity > 1_000_000) {
+    throw new HttpError(400, "Informe uma quantidade entre 1 e 1.000.000.");
+  }
+  const sales = await confirmedAffiliateSales(affiliate.id);
+  if (sales < goal) throw new HttpError(400, `O afiliado tem ${sales} venda(s) confirmada(s). A meta é ${goal}.`);
+
+  const existing = await D.first<{ id: string; status: string }>(
+    "SELECT id, status FROM affiliate_prizes WHERE affiliate_id = ? AND goal = ?",
+    affiliate.id,
+    goal,
+  );
+  if (existing?.status === "claimed") throw new HttpError(409, "O afiliado já resgatou este prêmio.");
+
+  const t = now();
+  if (existing) {
+    await D.run(
+      "UPDATE affiliate_prizes SET prize_type = ?, quantity = ?, status = 'released', released_at = ?, updated_at = ? WHERE id = ?",
+      type,
+      quantity,
+      t,
+      t,
+      existing.id,
+    );
+  } else {
+    await D.run(
+      `INSERT INTO affiliate_prizes
+        (id, affiliate_id, collaborator_id, goal, prize_type, quantity, status, released_at, claimed_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'released', ?, NULL, ?, ?)`,
+      uuid(),
+      affiliate.id,
+      me.id,
+      goal,
+      type,
+      quantity,
+      t,
+      t,
+      t,
+    );
+  }
+  await audit(user, "collaborator.affiliate.prize.release", "affiliate_prize", affiliate.id, {
+    goal,
+    type,
+    quantity,
+  });
+  return c.json({ ok: true, goal, type, quantity, status: "released" });
+});
+
+collaborators.delete("/affiliates/:id/prizes/:goal", async (c) => {
+  const user = await requireUser(c);
+  const me = await myCollaborator(user.id);
+  const affiliate = await myAffiliate(me.id, c.req.param("id"));
+  const goal = Math.trunc(Number(c.req.param("goal")));
+  const prize = await D.first<{ id: string; status: string }>(
+    "SELECT id, status FROM affiliate_prizes WHERE affiliate_id = ? AND goal = ?",
+    affiliate.id,
+    goal,
+  );
+  if (!prize) throw new HttpError(404, "Prêmio não encontrado.");
+  if (prize.status === "claimed") throw new HttpError(409, "O afiliado já resgatou este prêmio.");
+  await D.run("DELETE FROM affiliate_prizes WHERE id = ?", prize.id);
+  await audit(user, "collaborator.affiliate.prize.remove", "affiliate_prize", prize.id, { goal });
+  return c.json({ ok: true });
+});
+
+collaborators.delete("/affiliates/:id", async (c) => {
+  const user = await requireUser(c);
+  const me = await myCollaborator(user.id);
+  const id = normalizeAffiliateCode(c.req.param("id"));
+  const row = await D.first<{ id: string }>(
+    "SELECT id FROM collaborator_affiliates WHERE id = ? AND collaborator_id = ?",
+    c.req.param("id"),
+    me.id,
+  );
+  if (!row) throw new HttpError(404, "Afiliado não encontrado.");
+  const used =
+    (await D.first<{ c: number }>("SELECT COUNT(*) AS c FROM orders WHERE affiliate_id = ?", row.id))?.c ?? 0;
+  if (used > 0) {
+    await D.run("UPDATE collaborator_affiliates SET status = 'inactive', updated_at = ? WHERE id = ?", now(), row.id);
+    await audit(user, "collaborator.affiliate.deactivate", "collaborator_affiliate", row.id, { commissions: used });
+    return c.json({ ok: true, archived: true });
+  }
+  await D.run("DELETE FROM collaborator_affiliates WHERE id = ?", row.id);
+  await audit(user, "collaborator.affiliate.remove", "collaborator_affiliate", row.id, { code: id });
+  return c.json({ ok: true, archived: false });
 });

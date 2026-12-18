@@ -210,7 +210,7 @@ export default function OrderSuccess() {
               </dl>
               <div className="mt-4 space-y-1 text-[0.7rem] text-mist">
                 <p>Cliente: {order.customerName}</p>
-                <p>Instagram: @{order.instagram}</p>
+                <p>{order.channel === "tiktok" ? "TikTok" : "Instagram"}: @{order.instagram}</p>
                 <p>E-mail: {order.customerEmail}</p>
               </div>
             </div>

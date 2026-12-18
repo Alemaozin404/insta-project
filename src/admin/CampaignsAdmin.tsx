@@ -24,6 +24,7 @@ type Promotion = {
   uses: number;
   audience: string;
   status: string;
+  channel?: string;
 };
 
 type Popup = {
@@ -41,6 +42,7 @@ type Popup = {
   ends_at: string | null;
   frequency: string;
   status: string;
+  channel?: string;
 };
 
 const POPUP_TYPES = [
@@ -66,27 +68,34 @@ const AUDIENCES = [
   ["premium", "Plano Premium"],
 ] as const;
 
-export default function CampaignsAdmin() {
+export default function CampaignsAdmin({ channel = "instagram" }: { channel?: "instagram" | "tiktok" }) {
   const [tab, setTab] = useState<"offers" | "popups">("offers");
   const offers = useAdminData<{ promotions: Promotion[] }>("/admin/promotions");
   const popups = useAdminData<{ popups: Popup[] }>("/admin/popups");
-  const catalog = useAdminData<{ categories: { id: string; name: string }[] }>("/admin/catalog");
+  const catalog = useAdminData<{ categories: { id: string; name: string; channel?: string }[] }>("/admin/catalog");
   const { save } = useSaver();
+  const isTiktok = channel === "tiktok";
+  const promotions = (offers.data?.promotions ?? []).filter((p) => (p.channel ?? "instagram") === channel);
+  const popupList = (popups.data?.popups ?? []).filter((p) => (p.channel ?? "instagram") === channel);
 
   const [offerForm, setOfferForm] = useState<{ open: boolean; item?: Promotion }>({ open: false });
   const [popupForm, setPopupForm] = useState<{ open: boolean; item?: Popup }>({ open: false });
   const [removing, setRemoving] = useState<{ kind: "promotion" | "popup"; id: string; label: string } | null>(null);
 
-  const categories = catalog.data?.categories ?? [];
+  const categories = (catalog.data?.categories ?? []).filter((c) => (c.channel ?? "instagram") === channel);
 
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="eyebrow mb-2">Campanhas</p>
-          <h1 className="font-display text-2xl font-bold tracking-tight">Ofertas e pop-ups</h1>
+          <p className="eyebrow mb-2">{isTiktok ? "Campanhas TikTok" : "Campanhas"}</p>
+          <h1 className="font-display text-2xl font-bold tracking-tight">
+            {isTiktok ? "Ofertas e pop-ups TikTok" : "Ofertas e pop-ups"}
+          </h1>
           <p className="mt-1 text-xs text-mist">
-            Controle o que aparece no catálogo e na home, com público-alvo, datas e frequência.
+            {isTiktok
+              ? "Ofertas e pop-ups exibidos apenas na aba TikTok, com público-alvo, datas e frequência."
+              : "Controle o que aparece no catálogo e na home, com público-alvo, datas e frequência."}
           </p>
         </div>
         <div className="flex gap-2">
@@ -112,8 +121,8 @@ export default function CampaignsAdmin() {
       <div className="flex gap-1.5">
         {(
           [
-            ["offers", "Ofertas", "tag", offers.data?.promotions.length ?? 0],
-            ["popups", "Pop-ups", "megaphone", popups.data?.popups.length ?? 0],
+            ["offers", "Ofertas", "tag", promotions.length],
+            ["popups", "Pop-ups", "megaphone", popupList.length],
           ] as const
         ).map(([id, label, icon, count]) => (
           <button
@@ -134,7 +143,7 @@ export default function CampaignsAdmin() {
           {offers.error && <AdminError message={offers.error} onRetry={() => void offers.reload()} />}
           {offers.loading || !offers.data ? (
             <AdminLoading rows={3} />
-          ) : offers.data.promotions.length === 0 ? (
+          ) : promotions.length === 0 ? (
             <AdminSection title="Nenhuma oferta" description="Crie campanhas para destacar pacotes na home.">
               <Button onClick={() => setOfferForm({ open: true })} icon="plus">
                 Criar oferta
@@ -142,7 +151,7 @@ export default function CampaignsAdmin() {
             </AdminSection>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
-              {offers.data.promotions.map((promo) => (
+              {promotions.map((promo) => (
                 <div key={promo.id} className="card p-5">
                   <div className="flex items-start justify-between gap-3">
                     <div>
@@ -190,7 +199,7 @@ export default function CampaignsAdmin() {
           {popups.error && <AdminError message={popups.error} onRetry={() => void popups.reload()} />}
           {popups.loading || !popups.data ? (
             <AdminLoading rows={3} />
-          ) : popups.data.popups.length === 0 ? (
+          ) : popupList.length === 0 ? (
             <AdminSection title="Nenhum pop-up" description="Crie avisos e campanhas exibidas no catálogo.">
               <Button onClick={() => setPopupForm({ open: true })} icon="plus">
                 Criar pop-up
@@ -212,7 +221,7 @@ export default function CampaignsAdmin() {
                   </tr>
                 </thead>
                 <tbody>
-                  {popups.data.popups.map((popup) => (
+                  {popupList.map((popup) => (
                     <tr key={popup.id}>
                       <td>
                         <p className="font-medium">{popup.title}</p>
@@ -262,6 +271,7 @@ export default function CampaignsAdmin() {
       {offerForm.open && (
         <OfferEditor
           item={offerForm.item}
+          channel={channel}
           categories={categories}
           onClose={() => setOfferForm({ open: false })}
           onSaved={() => {
@@ -274,6 +284,7 @@ export default function CampaignsAdmin() {
       {popupForm.open && (
         <PopupEditor
           item={popupForm.item}
+          channel={channel}
           categories={categories}
           onClose={() => setPopupForm({ open: false })}
           onSaved={() => {
@@ -316,11 +327,13 @@ export default function CampaignsAdmin() {
 
 function OfferEditor({
   item,
+  channel = "instagram",
   categories,
   onClose,
   onSaved,
 }: {
   item?: Promotion;
+  channel?: "instagram" | "tiktok";
   categories: { id: string; name: string }[];
   onClose: () => void;
   onSaved: () => void;
@@ -337,6 +350,7 @@ function OfferEditor({
     maxUses: item?.max_uses ? String(item.max_uses) : "",
     audience: item?.audience ?? "all",
     status: item?.status ?? "active",
+    channel: item?.channel ?? channel,
   });
 
   return (
@@ -438,11 +452,13 @@ function OfferEditor({
 
 function PopupEditor({
   item,
+  channel = "instagram",
   categories,
   onClose,
   onSaved,
 }: {
   item?: Popup;
+  channel?: "instagram" | "tiktok";
   categories: { id: string; name: string }[];
   onClose: () => void;
   onSaved: () => void;
@@ -462,6 +478,7 @@ function PopupEditor({
     endsAt: item?.ends_at?.slice(0, 10) ?? "",
     frequency: item?.frequency ?? "once_per_day",
     status: item?.status ?? "active",
+    channel: item?.channel ?? channel,
   });
 
   return (

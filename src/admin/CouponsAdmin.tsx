@@ -45,6 +45,7 @@ type Coupon = {
   available?: number;
   state?: string;
   counts?: { uses: number; issued: number; redeemed: number; available: number };
+  channel?: string;
   created_at: string;
 };
 
@@ -76,10 +77,22 @@ const STATE_LABEL: Record<string, string> = {
   inactive: "inativo",
 };
 
-export default function CouponsAdmin() {
+export default function CouponsAdmin({ channel = "instagram" }: { channel?: "instagram" | "tiktok" }) {
   const { data, loading, error, reload } = useAdminData<Center>("/admin/coupons/center");
-  const catalog = useAdminData<{ categories: { id: string; name: string }[] }>("/admin/catalog");
+  const catalog = useAdminData<{ categories: { id: string; name: string; channel?: string }[] }>("/admin/catalog");
   const plans = useAdminData<{ plans: { id: string; name: string }[] }>("/admin/plans");
+  const isTiktok = channel === "tiktok";
+  const coupons = (data?.coupons ?? []).filter((c) => (c.channel ?? "instagram") === channel);
+  const totals = data
+    ? {
+        coupons: coupons.length,
+        issued: coupons.reduce((a, c) => a + (c.counts?.issued ?? 0), 0),
+        redeemed: coupons.reduce((a, c) => a + (c.counts?.redeemed ?? 0), 0),
+        available: coupons.reduce((a, c) => a + (c.counts?.available ?? 0), 0),
+        draft: coupons.filter((c) => (c.state ?? c.status) === "draft").length,
+        expired: coupons.filter((c) => (c.state ?? c.status) === "expired").length,
+      }
+    : { coupons: 0, issued: 0, redeemed: 0, available: 0, draft: 0, expired: 0 };
   const [editing, setEditing] = useState<Coupon | null>(null);
   const [creating, setCreating] = useState(false);
   const [releasing, setReleasing] = useState<Coupon | null>(null);
@@ -92,10 +105,14 @@ export default function CouponsAdmin() {
     <div className="space-y-5">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="eyebrow mb-2">Promoções</p>
-          <h1 className="font-display text-2xl font-bold tracking-tight">Cupons</h1>
+          <p className="eyebrow mb-2">{isTiktok ? "Promoções TikTok" : "Promoções"}</p>
+          <h1 className="font-display text-2xl font-bold tracking-tight">
+            {isTiktok ? "Cupons TikTok" : "Cupons"}
+          </h1>
           <p className="mt-1 text-xs text-mist">
-            Cupons são validados no servidor com limite de uso, elegibilidade e valor mínimo.
+            {isTiktok
+              ? "Cupons válidos apenas para pedidos da aba TikTok, com as mesmas regras e limites."
+              : "Cupons são validados no servidor com limite de uso, elegibilidade e valor mínimo."}
           </p>
         </div>
         <div className="flex gap-2">
@@ -112,7 +129,7 @@ export default function CouponsAdmin() {
 
       {loading || !data ? (
         <AdminLoading rows={4} />
-      ) : data.coupons.length === 0 ? (
+      ) : coupons.length === 0 ? (
         <AdminSection title="Nenhum cupom criado" description="Crie cupons de 5% a 100% com regras de uso.">
           <Button onClick={() => setCreating(true)} icon="plus">
             Criar cupom
@@ -122,12 +139,12 @@ export default function CouponsAdmin() {
         <>
           <div className="mb-3 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
             {[
-              ["cupons", data.totals.coupons],
-              ["emitidos", data.totals.issued],
-              ["liberados", data.totals.available],
-              ["resgatados", data.totals.redeemed],
-              ["rascunhos", data.totals.draft],
-              ["expirados", data.totals.expired],
+              ["cupons", totals.coupons],
+              ["emitidos", totals.issued],
+              ["liberados", totals.available],
+              ["resgatados", totals.redeemed],
+              ["rascunhos", totals.draft],
+              ["expirados", totals.expired],
             ].map(([label, value]) => (
               <div key={String(label)} className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2">
                 <p className="text-[0.58rem] uppercase tracking-wider text-white/40">{label}</p>
@@ -149,7 +166,7 @@ export default function CouponsAdmin() {
                 </tr>
               </thead>
               <tbody>
-                {data.coupons.map((coupon) => {
+                {coupons.map((coupon) => {
                   const state = coupon.state ?? coupon.status;
                   return (
                     <tr key={coupon.id}>
@@ -260,7 +277,8 @@ export default function CouponsAdmin() {
       {(creating || editing) && (
         <CouponEditor
           coupon={editing ?? undefined}
-          categories={catalog.data?.categories ?? []}
+          channel={channel}
+          categories={(catalog.data?.categories ?? []).filter((c) => (c.channel ?? "instagram") === channel)}
           plans={plans.data?.plans ?? []}
           onClose={() => {
             setCreating(false);
@@ -387,12 +405,14 @@ export default function CouponsAdmin() {
 
 function CouponEditor({
   coupon,
+  channel = "instagram",
   categories,
   plans,
   onClose,
   onSaved,
 }: {
   coupon?: Coupon;
+  channel?: "instagram" | "tiktok";
   categories: { id: string; name: string }[];
   plans: { id: string; name: string }[];
   onClose: () => void;
@@ -418,6 +438,7 @@ function CouponEditor({
     campaignName: coupon?.campaign_name ?? "",
     benefitType: coupon?.benefit_type ?? coupon?.type ?? "percent",
     specialBenefit: coupon?.special_benefit ?? "",
+    channel: coupon?.channel ?? channel,
   });
 
   return (

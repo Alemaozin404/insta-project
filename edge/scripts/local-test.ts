@@ -901,6 +901,222 @@ check(
 );
 sqlite.query("UPDATE collaborators SET status = 'active' WHERE name = 'Colaborador Dois'").run();
 
+/* ------------------------------- afiliados -------------------------------- */
+
+const affReg = await call("/api/auth/register", {
+  body: {
+    name: "Afiliado Teste",
+    email: "afiliado@postsallay.test",
+    password: PASSWORD,
+    confirmPassword: PASSWORD,
+    instagram: "@afiliado.teste",
+  },
+});
+check("cadastro do afiliado", affReg.status === 201 && !!affReg.cookie, affReg.text.slice(0, 200));
+const affSes = affReg.cookie;
+const affBefore = await call("/api/affiliate/me", { cookie: affSes });
+check(
+  "conta sem vínculo não é afiliada",
+  affBefore.status === 200 && affBefore.body?.affiliate === null,
+  affBefore.text.slice(0, 200),
+);
+const notCollabAff = await call("/api/collaborator/affiliates", { cookie: affSes });
+check("afiliado não vê a lista do colaborador", notCollabAff.status === 404, notCollabAff.text.slice(0, 160));
+
+const affAdd = await call("/api/collaborator/affiliates", {
+  body: { email: "afiliado@postsallay.test" },
+  cookie: ses,
+});
+check(
+  "colaborador afilia uma conta",
+  affAdd.status === 201 && !!affAdd.body?.affiliate?.code && affAdd.body?.affiliate?.commissionPercent === 5,
+  affAdd.text.slice(0, 250),
+);
+const affCode = affAdd.body?.affiliate?.code;
+const affAddAgain = await call("/api/collaborator/affiliates", {
+  body: { email: "afiliado@postsallay.test" },
+  cookie: ses,
+});
+check("afiliado repetido é recusado", affAddAgain.status === 409, affAddAgain.text.slice(0, 160));
+
+const affList = await call("/api/collaborator/affiliates", { cookie: ses });
+check(
+  "colaborador vê os afiliados",
+  affList.status === 200 &&
+    affList.body?.affiliates?.length === 1 &&
+    affList.body?.affiliates?.[0]?.email === "afiliado@postsallay.test",
+  affList.text.slice(0, 300),
+);
+const affMe = await call("/api/affiliate/me", { cookie: affSes });
+check(
+  "afiliado vê o vínculo",
+  affMe.status === 200 &&
+    affMe.body?.affiliate?.collaboratorName === "Colaborador Teste" &&
+    affMe.body?.affiliate?.collaboratorCouponCode === "COL10" &&
+    affMe.body?.affiliate?.commissionPercent === 5,
+  affMe.text.slice(0, 300),
+);
+
+const affRef = await call(`/api/ref/${affCode}`);
+check(
+  "link do afiliado aplica o cupom do colaborador",
+  affRef.status === 200 &&
+    affRef.body?.ok === true &&
+    affRef.body?.kind === "affiliate" &&
+    affRef.body?.couponCode === "COL10" &&
+    affRef.body?.affiliateName === "Afiliado Teste" &&
+    affRef.body?.discountLabel === "10%",
+  affRef.text.slice(0, 300),
+);
+
+const affOrder = await call("/api/orders", {
+  body: { items: [{ packageId: pkg.id, quantity: 1 }], couponCode: "COL10", affiliateCode: affCode },
+  cookie: noPlanUser.cookie,
+});
+check("pedido pelo link do afiliado", affOrder.status === 201, affOrder.text.slice(0, 300));
+const affOrderTotal = affOrder.body?.order?.totalCents ?? 0;
+const collabCommission = Math.round((affOrderTotal * 5) / 100);
+const affOrderRow = sqlite
+  .query("SELECT id, affiliate_id FROM orders WHERE code = ?")
+  .get(affOrder.body?.order?.code) as any;
+check("pedido guarda o afiliado", !!affOrderRow?.affiliate_id, JSON.stringify(affOrderRow));
+const affId = affOrderRow.affiliate_id as string;
+
+// Pedidos pagos extras para testar as metas de venda.
+function seedAffiliateSales(from: number, to: number) {
+  const t = new Date().toISOString();
+  for (let i = from; i <= to; i += 1) {
+    sqlite
+      .query(
+        `INSERT INTO orders (id, code, user_id, customer_name, customer_email, instagram,
+          subtotal_cents, total_cents, status, affiliate_id, whatsapp_message, created_at, updated_at)
+         VALUES (?, ?, ?, 'Cliente', 'cliente@teste.com', 'cliente', ?, ?, 'paid', ?, '', ?, ?)`,
+      )
+      .run(`aff-order-${i}`, `AFF${i}`, buyerId, affOrderTotal, affOrderTotal, affId, t, t);
+  }
+}
+
+sqlite.query("UPDATE orders SET status = 'paid' WHERE id = ?").run(affOrderRow.id);
+const affMePaid = await call("/api/affiliate/me", { cookie: affSes });
+check(
+  "afiliado vê vendas e o próximo cupom",
+  affMePaid.status === 200 &&
+    affMePaid.body?.affiliate?.confirmed?.salesCount === 1 &&
+    affMePaid.body?.affiliate?.rewards?.salesCount === 1 &&
+    affMePaid.body?.affiliate?.rewards?.milestones?.length === 0 &&
+    affMePaid.body?.affiliate?.rewards?.nextMilestone?.milestone === 5,
+  affMePaid.text.slice(0, 400),
+);
+const affListPaid = await call("/api/collaborator/affiliates", { cookie: ses });
+const affItem = affListPaid.body?.affiliates?.[0];
+check(
+  "colaborador vê vendas e lucro do afiliado",
+  affListPaid.status === 200 &&
+    affItem?.confirmed?.salesCount === 1 &&
+    affItem?.confirmed?.generatedProfitCents === collabCommission &&
+    affItem?.couponsGranted === 0,
+  affListPaid.text.slice(0, 400),
+);
+
+// 5 vendas: primeiro cupom de 5%.
+seedAffiliateSales(2, 5);
+const affFive = await call("/api/affiliate/me", { cookie: affSes });
+const affFirstMilestone = affFive.body?.affiliate?.rewards?.milestones?.[0];
+check(
+  "a cada 5 vendas o afiliado ganha cupom de 5%",
+  affFive.status === 200 &&
+    affFive.body?.affiliate?.rewards?.milestones?.length === 1 &&
+    affFirstMilestone?.milestone === 5 &&
+    affFirstMilestone?.percent === 5 &&
+    !!affFirstMilestone?.couponCode,
+  affFive.text.slice(0, 400),
+);
+const milestoneCoupon = affFirstMilestone
+  ? (sqlite.query("SELECT * FROM coupons WHERE code = ?").get(affFirstMilestone.couponCode) as any)
+  : null;
+const milestoneGrant = milestoneCoupon
+  ? (sqlite.query("SELECT * FROM coupon_grants WHERE coupon_id = ?").get(milestoneCoupon.id) as any)
+  : null;
+check(
+  "cupom do afiliado é de uso único e fica liberado na conta",
+  milestoneCoupon?.value === 5 && milestoneCoupon?.max_uses === 1 && milestoneGrant?.status === "available",
+  JSON.stringify({ coupon: milestoneCoupon, grant: milestoneGrant }),
+);
+
+// 15 vendas: libera e resgata o prêmio da primeira meta.
+seedAffiliateSales(6, 15);
+const releasePrize = await call(`/api/collaborator/affiliates/${affId}/prizes`, {
+  body: { goal: 15, type: "followers", quantity: 500 },
+  cookie: ses,
+});
+check("colaborador libera prêmio na meta", releasePrize.status === 200, releasePrize.text.slice(0, 300));
+const affPrize = await call("/api/affiliate/me", { cookie: affSes });
+const goal15 = affPrize.body?.affiliate?.rewards?.goals?.find((g: any) => g.goal === 15);
+check(
+  "afiliado vê o prêmio liberado",
+  affPrize.status === 200 &&
+    goal15?.reached === true &&
+    goal15?.prize?.type === "followers" &&
+    goal15?.prize?.quantity === 500 &&
+    goal15?.prize?.status === "released",
+  affPrize.text.slice(0, 500),
+);
+const claimPrize = await call("/api/affiliate/prizes/15/claim", { method: "POST", cookie: affSes });
+check("afiliado resgata o prêmio", claimPrize.status === 200, claimPrize.text.slice(0, 200));
+const releaseAgain = await call(`/api/collaborator/affiliates/${affId}/prizes`, {
+  body: { goal: 15, type: "likes", quantity: 10 },
+  cookie: ses,
+});
+check("prêmio já resgatado não muda", releaseAgain.status === 409, releaseAgain.text.slice(0, 200));
+const releaseLocked = await call(`/api/collaborator/affiliates/${affId}/prizes`, {
+  body: { goal: 50, type: "views", quantity: 100 },
+  cookie: ses,
+});
+check("prêmio de meta não atingida é recusado", releaseLocked.status === 400, releaseLocked.text.slice(0, 200));
+
+// 50 vendas: cupom de 25% na meta grande.
+seedAffiliateSales(16, 50);
+const affFifty = await call("/api/affiliate/me", { cookie: affSes });
+const milestones = affFifty.body?.affiliate?.rewards?.milestones ?? [];
+const bigMilestone = milestones.find((m: any) => m.milestone === 50);
+check(
+  "a cada 50 vendas o afiliado ganha cupom de 25%",
+  affFifty.status === 200 &&
+    milestones.length === 10 &&
+    bigMilestone?.percent === 25 &&
+    affFifty.body?.affiliate?.confirmed?.salesCount === 50,
+  affFifty.text.slice(0, 500),
+);
+
+const adminAff = await call("/api/admin/collaborators", { cookie: ses });
+check(
+  "admin vê cupons e prêmios dos afiliados",
+  adminAff.status === 200 &&
+    adminAff.body?.affiliates?.some(
+      (a: any) => a.code === affCode && a.couponsGranted === 10 && a.prizes?.length === 1,
+    ) &&
+    adminAff.body?.affiliateSummary?.couponsGranted >= 10 &&
+    adminAff.body?.affiliateSummary?.prizesClaimed >= 1,
+  adminAff.text.slice(0, 500),
+);
+
+const joinSelf = await call("/api/affiliate/join", { body: { code: "COL10" }, cookie: ses });
+check("colaborador não vira afiliado de si mesmo", joinSelf.status === 400, joinSelf.text.slice(0, 160));
+const joinOther = await call("/api/affiliate/join", { body: { code: "COL10" }, cookie: noPlanUser.cookie });
+check(
+  "conta entra como afiliada pelo link único",
+  joinOther.status === 201 && !!joinOther.body?.affiliate?.code,
+  joinOther.text.slice(0, 200),
+);
+const joinOtherAgain = await call("/api/affiliate/join", { body: { code: "COL10" }, cookie: noPlanUser.cookie });
+check(
+  "entrada repetida devolve o mesmo afiliado",
+  joinOtherAgain.status === 200 &&
+    joinOtherAgain.body?.existing === true &&
+    joinOtherAgain.body?.affiliate?.code === joinOther.body?.affiliate?.code,
+  joinOtherAgain.text.slice(0, 200),
+);
+
 const collabDelete = await call(`/api/admin/collaborators/${collabCreate.body?.id}`, { method: "DELETE", cookie: ses });
 check("admin apaga colaborador sem comissão", collabDelete.status === 200 && collabDelete.body?.archived === false, collabDelete.text.slice(0, 160));
 

@@ -7,7 +7,7 @@
 
 import { Hono } from "hono";
 import { now, uuid, type Db } from "./db";
-import { HttpError, audit, requireAdmin, str } from "./auth";
+import { HttpError, audit, auditWithDb, requireAdmin, str } from "./auth";
 import type { User } from "./core";
 import {
   BUILTIN_ACHIEVEMENTS,
@@ -37,6 +37,35 @@ export function setGamificationAdminDb(db: Db) {
   D = db;
 }
 
+// Funções WithDb para evitar uso de variável global em concorrência.
+
+export async function loadSettingsWithDb(db: Db): Promise<GamificationSettings> {
+  let row = await db.first<any>("SELECT * FROM gamification_settings WHERE id = 1");
+  if (!row) {
+    await db.run(
+      "INSERT OR IGNORE INTO gamification_settings (id, enabled, points_json, daily_cap, achievements_json, updated_at) VALUES (1, 1, ?, ?, '[]', ?)",
+      JSON.stringify(DEFAULT_POINTS),
+      DEFAULT_ECONOMY.dailyCap,
+      now(),
+    );
+    row = await db.first<any>("SELECT * FROM gamification_settings WHERE id = 1");
+  }
+  const safe = row ?? {};
+  return {
+    enabled: !!safe.enabled,
+    points: sanitizePoints(parseJson(safe.points_json, DEFAULT_POINTS)),
+    dailyCap: clampDailyCap(safe.daily_cap),
+    weeklyCap: clampWeeklyCap(safe.weekly_cap),
+    timezone: validTimeZone(safe.timezone),
+    weekStartsOn: weekStartDay(safe.week_starts_on),
+    categoryCaps: sanitizeCategoryCaps(parseJson(safe.category_caps_json, {})),
+    activities: sanitizeActivities(parseJson(safe.activities_json, DEFAULT_ECONOMY.activities)),
+    suspendedUntil: sanitizeSuspendedUntil(safe.suspended_until),
+    customAchievements: sanitizeAchievements(parseJson(safe.achievements_json, [])),
+  };
+}
+
+
 export const gamificationAdmin = new Hono<{ Variables: { adminUser: User } }>();
 
 gamificationAdmin.use("*", async (c, next) => {
@@ -61,16 +90,16 @@ function parseJson<T>(value: unknown, fallback: T): T {
   }
 }
 
-async function loadSettings(): Promise<GamificationSettings> {
-  let row = await D.first<any>("SELECT * FROM gamification_settings WHERE id = 1");
+async function loadSettings(db: Db = D): Promise<GamificationSettings> {
+  let row = await db.first<any>("SELECT * FROM gamification_settings WHERE id = 1");
   if (!row) {
-    await D.run(
+    await db.run(
       "INSERT OR IGNORE INTO gamification_settings (id, enabled, points_json, daily_cap, achievements_json, updated_at) VALUES (1, 1, ?, ?, '[]', ?)",
       JSON.stringify(DEFAULT_POINTS),
       DEFAULT_ECONOMY.dailyCap,
       now(),
     );
-    row = await D.first<any>("SELECT * FROM gamification_settings WHERE id = 1");
+    row = await db.first<any>("SELECT * FROM gamification_settings WHERE id = 1");
   }
   const safe = row ?? {};
   return {
@@ -282,7 +311,7 @@ gamificationAdmin.put("/settings", async (c) => {
     JSON.stringify(custom),
     now(),
   );
-  await audit(admin, "gamification.settings", "gamification", "1", {
+  await auditWithDb(D, admin, "gamification.settings", "gamification", "1", {
     enabled,
     points,
     dailyCap,
@@ -320,7 +349,7 @@ gamificationAdmin.post("/challenges", async (c) => {
     challenge.endsAt,
     now(),
   );
-  await audit(admin, "gamification.challenge.create", "gamification_challenge", id, challenge);
+  await auditWithDb(D, admin, "gamification.challenge.create", "gamification_challenge", id, challenge);
   return c.json({ ok: true, id }, 201);
 });
 
@@ -341,7 +370,7 @@ gamificationAdmin.patch("/challenges/:id", async (c) => {
       await D.run("UPDATE gamification_challenges SET ends_at = ? WHERE id = ?", end.toISOString(), row.id);
     }
   }
-  await audit(admin, "gamification.challenge.update", "gamification_challenge", row.id, b);
+  await auditWithDb(D, admin, "gamification.challenge.update", "gamification_challenge", row.id, b);
   return c.json({ ok: true });
 });
 
@@ -354,7 +383,7 @@ gamificationAdmin.post("/challenges/:id/renew", async (c) => {
   const base = row.ends_at && new Date(row.ends_at).getTime() > Date.now() ? new Date(row.ends_at) : new Date();
   const endsAt = new Date(base.getTime() + days * 86400_000).toISOString();
   await D.run("UPDATE gamification_challenges SET ends_at = ?, active = 1 WHERE id = ?", endsAt, row.id);
-  await audit(admin, "gamification.challenge.renew", "gamification_challenge", row.id, { days, endsAt });
+  await auditWithDb(D, admin, "gamification.challenge.renew", "gamification_challenge", row.id, { days, endsAt });
   return c.json({ ok: true, endsAt });
 });
 
@@ -373,7 +402,7 @@ gamificationAdmin.post("/achievements", async (c) => {
     JSON.stringify(next),
     now(),
   );
-  await audit(admin, "gamification.achievement.create", "gamification_achievement", custom.id, custom);
+  await auditWithDb(D, admin, "gamification.achievement.create", "gamification_achievement", custom.id, custom);
   return c.json({ ok: true, achievement: custom }, 201);
 });
 

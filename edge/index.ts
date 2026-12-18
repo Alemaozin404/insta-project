@@ -11,16 +11,18 @@ import { makeDb, now, uuid, type Db } from "./db";
 import { SCHEMA_SQL, SEED_SQL } from "./generated";
 import {
   activePopups,
+  activePopupsWithDb,
   activePromotions,
-  activeSubscription,
-  buildCatalog,
-  deliveryHoursByPlan,
-  getFaq,
-  getSettings,
-  noPlanDeliveryHours,
-  pendingSubscription,
-  plans,
-  pricingRules,
+  activePromotionsWithDb,
+  activeSubscriptionWithDb,
+  buildCatalogWithDb,
+  normalizeChannel,
+  deliveryHoursByPlanWithDb,
+  getFaqWithDb,
+  getSettingsWithDb,
+  noPlanDeliveryHoursWithDb,
+  plansWithDb,
+  pricingRulesWithDb,
   publicPlan,
   publicUser,
   setDb,
@@ -33,33 +35,34 @@ import {
   SESSION_COOKIE,
   assertEmail,
   assertPassword,
-  audit,
+  auditWithDb,
   clientIp,
-  createSession,
-  currentUser,
-  destroySession,
+  createSessionWithDb,
+  currentUserWithDb,
+  destroySessionWithDb,
   normalizeInstagram,
-  rateLimit,
-  requireUser,
+  rateLimitWithDb,
+  requireUserWithDb,
   setAuthDb,
   str,
-  twoFactorEnabled,
+  twoFactorEnabledWithDb,
 } from "./auth";
 import { hashPassword, verifyPassword } from "./passwords";
 import {
-  cancelSubscription,
-  computeOrder,
-  createOrder,
+  cancelSubscriptionWithDb,
+  computeOrderWithDb,
+  createOrderWithDb,
   orderWithItems,
-  quoteUpgrade,
-  requestSubscription,
+  quoteUpgradeWithDb,
+  requestSubscriptionWithDb,
   setCommerceDb,
-  subscriptionPayload,
-  upgradeSubscription,
+  subscriptionPayloadWithDb,
+  upgradeSubscriptionWithDb,
 } from "./commerce";
-import { cartTouch, couponsMine, setCouponsDb } from "./coupons";
+import { cartTouchWithDb, couponsMineWithDb, setCouponsDb } from "./coupons";
 import { gamification, setGamificationDb } from "./gamification";
 import { collaborators, setCollaboratorsDb } from "./collaborators";
+import { affiliates, setAffiliatesDb } from "./affiliates";
 import { admin, setAdminDb } from "./admin";
 import { gamificationAdmin, setGamificationAdminDb } from "./admin-gamification";
 import { cachedInstagram, lookupInstagram } from "../server/instagram";
@@ -77,95 +80,433 @@ type Bindings = {
 const SEED_MARKER = "edge_d1_schema_v1";
 const TAX_MARKER = "taxes_default_6";
 const DELIVERY_MARKER = "plan_delivery_hours_v1";
+const AFFILIATE_MARKER = "collaborator_affiliates_v1";
+const AFFILIATE_REWARDS_MARKER = "affiliate_rewards_v1";
+const TIKTOK_CHANNEL_MARKER = "tiktok_channel_v1";
 /** Imposto padrão incluído nos preços, enquanto ninguém define no painel. */
 const DEFAULT_TAXES_PERCENT = 6;
-let ready: Promise<void> | null = null;
-
-async function prepare(db: Db) {
+async function prepare(db: Db, signal?: AbortSignal) {
   const marker = await db
     .first<{ name: string }>("SELECT name FROM schema_migrations WHERE name = ?", SEED_MARKER)
     .catch(() => null);
 
   if (!marker) {
-    for (const sql of SCHEMA_SQL) await db.exec(sql);
-    for (const sql of SEED_SQL) await db.exec(sql);
-
-    await db.run(
-      "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM schema_migrations), ?, ?)",
-      SEED_MARKER,
-      now(),
-    );
+    for (const sql of SCHEMA_SQL) {
+      if (signal?.aborted) return;
+      try {
+        await db.exec(sql);
+      } catch (err) {
+        if (signal?.aborted || err?.message?.includes("has since ended")) return;
+        throw err;
+      }
+    }
+    for (const sql of SEED_SQL) {
+      if (signal?.aborted) return;
+      try {
+        await db.exec(sql);
+      } catch (err) {
+        if (signal?.aborted || err?.message?.includes("has since ended")) return;
+        throw err;
+      }
+    }
+    try {
+      await db.run(
+        "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM schema_migrations), ?, ?)",
+        SEED_MARKER,
+        now(),
+      );
+    } catch (err) {
+      if (signal?.aborted || err?.message?.includes("has since ended")) return;
+      throw err;
+    }
   }
 
-  // Uma vez só: liga o imposto padrão quando a plataforma ainda está em zero.
   const taxMarker = await db
     .first<{ name: string }>("SELECT name FROM schema_migrations WHERE name = ?", TAX_MARKER)
     .catch(() => null);
   if (!taxMarker) {
+    if (signal?.aborted) return;
     await db.run(
       "UPDATE pricing_rules SET taxes_percent = ?, updated_at = ? WHERE id = 'default' AND taxes_percent = 0",
       DEFAULT_TAXES_PERCENT,
       now(),
-    );
+    ).catch((err) => {
+      if (!signal?.aborted && !err?.message?.includes("has since ended")) throw err;
+    });
     await db.run(
       "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM schema_migrations), ?, ?)",
       TAX_MARKER,
       now(),
-    );
+    ).catch((err) => {
+      if (!signal?.aborted && !err?.message?.includes("has since ended")) throw err;
+    });
   }
 
-  // Uma vez só: o prazo de entrega passa a ficar na tabela de planos, editável
-  // no painel. Os valores que estavam no código viram o padrão de cada plano.
   const deliveryMarker = await db
     .first<{ name: string }>("SELECT name FROM schema_migrations WHERE name = ?", DELIVERY_MARKER)
     .catch(() => null);
-  if (deliveryMarker) return;
-
-  await db.run("ALTER TABLE subscription_plans ADD COLUMN delivery_hours INTEGER").catch(() => null);
-  await db.run(
-    "UPDATE subscription_plans SET delivery_hours = 12 WHERE slug = 'essencial' AND delivery_hours IS NULL",
-  );
-  await db.run(
-    "UPDATE subscription_plans SET delivery_hours = 6 WHERE slug = 'premium' AND delivery_hours IS NULL",
-  );
-  await db.run(
-    "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM schema_migrations), ?, ?)",
-    DELIVERY_MARKER,
-    now(),
-  );
-}
-
-async function boot(env: Bindings): Promise<Db> {
-  const db = makeDb(env.DB);
-  setDb(db);
-  setAuthDb(db);
-  setCommerceDb(db);
-  setCouponsDb(db);
-  setGamificationDb(db);
-  setCollaboratorsDb(db);
-  setAdminDb(db);
-  setGamificationAdminDb(db);
-  if (!ready) {
-    ready = prepare(db).catch((err) => {
-      ready = null;
-      throw err;
+  if (!deliveryMarker) {
+    if (signal?.aborted) return;
+    await db.run("ALTER TABLE subscription_plans ADD COLUMN delivery_hours INTEGER").catch(() => null);
+    await db.run("UPDATE subscription_plans SET delivery_hours = 12 WHERE slug = 'essencial' AND delivery_hours IS NULL").catch((err) => {
+      if (!signal?.aborted && !err?.message?.includes("has since ended")) throw err;
+    });
+    await db.run("UPDATE subscription_plans SET delivery_hours = 6 WHERE slug = 'premium' AND delivery_hours IS NULL").catch((err) => {
+      if (!signal?.aborted && !err?.message?.includes("has since ended")) throw err;
+    });
+    await db.run(
+      "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM schema_migrations), ?, ?)",
+      DELIVERY_MARKER,
+      now(),
+    ).catch((err) => {
+      if (!signal?.aborted && !err?.message?.includes("has since ended")) throw err;
     });
   }
-  await ready;
-  return db;
+
+  const affiliateMarker = await db
+    .first<{ name: string }>("SELECT name FROM schema_migrations WHERE name = ?", AFFILIATE_MARKER)
+    .catch(() => null);
+  if (!affiliateMarker) {
+    if (signal?.aborted) return;
+    for (const sql of [
+      `CREATE TABLE IF NOT EXISTS collaborator_affiliates (
+        id TEXT PRIMARY KEY,
+        collaborator_id TEXT NOT NULL REFERENCES collaborators(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        code TEXT NOT NULL UNIQUE,
+        commission_percent REAL NOT NULL DEFAULT 5,
+        status TEXT NOT NULL DEFAULT 'active',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (collaborator_id, user_id)
+      )`,
+      "CREATE INDEX IF NOT EXISTS idx_affiliates_collaborator ON collaborator_affiliates(collaborator_id)",
+      "CREATE INDEX IF NOT EXISTS idx_affiliates_user ON collaborator_affiliates(user_id)",
+      `CREATE TABLE IF NOT EXISTS affiliate_commissions (
+        id TEXT PRIMARY KEY,
+        affiliate_id TEXT NOT NULL REFERENCES collaborator_affiliates(id) ON DELETE CASCADE,
+        collaborator_id TEXT NOT NULL,
+        order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+        user_id TEXT,
+        order_total_cents INTEGER NOT NULL,
+        base_cents INTEGER NOT NULL,
+        commission_cents INTEGER NOT NULL,
+        percent REAL NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (affiliate_id, order_id)
+      )`,
+      "CREATE INDEX IF NOT EXISTS idx_affiliate_commissions_affiliate ON affiliate_commissions(affiliate_id)",
+      "CREATE INDEX IF NOT EXISTS idx_affiliate_commissions_order ON affiliate_commissions(order_id)",
+    ]) {
+      if (signal?.aborted) return;
+      try {
+        await db.exec(sql);
+      } catch (err) {
+        if (signal?.aborted || err?.message?.includes("has since ended")) return;
+        throw err;
+      }
+    }
+    await db.run("ALTER TABLE orders ADD COLUMN affiliate_id TEXT").catch(() => null);
+    await db.run(
+      "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM schema_migrations), ?, ?)",
+      AFFILIATE_MARKER,
+      now(),
+    ).catch((err) => {
+      if (!signal?.aborted && !err?.message?.includes("has since ended")) throw err;
+    });
+  }
+
+  const rewardsMarker = await db
+    .first<{ name: string }>("SELECT name FROM schema_migrations WHERE name = ?", AFFILIATE_REWARDS_MARKER)
+    .catch(() => null);
+  if (!rewardsMarker) {
+    if (signal?.aborted) return;
+    for (const sql of [
+      `CREATE TABLE IF NOT EXISTS affiliate_milestones (
+        id TEXT PRIMARY KEY,
+        affiliate_id TEXT NOT NULL REFERENCES collaborator_affiliates(id) ON DELETE CASCADE,
+        milestone INTEGER NOT NULL,
+        percent INTEGER NOT NULL,
+        coupon_id TEXT NOT NULL REFERENCES coupons(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        UNIQUE (affiliate_id, milestone)
+      )`,
+      "CREATE INDEX IF NOT EXISTS idx_affiliate_milestones_affiliate ON affiliate_milestones(affiliate_id)",
+      `CREATE TABLE IF NOT EXISTS affiliate_prizes (
+        id TEXT PRIMARY KEY,
+        affiliate_id TEXT NOT NULL REFERENCES collaborator_affiliates(id) ON DELETE CASCADE,
+        collaborator_id TEXT NOT NULL,
+        goal INTEGER NOT NULL,
+        prize_type TEXT NOT NULL,
+        quantity INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'released',
+        released_at TEXT,
+        claimed_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (affiliate_id, goal)
+      )`,
+      "CREATE INDEX IF NOT EXISTS idx_affiliate_prizes_affiliate ON affiliate_prizes(affiliate_id)",
+      "CREATE INDEX IF NOT EXISTS idx_orders_affiliate ON orders(affiliate_id)",
+    ]) {
+      if (signal?.aborted) return;
+      try {
+        await db.exec(sql);
+      } catch (err) {
+        if (signal?.aborted || err?.message?.includes("has since ended")) return;
+        throw err;
+      }
+    }
+    await db.run(
+      "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM schema_migrations), ?, ?)",
+      AFFILIATE_REWARDS_MARKER,
+      now(),
+    ).catch((err) => {
+      if (!signal?.aborted && !err?.message?.includes("has since ended")) throw err;
+    });
+  }
+
+  const tiktokMarker = await db
+    .first<{ name: string }>("SELECT name FROM schema_migrations WHERE name = ?", TIKTOK_CHANNEL_MARKER)
+    .catch(() => null);
+  if (!tiktokMarker) {
+    if (signal?.aborted) return;
+    for (const sql of [
+      "ALTER TABLE catalog_categories ADD COLUMN channel TEXT NOT NULL DEFAULT 'instagram'",
+      "ALTER TABLE coupons ADD COLUMN channel TEXT NOT NULL DEFAULT 'instagram'",
+      "ALTER TABLE promotions ADD COLUMN channel TEXT NOT NULL DEFAULT 'instagram'",
+      "ALTER TABLE popups ADD COLUMN channel TEXT NOT NULL DEFAULT 'instagram'",
+      "ALTER TABLE orders ADD COLUMN channel TEXT NOT NULL DEFAULT 'instagram'",
+    ]) {
+      if (signal?.aborted) return;
+      try {
+        await db.exec(sql);
+      } catch {
+        // coluna já existe
+      }
+    }
+
+    const t = now();
+    const categories = [
+      {
+        slug: "tiktok-seguidores",
+        name: "Seguidores",
+        description: "Aumente sua audiência no TikTok com pacotes progressivos.",
+        icon: "users",
+        product: "Seguidores no TikTok",
+        quantities: [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000],
+        prices: [690, 1290, 1890, 2490, 3090, 3690, 4290, 4890, 5490, 6090],
+        costs: [350, 650, 950, 1250, 1550, 1850, 2150, 2450, 2750, 3050],
+      },
+      {
+        slug: "tiktok-curtidas",
+        name: "Curtidas",
+        description: "Mais engajamento nos seus vídeos do TikTok.",
+        icon: "heart",
+        product: "Curtidas no TikTok",
+        quantities: [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000],
+        prices: [80, 150, 220, 290, 360, 430, 500, 570, 640, 710],
+        costs: [25, 50, 75, 100, 125, 150, 175, 200, 225, 250],
+      },
+      {
+        slug: "tiktok-visualizacoes",
+        name: "Visualizações",
+        description: "Impulsione a entrega dos seus vídeos no TikTok.",
+        icon: "play",
+        product: "Visualizações no TikTok",
+        quantities: [1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000],
+        prices: [49, 89, 129, 169, 209, 249, 289, 329, 369, 409],
+        costs: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
+      },
+    ];
+    try {
+      for (let ci = 0; ci < categories.length; ci += 1) {
+        const cat = categories[ci];
+        const catId = `tt-cat-${cat.slug}`;
+        const prodId = `tt-prod-${cat.slug}`;
+        await db.run(
+          `INSERT OR IGNORE INTO catalog_categories (id, slug, name, description, icon, image_url, sort_order, active, created_at, channel)
+           VALUES (?, ?, ?, ?, ?, NULL, ?, 1, ?, 'tiktok')`,
+          catId,
+          cat.slug,
+          cat.name,
+          cat.description,
+          cat.icon,
+          ci,
+          t,
+        );
+        await db.run(
+          `INSERT OR IGNORE INTO catalog_products (id, category_id, name, slug, description, image_url, active, featured, sort_order, created_at)
+           VALUES (?, ?, ?, ?, ?, NULL, 1, ?, 0, ?)`,
+          prodId,
+          catId,
+          cat.product,
+          cat.slug,
+          cat.description,
+          ci === 0 ? 1 : 0,
+          t,
+        );
+        for (let i = 0; i < cat.quantities.length; i += 1) {
+          const quantity = cat.quantities[i];
+          const price = cat.prices[i];
+          const offer = quantity === (ci === 2 ? 5000 : 500);
+          const promo = offer ? Math.round(price * 0.9) : null;
+          await db.run(
+            `INSERT OR IGNORE INTO catalog_packages
+               (id, product_id, quantity, original_price_cents, promo_price_cents, cost_cents, extra_fee_cents,
+                essential_discount, premium_discount, active, is_new, is_offer, offer_ends_at, popularity, sort_order, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, 1, ?, ?, NULL, ?, ?, ?, ?)`,
+            `tt-pkg-${cat.slug}-${quantity}`,
+            prodId,
+            quantity,
+            price,
+            promo,
+            cat.costs[i],
+            Math.round(price * 0.05),
+            quantity === 100 ? 1 : 0,
+            offer ? 1 : 0,
+            quantity,
+            i,
+            t,
+            t,
+          );
+        }
+      }
+
+      await db.run(
+        `INSERT OR IGNORE INTO promotions (id, name, description, banner_text, category_id, discount_percent, starts_at, ends_at, max_uses, uses, audience, status, created_at, channel)
+         VALUES ('tt-promo-seguidores', 'Semana TikTok', 'Desconto especial nos pacotes de seguidores do TikTok.', '10% OFF em pacotes TikTok selecionados', 'tt-cat-tiktok-seguidores', 10, NULL, NULL, NULL, 0, 'all', 'active', ?, 'tiktok')`,
+        t,
+      );
+      await db.run(
+        `INSERT OR IGNORE INTO promotions (id, name, description, banner_text, category_id, discount_percent, starts_at, ends_at, max_uses, uses, audience, status, created_at, channel)
+         VALUES ('tt-promo-visualizacoes', 'Vídeos em alta', 'Impulsione suas visualizações no TikTok com oferta especial.', 'Até 15% OFF em visualizações TikTok', 'tt-cat-tiktok-visualizacoes', 15, NULL, NULL, NULL, 0, 'all', 'active', ?, 'tiktok')`,
+        t,
+      );
+
+      await db.run(
+        `INSERT OR IGNORE INTO coupons
+           (id, code, type, value, starts_at, ends_at, max_uses, max_uses_per_user, min_purchase_cents, category_id,
+            required_plan_id, eligible, requires_approval, first_purchase_only, status, description, campaign_name,
+            benefit_type, special_benefit, distribution, eligibility_json, created_at, updated_at, channel)
+         VALUES ('tt-coupon-10', 'TIKTOK10', 'percent', 10, NULL, NULL, NULL, 1, 0, NULL, NULL, 'all', 0, 0, 'active',
+                 '10% de desconto nos serviços TikTok', 'Cupom TikTok', 'percent', NULL, NULL, '{}', ?, ?, 'tiktok')`,
+        t,
+        t,
+      );
+      await db.run(
+        `INSERT OR IGNORE INTO coupons
+           (id, code, type, value, starts_at, ends_at, max_uses, max_uses_per_user, min_purchase_cents, category_id,
+            required_plan_id, eligible, requires_approval, first_purchase_only, status, description, campaign_name,
+            benefit_type, special_benefit, distribution, eligibility_json, created_at, updated_at, channel)
+         VALUES ('tt-coupon-15', 'TIKTOK15', 'percent', 15, NULL, NULL, NULL, 1, 3000, NULL, NULL, 'all', 0, 0, 'active',
+                 '15% de desconto em pedidos TikTok acima de R$ 30', 'Cupom TikTok', 'percent', NULL, NULL, '{}', ?, ?, 'tiktok')`,
+        t,
+        t,
+      );
+
+      await db.run(
+        "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM schema_migrations), ?, ?)",
+        TIKTOK_CHANNEL_MARKER,
+        t,
+      );
+    } catch (err) {
+      if (signal?.aborted || err?.message?.includes("has since ended")) return;
+      throw err;
+    }
+  }
+
+  // Preços do catálogo TikTok: valor da tabela como preço promocional e o
+  // dobro como preço normal ("de" riscado). Roda uma vez; depois o painel manda.
+  const tiktokPricesMarker = await db
+    .first<{ name: string }>("SELECT name FROM schema_migrations WHERE name = ?", "tiktok_prices_v2")
+    .catch(() => null);
+  if (!tiktokPricesMarker) {
+    if (signal?.aborted) return;
+    const tables: Record<string, { quantities: number[]; prices: number[] }> = {
+      "tiktok-seguidores": {
+        quantities: [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000],
+        prices: [141, 283, 424, 566, 707, 849, 990, 1132, 1273, 1415],
+      },
+      "tiktok-visualizacoes": {
+        quantities: [1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000],
+        prices: [54, 108, 162, 216, 270, 324, 378, 432, 486, 540],
+      },
+      "tiktok-curtidas": {
+        quantities: [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000],
+        prices: [44, 89, 134, 179, 224, 268, 313, 358, 403, 448],
+      },
+    };
+    try {
+      const t = now();
+      for (const [slug, table] of Object.entries(tables)) {
+        for (let i = 0; i < table.quantities.length; i += 1) {
+          const qty = table.quantities[i];
+          const price = table.prices[i];
+          await db.run(
+            `UPDATE catalog_packages
+                SET original_price_cents = ?, promo_price_cents = ?, cost_cents = ?, extra_fee_cents = ?,
+                    is_offer = 1, active = 1, updated_at = ?
+              WHERE id = ?`,
+            price * 2,
+            price,
+            Math.round(price * 0.5),
+            Math.round(price * 0.05),
+            t,
+            `tt-pkg-${slug}-${qty}`,
+          );
+        }
+      }
+      await db.run(
+        "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM schema_migrations), ?, ?)",
+        "tiktok_prices_v2",
+        t,
+      );
+    } catch (err) {
+      if (signal?.aborted || err?.message?.includes("has since ended")) return;
+      throw err;
+    }
+  }
 }
 
 const app = new Hono<{ Bindings: Bindings }>();
 
-app.onError((err, c) => {
+app.onError((err: any, c) => {
+  const signal = (c as any).req?.signal;
+  const aborted =
+    signal?.aborted === true ||
+    err?.name === "AbortError" ||
+    err?.name === "CanceledError" ||
+    err?.message?.includes("has since ended") ||
+    err?.message?.includes("cross request");
+
+  if (aborted) {
+    console.warn("[edge] requisição cancelada, ignorando erro.");
+    return;
+  }
+
+  const sendError = (statusCode: number, message: string, details?: unknown) => {
+    const body = details !== undefined
+      ? JSON.stringify({ error: message, details })
+      : JSON.stringify({ error: message });
+    try {
+      return c.body(body, statusCode as any, { "content-type": "application/json; charset=utf-8" });
+    } catch (sendErr) {
+      if (signal?.aborted || sendErr?.message?.includes("has since ended")) {
+        console.warn("[edge] envio de erro cancelado, ignorando.");
+        return;
+      }
+      throw sendErr;
+    }
+  };
+
   if (err instanceof HttpError) {
-    return c.json({ error: err.message, details: err.details ?? null }, err.status as any);
+    return sendError(err.status, err.message, err.details);
   }
   console.error("[edge]", c.req.path, err?.message ?? err);
-  return c.json({ error: err?.message ?? "Erro interno. Tente novamente em instantes." }, 500);
+  return sendError(500, err?.message ?? "Erro interno. Tente novamente em instantes.");
 });
 
-// Mutações só da própria origem. O site e a API vivem no mesmo domínio.
 app.use("/api/*", async (c, next) => {
   if (["POST", "PUT", "PATCH", "DELETE"].includes(c.req.method)) {
     const origin = c.req.header("origin");
@@ -183,35 +524,66 @@ app.use("/api/*", async (c, next) => {
   await next();
 });
 
-// O banco precisa estar pronto em toda rota da API. Sem isso, uma instância
-// fria atendia /api/admin/* sem `setDb` e devolvia 500.
+// Banco por requisição, sem variável global compartilhada entre requests.
 app.use("/api/*", async (c, next) => {
-  await boot(c.env);
+  const signal = (c as any).req?.signal;
+  const db = makeDb(c.env.DB);
+  setDb(db);
+  setAuthDb(db);
+  setCommerceDb(db);
+  setCouponsDb(db);
+  setGamificationDb(db);
+  setCollaboratorsDb(db);
+  setAffiliatesDb(db);
+  setAdminDb(db);
+  setGamificationAdminDb(db);
+  try {
+    await prepare(db, signal);
+  } catch (err) {
+    const aborted =
+      signal?.aborted === true ||
+      err?.name === "AbortError" ||
+      err?.name === "CanceledError" ||
+      err?.message?.includes("has since ended") ||
+      err?.message?.includes("cross request");
+    if (aborted) {
+      console.warn("[edge] prepare cancelado, ignorando.");
+      return;
+    }
+    throw err;
+  }
+  (c as any).db = db;
   await next();
 });
 
-app.get("/api/health", (c) => c.json({ ok: true, at: now(), edge: true }));
+app.get("/api/health", (c) => {
+  const db = (c as any).db as Db | undefined;
+  if (!db) return c.json({ ok: false, error: "Banco indisponível." }, 503);
+  return c.json({ ok: true, at: now(), edge: true });
+});
 
 /* -------------------------------- bootstrap ------------------------------- */
 
 app.get("/api/bootstrap", async (c) => {
-  await boot(c.env);
-  const user = await currentUser(c);
-  const sub = user ? await activeSubscription(user.id) : null;
-  const [settings, catalog, planRows, planDeliveryHours, withoutPlanHours, rules, faq, promotions, popups] =
-    await Promise.all([
-      getSettings(),
-      buildCatalog(user, sub),
-      plans(),
-      deliveryHoursByPlan(),
-      noPlanDeliveryHours(),
-      pricingRules(),
-      getFaq(),
-      activePromotions(),
-      activePopups(sub),
-    ]);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  try {
+  const channel = normalizeChannel(c.req.header("x-channel") ?? c.req.query("channel"));
+  const user = await currentUserWithDb(db, c);
+  const sub = user ? await activeSubscriptionWithDb(db, user.id) : null;
+
+  const settings = await getSettingsWithDb(db);
+  const catalog = await buildCatalogWithDb(db, user, sub, channel);
+  const planRows = await plansWithDb(db);
+  const planDeliveryHours = await deliveryHoursByPlanWithDb(db);
+  const withoutPlanHours = await noPlanDeliveryHoursWithDb(db);
+  const rules = await pricingRulesWithDb(db);
+  const faq = await getFaqWithDb(db);
+  const promotions = await activePromotionsWithDb(db, channel);
+  const popups = await activePopupsWithDb(db, sub, channel);
 
   return c.json({
+    channel,
     settings: {
       platformName: settings.platform_name,
       logoUrl: settings.logo_url,
@@ -274,14 +646,23 @@ app.get("/api/bootstrap", async (c) => {
         }
       : null,
   });
+  } catch (err) {
+    const signal = (c as any).req?.signal;
+    if (signal?.aborted === true) {
+      console.warn("[edge] bootstrap cancelado, ignorando.");
+      return;
+    }
+    throw err;
+  }
 });
 
 /* ---------------------------------- auth ---------------------------------- */
 
 app.post("/api/auth/register", async (c) => {
-  const db = await boot(c.env);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
   const body = await c.req.json().catch(() => ({}));
-  await rateLimit(`register:${clientIp(c)}`, 8, 10 * 60_000);
+  await rateLimitWithDb(db, `register:${clientIp(c)}`, 8, 10 * 60_000);
 
   const name = str(body.name, 80);
   if (name.length < 3) throw new HttpError(400, "Informe seu nome completo.");
@@ -315,27 +696,28 @@ app.post("/api/auth/register", async (c) => {
   const user = await db.first<User>("SELECT * FROM profiles WHERE id = ?", id);
   if (!user) throw new HttpError(500, "Não foi possível criar a conta.");
 
-  await createSession(c, id);
-  await audit(user, "auth.register", "profile", id);
+  await createSessionWithDb(db, c, id);
+  await auditWithDb(db, user, "auth.register", "profile", id);
   return c.json({ user: publicUser(user) }, 201);
 });
 
 app.post("/api/auth/login", async (c) => {
-  const db = await boot(c.env);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
   const body = await c.req.json().catch(() => ({}));
   const email = String(body.email ?? "").trim().toLowerCase();
-  await rateLimit(`login:${email}:${clientIp(c)}`, 8, 10 * 60_000);
+  await rateLimitWithDb(db, `login:${email}:${clientIp(c)}`, 8, 10 * 60_000);
 
   const user = await db.first<User>("SELECT * FROM profiles WHERE email = ?", email);
   const ok = user ? await verifyPassword(user.password_hash, String(body.password ?? "")) : false;
   if (!user || !ok) {
-    await audit(null, "auth.login.failed", "profile", user?.id, { email });
+    await auditWithDb(db, null, "auth.login.failed", "profile", user?.id, { email });
     throw new HttpError(401, "E-mail ou senha inválidos.");
   }
   if (user.status !== "active") throw new HttpError(403, "Conta bloqueada. Fale com o atendimento.");
 
   // Sem bypass de 2FA: contas com autenticador ainda não entram nesta versão.
-  if (await twoFactorEnabled(user.id)) {
+  if (await twoFactorEnabledWithDb(db, user.id)) {
     throw new HttpError(
       409,
       "Sua conta usa código do autenticador. A verificação de dois fatores ainda não está disponível nesta versão.",
@@ -346,20 +728,33 @@ app.post("/api/auth/login", async (c) => {
   // a verificação usa 64 MiB de memória e somar o rehash na mesma requisição
   // pode derrubar a instância (502). Um passo pesado por login é o limite seguro.
 
-  await createSession(c, user.id);
+  await createSessionWithDb(db, c, user.id);
   return c.json({ user: publicUser(user) });
 });
 
 app.get("/api/auth/me", async (c) => {
-  const db = await boot(c.env);
-  const user = await currentUser(c);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  let user: User | null;
+  try {
+    user = await currentUserWithDb(db, c);
+  } catch (err) {
+    const signal = (c as any).req?.signal;
+    if (signal?.aborted === true) {
+      console.warn("[edge] auth/me cancelado, ignorando.");
+      return;
+    }
+    throw err;
+  }
   if (!user) return c.json({ user: null, subscription: null });
-  return c.json({ user: publicUser(user), subscription: await subscriptionPayload(user.id) });
+  const subscription = await subscriptionPayloadWithDb(db, user.id);
+  return c.json({ user: publicUser(user), subscription });
 });
 
 app.post("/api/auth/logout", async (c) => {
-  await boot(c.env);
-  await destroySession(c);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  await destroySessionWithDb(db, c);
   return c.json({ ok: true });
 });
 
@@ -369,11 +764,12 @@ const randomToken = (bytes = 24) =>
     .join("");
 
 app.post("/api/auth/forgot", async (c) => {
-  const db = await boot(c.env);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
   const body = await c.req.json().catch(() => ({}));
   const email = String(body.email ?? "").trim().toLowerCase();
-  await rateLimit(`forgot:${email}`, 5, 15 * 60_000);
-  await rateLimit(`forgot-ip:${clientIp(c)}`, 20, 15 * 60_000);
+  await rateLimitWithDb(db, `forgot:${email}`, 5, 15 * 60_000);
+  await rateLimitWithDb(db, `forgot-ip:${clientIp(c)}`, 20, 15 * 60_000);
 
   const user = await db.first<User>("SELECT * FROM profiles WHERE email = ?", email);
   if (user) {
@@ -393,7 +789,7 @@ app.post("/api/auth/forgot", async (c) => {
     if (!result.ok && !result.skipped) {
       console.error("[auth.forgot] falha no envio do e-mail", result.status, result.error);
     }
-    await audit(user, "auth.forgot", "profile", user.id, {
+    await auditWithDb(db, user, "auth.forgot", "profile", user.id, {
       channel: result.ok ? "email" : result.skipped ? "email-not-configured" : "email-failed",
     });
   }
@@ -408,7 +804,8 @@ app.post("/api/auth/forgot", async (c) => {
 });
 
 app.post("/api/auth/reset", async (c) => {
-  const db = await boot(c.env);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
   const body = await c.req.json().catch(() => ({}));
   const token = str(body.token, 200);
   const password = assertPassword(body.password);
@@ -434,8 +831,9 @@ app.post("/api/auth/reset", async (c) => {
 });
 
 app.patch("/api/auth/profile", async (c) => {
-  const db = await boot(c.env);
-  const user = await requireUser(c);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  const user = await requireUserWithDb(db, c);
   const body = await c.req.json().catch(() => ({}));
   const name = str(body.name, 80);
   if (name.length < 3) throw new HttpError(400, "Informe seu nome completo.");
@@ -444,8 +842,9 @@ app.patch("/api/auth/profile", async (c) => {
 });
 
 app.patch("/api/auth/instagram", async (c) => {
-  const db = await boot(c.env);
-  const user = await requireUser(c);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  const user = await requireUserWithDb(db, c);
   const body = await c.req.json().catch(() => ({}));
   const instagram = normalizeInstagram(body.instagram);
   if (!instagram) {
@@ -472,13 +871,14 @@ app.patch("/api/auth/instagram", async (c) => {
     now(),
     user.id,
   );
-  await audit(user, "profile.instagram", "profile", user.id, { from: user.instagram, to: instagram });
+  await auditWithDb(db, user, "profile.instagram", "profile", user.id, { from: user.instagram, to: instagram });
   return c.json({ user: publicUser({ ...user, instagram, instagram_changes: changes }) });
 });
 
 app.post("/api/auth/password", async (c) => {
-  const db = await boot(c.env);
-  const user = await requireUser(c);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  const user = await requireUserWithDb(db, c);
   const body = await c.req.json().catch(() => ({}));
   const ok = await verifyPassword(user.password_hash, String(body.currentPassword ?? ""));
   if (!ok) throw new HttpError(400, "Senha atual incorreta.");
@@ -491,20 +891,21 @@ app.post("/api/auth/password", async (c) => {
     user.id,
   );
   await db.run("DELETE FROM sessions WHERE user_id = ?", user.id);
-  await createSession(c, user.id);
-  await audit(user, "profile.password", "profile", user.id);
+  await createSessionWithDb(db, c, user.id);
+  await auditWithDb(db, user, "profile.password", "profile", user.id);
   return c.json({ ok: true });
 });
 
 /* -------------------------------- checkout -------------------------------- */
 
 app.post("/api/orders/preview", async (c) => {
-  await boot(c.env);
-  const user = await requireUser(c);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  const user = await requireUserWithDb(db, c);
   const body = await c.req.json().catch(() => ({}));
-  const sub = await activeSubscription(user.id);
+  const sub = await activeSubscriptionWithDb(db, user.id);
   try {
-    const computed = await computeOrder(user, sub, body.items ?? [], body.couponCode, !!body.insurance);
+    const computed = await computeOrderWithDb(db, user, sub, body.items ?? [], body.couponCode, !!body.insurance);
     return c.json({
       ok: true,
       subtotal: toBRL(computed.subtotal),
@@ -540,16 +941,18 @@ app.post("/api/orders/preview", async (c) => {
 });
 
 app.post("/api/orders", async (c) => {
-  await boot(c.env);
-  const user = await requireUser(c);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  const user = await requireUserWithDb(db, c);
   const body = await c.req.json().catch(() => ({}));
-  const created = await createOrder(user, body);
+  const created = await createOrderWithDb(db, user, body);
   return c.json(created, created.duplicate ? 200 : 201);
 });
 
 app.get("/api/orders", async (c) => {
-  const db = await boot(c.env);
-  const user = await requireUser(c);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  const user = await requireUserWithDb(db, c);
   const rows = await db.all<{ id: string }>(
     "SELECT id FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 50",
     user.id,
@@ -560,8 +963,9 @@ app.get("/api/orders", async (c) => {
 });
 
 app.get("/api/orders/:code", async (c) => {
-  const db = await boot(c.env);
-  const user = await requireUser(c);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  const user = await requireUserWithDb(db, c);
   const row = await db.first<{ id: string; user_id: string }>(
     "SELECT id, user_id FROM orders WHERE code = ?",
     c.req.param("code").toUpperCase(),
@@ -572,12 +976,13 @@ app.get("/api/orders/:code", async (c) => {
 });
 
 app.post("/api/orders/:code/whatsapp", async (c) => {
-  const db = await boot(c.env);
-  const user = await requireUser(c);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  const user = await requireUserWithDb(db, c);
   const row = await db.first<any>("SELECT * FROM orders WHERE code = ?", c.req.param("code").toUpperCase());
   if (!row) throw new HttpError(404, "Pedido não encontrado.");
   if (row.user_id !== user.id && user.role === "user") throw new HttpError(403, "Acesso negado.");
-  const url = whatsappLink((await getSettings()).whatsapp_number, row.whatsapp_message);
+  const url = whatsappLink((await getSettingsWithDb(db)).whatsapp_number, row.whatsapp_message);
   if (!url) throw new HttpError(400, "WhatsApp comercial não configurado.");
   await db.run("UPDATE orders SET whatsapp_sent_at = ? WHERE id = ?", now(), row.id);
   return c.json({ whatsappUrl: url });
@@ -586,57 +991,102 @@ app.post("/api/orders/:code/whatsapp", async (c) => {
 /* ------------------------------ subscriptions ----------------------------- */
 
 app.get("/api/subscriptions", async (c) => {
-  await boot(c.env);
-  const user = await requireUser(c);
-  return c.json(await subscriptionPayload(user.id));
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  const user = await requireUserWithDb(db, c);
+  return c.json(await subscriptionPayloadWithDb(db, user.id));
 });
 
 app.post("/api/subscriptions/quote", async (c) => {
-  await boot(c.env);
-  const user = await requireUser(c);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  const user = await requireUserWithDb(db, c);
   const body = await c.req.json().catch(() => ({}));
-  return c.json(await quoteUpgrade(user, body.planId));
+  return c.json(await quoteUpgradeWithDb(db, user, body.planId));
 });
 
 app.post("/api/subscriptions", async (c) => {
-  await boot(c.env);
-  const user = await requireUser(c);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  const user = await requireUserWithDb(db, c);
   const body = await c.req.json().catch(() => ({}));
-  return c.json(await requestSubscription(user, body.planId), 201);
+  return c.json(await requestSubscriptionWithDb(db, user, body.planId), 201);
 });
 
 app.post("/api/subscriptions/upgrade", async (c) => {
-  await boot(c.env);
-  const user = await requireUser(c);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  const user = await requireUserWithDb(db, c);
   const body = await c.req.json().catch(() => ({}));
-  return c.json(await upgradeSubscription(user, body.planId), 201);
+  return c.json(await upgradeSubscriptionWithDb(db, user, body.planId), 201);
 });
 
 app.post("/api/subscriptions/cancel", async (c) => {
-  await boot(c.env);
-  const user = await requireUser(c);
-  return c.json(await cancelSubscription(user));
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  const user = await requireUserWithDb(db, c);
+  return c.json(await cancelSubscriptionWithDb(db, user));
 });
 
 /* --------------------------------- coupons -------------------------------- */
 
 app.get("/api/coupons/mine", async (c) => {
-  await boot(c.env);
-  const user = await requireUser(c);
-  return c.json(await couponsMine(user.id));
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  const user = await requireUserWithDb(db, c);
+  if (!user) return c.json({ ok: false, error: "Não autenticado." }, 401);
+  const channel = normalizeChannel(c.req.header("x-channel") ?? c.req.query("channel"));
+  return c.json(await couponsMineWithDb(db, user.id, channel));
 });
 
 /* --------------------------- link do colaborador -------------------------- */
 
 // Confere o cupom que veio no link do colaborador (/c/CODIGO).
 app.get("/api/ref/:code", async (c) => {
-  const db = await boot(c.env);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
   const code = String(c.req.param("code") ?? "")
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, "")
     .slice(0, 40);
   if (!code) return c.json({ ok: false, error: "Cupom inválido." }, 404);
-  await rateLimit(`ref:${clientIp(c)}`, 60, 60_000);
+  await rateLimitWithDb(db, `ref:${clientIp(c)}`, 60, 60_000);
+
+  const today = now().slice(0, 10);
+
+  // Primeiro confere se o código é de um afiliado: o link aplica o cupom do
+  // colaborador e registra o afiliado no pedido.
+  const aff = await db.first<any>(
+    `SELECT a.code, a.status AS affiliate_status, col.name AS collaborator_name,
+            col.status AS collaborator_status, cp.code AS coupon_code, cp.status AS coupon_status,
+            cp.starts_at, cp.ends_at, cp.type, cp.value, p.name AS affiliate_name
+       FROM collaborator_affiliates a
+       JOIN collaborators col ON col.id = a.collaborator_id
+       JOIN coupons cp ON cp.id = col.coupon_id
+       JOIN profiles p ON p.id = a.user_id
+      WHERE UPPER(a.code) = ? LIMIT 1`,
+    code,
+  );
+  if (aff) {
+    const inWindow =
+      (!aff.starts_at || aff.starts_at <= today) && (!aff.ends_at || aff.ends_at >= today);
+    const active =
+      aff.affiliate_status === "active" &&
+      aff.collaborator_status === "active" &&
+      aff.coupon_status === "active" &&
+      inWindow;
+    return c.json({
+      ok: active,
+      kind: "affiliate",
+      code: aff.code,
+      affiliateCode: aff.code,
+      affiliateName: aff.affiliate_name,
+      couponCode: aff.coupon_code,
+      collaboratorName: aff.collaborator_name,
+      discountLabel: aff.type === "fixed" ? toBRL(aff.value) : `${aff.value}%`,
+      error: active ? null : "Este link de afiliado não está ativo.",
+    });
+  }
 
   const row = await db.first<any>(
     `SELECT c.code, c.status, c.starts_at, c.ends_at, c.type, c.value,
@@ -647,14 +1097,15 @@ app.get("/api/ref/:code", async (c) => {
   );
   if (!row) return c.json({ ok: false, code, error: "Cupom não encontrado." }, 404);
 
-  const today = now().slice(0, 10);
   const inWindow = (!row.starts_at || row.starts_at <= today) && (!row.ends_at || row.ends_at >= today);
   const collaboratorActive = row.collaborator_name ? row.collaborator_status === "active" : true;
   const active = row.status === "active" && inWindow && collaboratorActive;
 
   return c.json({
     ok: active,
+    kind: "collaborator",
     code: row.code,
+    couponCode: row.code,
     collaboratorName: row.collaborator_name ?? null,
     discountLabel: row.type === "fixed" ? toBRL(row.value) : `${row.value}%`,
     error: active ? null : "Este cupom não está ativo.",
@@ -662,17 +1113,19 @@ app.get("/api/ref/:code", async (c) => {
 });
 
 app.post("/api/cart/touch", async (c) => {
-  await boot(c.env);
-  const user = await requireUser(c);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  const user = await requireUserWithDb(db, c);
   const body = await c.req.json().catch(() => ({}));
-  return c.json(await cartTouch(user.id, body?.active === true));
+  return c.json(await cartTouchWithDb(db, user.id, body?.active === true));
 });
 
 app.get("/api/instagram/:handle", async (c) => {
-  await boot(c.env);
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
   const handle = normalizeInstagram(c.req.param("handle"));
   if (!handle) throw new HttpError(400, "Informe um @ do Instagram válido (ex.: seu.perfil).");
-  await rateLimit(`instagram:${clientIp(c)}`, 40, 60_000);
+  await rateLimitWithDb(db, `instagram:${clientIp(c)}`, 40, 60_000);
 
   const cached = cachedInstagram(handle);
   const profile = cached ?? (await lookupInstagram(handle));
@@ -695,6 +1148,7 @@ app.route("/api/gamification", gamification);
 /* ------------------------------ colaboradores ----------------------------- */
 
 app.route("/api/collaborator", collaborators);
+app.route("/api/affiliate", affiliates);
 
 /* -------------------------------- admin ----------------------------------- */
 

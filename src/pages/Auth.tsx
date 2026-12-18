@@ -24,7 +24,7 @@ function AuthShell({
     <div className="container-x py-10 sm:py-16">
       {!boot && (
         <div className="mb-6 rounded-2xl border border-pink/30 bg-pink/10 px-4 py-3 text-sm text-pink">
-          A API do postsallay não está acessível neste momento. Login e cadastro indisponíveis.
+          A API do postsallay não está acessível neste momento. Tente novamente em instantes.
         </div>
       )}
       <div className="grid items-start gap-10 lg:grid-cols-[1fr_1.05fr] lg:gap-16">

@@ -4,9 +4,10 @@ import { api, ApiError, dateBR, dateTimeBR, money, STATUS_LABELS, STATUS_TONE } 
 import { useApp, useToast } from "@/lib/store";
 import type { OrderView, SubscriptionPayload } from "@/lib/types";
 import { Icon } from "@/components/icons";
-import { Alert, Button, Chip, EmptyState, Field, Input, Modal, Skeleton } from "@/components/ui";
+import { Alert, Button, Chip, EmptyState, Field, Input, Modal, Select, Skeleton } from "@/components/ui";
+import { affiliateInviteLink, affiliateLink } from "@/lib/referral";
 
-type Tab = "perfil" | "assinatura" | "pedidos" | "colaborador" | "seguranca";
+type Tab = "perfil" | "assinatura" | "pedidos" | "colaborador" | "afiliados" | "afiliado" | "seguranca";
 
 const PREMIUM_GROUP_URL = "https://chat.whatsapp.com/JBzsqe0iE490XhDT0pUpMV";
 
@@ -46,6 +47,94 @@ type CollaboratorView = {
   messages: CollaboratorMessage[];
 };
 
+type AffiliateStats = {
+  salesCount: number;
+  salesCents: number;
+  generatedProfitCents: number;
+};
+
+type AffiliateMilestone = {
+  milestone: number;
+  percent: number;
+  couponCode: string;
+  endsAt: string | null;
+  createdAt: string;
+};
+
+type AffiliatePrize = {
+  type: "followers" | "views" | "likes";
+  quantity: number;
+  status: string;
+  releasedAt: string | null;
+  claimedAt: string | null;
+};
+
+type AffiliateGoal = {
+  goal: number;
+  reached: boolean;
+  remaining: number;
+  prize: AffiliatePrize | null;
+};
+
+type AffiliateRewards = {
+  salesCount: number;
+  milestones: AffiliateMilestone[];
+  nextMilestone: { milestone: number; remaining: number };
+  goals: AffiliateGoal[];
+};
+
+type CollaboratorAffiliate = {
+  id: string;
+  name: string;
+  email: string;
+  code: string;
+  status: string;
+  commissionPercent: number;
+  createdAt: string;
+  confirmed: AffiliateStats;
+  pending: AffiliateStats;
+  rewards: AffiliateRewards;
+};
+
+type CollaboratorAffiliates = {
+  affiliates: CollaboratorAffiliate[];
+  summary: {
+    activeCount: number;
+    totalCount: number;
+    salesCount: number;
+    salesCents: number;
+    generatedProfitCents: number;
+    couponsGranted: number;
+    prizesReleased: number;
+    prizesClaimed: number;
+  };
+  inviteCode: string;
+};
+
+type AffiliateCommission = {
+  orderCode: string;
+  orderStatus: string;
+  orderTotalCents: number;
+  generatedProfitCents: number;
+  createdAt: string;
+};
+
+type AffiliateView = {
+  id: string;
+  code: string;
+  status: string;
+  commissionPercent: number;
+  name: string;
+  email: string;
+  collaboratorName: string;
+  collaboratorCouponCode: string;
+  createdAt: string;
+  confirmed: AffiliateStats;
+  pending: AffiliateStats;
+  rewards: AffiliateRewards;
+  commissions: AffiliateCommission[];
+};
+
 export default function Account() {
   const { boot, loading, refresh, logout } = useApp();
   const toast = useToast();
@@ -53,11 +142,22 @@ export default function Account() {
 
   const [tab, setTab] = useState<Tab>(() => {
     const hash = window.location.hash.replace("#", "");
-    return (["perfil", "assinatura", "pedidos", "colaborador", "seguranca"].includes(hash) ? hash : "perfil") as Tab;
+    return (["perfil", "assinatura", "pedidos", "colaborador", "afiliados", "afiliado", "seguranca"].includes(hash)
+      ? hash
+      : "perfil") as Tab;
   });
   const [sub, setSub] = useState<SubscriptionPayload | null>(null);
   const [orders, setOrders] = useState<OrderView[] | null>(null);
   const [collab, setCollab] = useState<CollaboratorView | null>(null);
+  const [affiliatesData, setAffiliatesData] = useState<CollaboratorAffiliates | null>(null);
+  const [affiliateView, setAffiliateView] = useState<AffiliateView | null>(null);
+  const [affiliateEmail, setAffiliateEmail] = useState("");
+  const [affiliating, setAffiliating] = useState(false);
+  const [removingAffiliate, setRemovingAffiliate] = useState<string | null>(null);
+  const [prizeAffiliate, setPrizeAffiliate] = useState<CollaboratorAffiliate | null>(null);
+  const [prizeForm, setPrizeForm] = useState({ goal: "", type: "followers", quantity: "100" });
+  const [savingPrize, setSavingPrize] = useState(false);
+  const [claimingPrize, setClaimingPrize] = useState<number | null>(null);
   const [awardOpen, setAwardOpen] = useState(false);
   const [collectingAward, setCollectingAward] = useState(false);
 
@@ -70,14 +170,18 @@ export default function Account() {
 
   const loadData = useCallback(async () => {
     // Uma rota fora do ar não pode esvaziar as outras abas.
-    const [me, myOrders, mine] = await Promise.allSettled([
+    const [me, myOrders, mine, myAffiliates, asAffiliate] = await Promise.allSettled([
       api<{ subscription: SubscriptionPayload }>("/auth/me"),
       api<{ orders: OrderView[] }>("/orders"),
       api<{ collaborator: CollaboratorView | null }>("/collaborator/me"),
+      api<CollaboratorAffiliates>("/collaborator/affiliates"),
+      api<{ affiliate: AffiliateView | null }>("/affiliate/me"),
     ]);
     if (me.status === "fulfilled") setSub(me.value.subscription);
     setOrders(myOrders.status === "fulfilled" ? myOrders.value.orders : []);
     setCollab(mine.status === "fulfilled" ? mine.value.collaborator : null);
+    setAffiliatesData(myAffiliates.status === "fulfilled" ? myAffiliates.value : null);
+    setAffiliateView(asAffiliate.status === "fulfilled" ? asAffiliate.value.affiliate : null);
   }, []);
 
   useEffect(() => {
@@ -140,6 +244,8 @@ export default function Account() {
   const user = boot.user;
   const current = sub?.current ?? null;
   const pending = sub?.pending ?? null;
+  const selectedPrizeGoal =
+    prizeAffiliate?.rewards.goals.find((goal) => goal.goal === Number(prizeForm.goal)) ?? null;
 
   const saveName = async () => {
     setSavingProfile(true);
@@ -224,6 +330,103 @@ export default function Account() {
     }
   };
 
+  const addAffiliate = async () => {
+    if (!affiliateEmail.trim()) {
+      toast("Informe o e-mail da conta do afiliado.", "error");
+      return;
+    }
+    setAffiliating(true);
+    try {
+      await api("/collaborator/affiliates", { method: "POST", body: { email: affiliateEmail.trim() } });
+      setAffiliateEmail("");
+      toast("Afiliado adicionado. A aba Afiliado já está liberada para ele.", "success");
+      await loadData();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Não foi possível afiliar esta conta.", "error");
+    } finally {
+      setAffiliating(false);
+    }
+  };
+
+  const removeAffiliate = async (id: string) => {
+    if (!window.confirm("Remover este afiliado? Se já houver comissões, ele fica inativo para manter o histórico.")) {
+      return;
+    }
+    setRemovingAffiliate(id);
+    try {
+      await api(`/collaborator/affiliates/${id}`, { method: "DELETE" });
+      toast("Afiliado removido.", "success");
+      await loadData();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Não foi possível remover o afiliado.", "error");
+    } finally {
+      setRemovingAffiliate(null);
+    }
+  };
+
+  const openPrize = (affiliate: CollaboratorAffiliate) => {
+    const reached = affiliate.rewards.goals.filter((goal) => goal.reached);
+    const first = reached.find((goal) => !goal.prize) ?? reached[0];
+    setPrizeForm({ goal: first ? String(first.goal) : "", type: "followers", quantity: "100" });
+    setPrizeAffiliate(affiliate);
+  };
+
+  const releasePrize = async () => {
+    if (!prizeAffiliate) return;
+    const goal = Number(prizeForm.goal);
+    if (!goal) {
+      toast("Escolha uma meta que o afiliado já atingiu.", "error");
+      return;
+    }
+    const quantity = Number(prizeForm.quantity);
+    if (!Number.isFinite(quantity) || quantity < 1) {
+      toast("Informe a quantidade do prêmio.", "error");
+      return;
+    }
+    setSavingPrize(true);
+    try {
+      await api(`/collaborator/affiliates/${prizeAffiliate.id}/prizes`, {
+        method: "POST",
+        body: { goal, type: prizeForm.type, quantity },
+      });
+      toast("Prêmio liberado para o afiliado.", "success");
+      setPrizeAffiliate(null);
+      await loadData();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Não foi possível liberar o prêmio.", "error");
+    } finally {
+      setSavingPrize(false);
+    }
+  };
+
+  const removePrize = async (goal: number) => {
+    if (!prizeAffiliate) return;
+    setSavingPrize(true);
+    try {
+      await api(`/collaborator/affiliates/${prizeAffiliate.id}/prizes/${goal}`, { method: "DELETE" });
+      toast("Prêmio removido.", "success");
+      setPrizeAffiliate(null);
+      await loadData();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Não foi possível remover o prêmio.", "error");
+    } finally {
+      setSavingPrize(false);
+    }
+  };
+
+  const claimPrize = async (goal: number) => {
+    setClaimingPrize(goal);
+    try {
+      await api(`/affiliate/prizes/${goal}/claim`, { method: "POST" });
+      toast("Prêmio resgatado. O colaborador foi avisado pelo painel.", "success");
+      await loadData();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Não foi possível resgatar o prêmio.", "error");
+    } finally {
+      setClaimingPrize(null);
+    }
+  };
+
   const cancelSubscription = async () => {
     try {
       const res = await api<{ message: string }>("/subscriptions/cancel", { method: "POST" });
@@ -246,8 +449,10 @@ export default function Account() {
             label: collab.unreadMessages > 0 ? `Colaborador (${collab.unreadMessages})` : "Colaborador",
             icon: "heart",
           },
+          { id: "afiliados" as Tab, label: "Afiliados", icon: "users" },
         ]
       : []),
+    ...(affiliateView ? [{ id: "afiliado" as Tab, label: "Afiliado", icon: "chart" }] : []),
     { id: "seguranca", label: "Segurança", icon: "lock" },
   ];
 
@@ -590,7 +795,9 @@ export default function Account() {
                   <p className="mt-1 text-[0.72rem] text-mist">
                     {dateTimeBR(order.createdAt)} · {order.items.map((i) => `${i.quantity} ${i.categoryName.toLowerCase()}`).join(", ")}
                   </p>
-                  <p className="text-[0.68rem] text-mist">Instagram: @{order.instagram}</p>
+                  <p className="text-[0.68rem] text-mist">
+                    {order.channel === "tiktok" ? "TikTok" : "Instagram"}: @{order.instagram}
+                  </p>
                 </div>
                 <div className="flex items-center gap-3">
                   <span className="font-display text-base font-bold">{order.total}</span>
@@ -618,6 +825,20 @@ export default function Account() {
             <Chip tone={collab.couponStatus === "active" ? "chip-green" : "chip-muted"}>
               {collab.couponStatus === "active" ? "cupom ativo" : "cupom inativo"}
             </Chip>
+          </div>
+
+          <div className="card p-5">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[0.66rem] font-semibold uppercase tracking-wider text-mist">Link único de afiliados</p>
+                <p className="mt-1 break-all text-[0.8rem] text-white/85">{affiliateInviteLink(collab.couponCode)}</p>
+              </div>
+              <CopyLink link={affiliateInviteLink(collab.couponCode)} />
+            </div>
+            <p className="mt-2 text-[0.72rem] leading-relaxed text-mist">
+              Compartilhe com quem quer divulgar. Cada afiliado recebe o próprio link, ganha cupons a cada 5 vendas e
+              prêmios quando bate as metas. Você também pode afiliar uma conta pelo e-mail na aba Afiliados.
+            </p>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -749,6 +970,321 @@ export default function Account() {
         </div>
       </Modal>
 
+      {tab === "afiliados" && collab && (
+        <div id="afiliados" className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="card p-5">
+              <p className="text-[0.66rem] font-semibold uppercase tracking-wider text-mist">Afiliados</p>
+              <p className="mt-2 font-display text-2xl font-bold">{affiliatesData?.summary.activeCount ?? 0}</p>
+              <p className="mt-1 text-[0.72rem] text-mist">
+                {affiliatesData?.summary.totalCount ?? 0} cadastrado(s) no total
+              </p>
+            </div>
+            <div className="card p-5">
+              <p className="text-[0.66rem] font-semibold uppercase tracking-wider text-mist">Vendas por afiliados</p>
+              <p className="mt-2 font-display text-2xl font-bold">{money(affiliatesData?.summary.salesCents ?? 0)}</p>
+              <p className="mt-1 text-[0.72rem] text-mist">
+                {affiliatesData?.summary.salesCount ?? 0}{" "}
+                {affiliatesData?.summary.salesCount === 1 ? "pedido confirmado" : "pedidos confirmados"}
+              </p>
+            </div>
+            <div className="card p-5">
+              <p className="text-[0.66rem] font-semibold uppercase tracking-wider text-mist">Lucro gerado</p>
+              <p className="mt-2 font-display text-2xl font-bold">
+                {money(affiliatesData?.summary.generatedProfitCents ?? 0)}
+              </p>
+              <p className="mt-1 text-[0.72rem] text-mist">Seu lucro nas vendas dos afiliados</p>
+            </div>
+            <div className="card p-5">
+              <p className="text-[0.66rem] font-semibold uppercase tracking-wider text-mist">Cupons e prêmios</p>
+              <p className="mt-2 font-display text-2xl font-bold">{affiliatesData?.summary.couponsGranted ?? 0}</p>
+              <p className="mt-1 text-[0.72rem] text-mist">
+                {affiliatesData?.summary.prizesReleased ?? 0} prêmio(s) liberado(s) ·{" "}
+                {affiliatesData?.summary.prizesClaimed ?? 0} resgatado(s)
+              </p>
+            </div>
+          </div>
+
+          <div className="card p-5">
+            <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
+              <Icon name="users" className="h-4 w-4 text-violet" /> Afiliar uma conta
+            </h2>
+            <p className="mt-1 text-[0.72rem] text-mist">
+              Digite o e-mail da conta que vai divulgar. A aba Afiliado é liberada na hora para essa pessoa.
+            </p>
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+              <Input
+                type="email"
+                value={affiliateEmail}
+                onChange={(e) => setAffiliateEmail(e.target.value)}
+                placeholder="email@da-conta.com"
+                aria-label="E-mail da conta do afiliado"
+              />
+              <Button icon="plus" loading={affiliating} onClick={() => void addAffiliate()}>
+                Afiliar
+              </Button>
+            </div>
+          </div>
+
+          <div className="card overflow-hidden">
+            <div className="border-b border-white/8 px-5 py-3.5">
+              <h2 className="font-display text-sm font-semibold">Seus afiliados</h2>
+            </div>
+            {!affiliatesData ? (
+              <div className="p-5">
+                <Skeleton className="h-24 w-full" />
+              </div>
+            ) : affiliatesData.affiliates.length === 0 ? (
+              <p className="px-5 py-8 text-center text-xs text-mist">
+                Nenhum afiliado ainda. Afilie uma conta pelo e-mail acima ou compartilhe seu link único.
+              </p>
+            ) : (
+              <div className="tbl-wrap border-0">
+                <table className="tbl">
+                  <thead>
+                    <tr>
+                      <th>Afiliado</th>
+                      <th>Lucro gerado pelo afiliado</th>
+                      <th>Cupons por venda</th>
+                      <th>Prêmios</th>
+                      <th>Quantidade de vendas por afiliado</th>
+                      <th className="text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {affiliatesData.affiliates.map((item) => (
+                      <tr key={item.id}>
+                        <td>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-medium">{item.name}</p>
+                            <Chip tone={item.status === "active" ? "chip-green" : "chip-muted"}>
+                              {item.status === "active" ? "ativo" : "inativo"}
+                            </Chip>
+                          </div>
+                          <p className="text-[0.66rem] text-mist">{item.email}</p>
+                          <p className="text-[0.64rem] text-mist">Código {item.code}</p>
+                          <CopyLink link={affiliateLink(item.code)} />
+                        </td>
+                        <td>
+                          <p className="font-medium">{money(item.confirmed.generatedProfitCents)}</p>
+                          {item.pending.generatedProfitCents > 0 && (
+                            <p className="text-[0.64rem] text-mist">
+                              + {money(item.pending.generatedProfitCents)} pendente
+                            </p>
+                          )}
+                        </td>
+                        <td>
+                          <p className="font-semibold">{item.rewards.milestones.length}</p>
+                          <p className="text-[0.64rem] text-mist">
+                            próximo: {item.rewards.nextMilestone.milestone} vendas
+                          </p>
+                        </td>
+                        <td>
+                          <p className="font-semibold">
+                            {item.rewards.goals.filter((goal) => goal.prize).length}/{item.rewards.goals.length}
+                          </p>
+                          <p className="text-[0.64rem] text-mist">
+                            {item.rewards.goals.filter((goal) => goal.prize?.status === "claimed").length} resgatado(s)
+                          </p>
+                        </td>
+                        <td>
+                          {item.confirmed.salesCount}
+                          {item.pending.salesCount > 0 && (
+                            <p className="text-[0.64rem] text-mist">{item.pending.salesCount} aguardando</p>
+                          )}
+                        </td>
+                        <td className="text-right">
+                          <div className="flex justify-end gap-1.5">
+                            <button className="btn btn-ghost btn-sm" title="Liberar prêmio" onClick={() => openPrize(item)}>
+                              <Icon name="gift" className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              className="btn btn-ghost btn-sm text-pink"
+                              title="Remover afiliado"
+                              disabled={removingAffiliate === item.id}
+                              onClick={() => void removeAffiliate(item.id)}
+                            >
+                              <Icon name="trash" className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <Alert tone="info">
+            O afiliado não recebe dinheiro: ele ganha um cupom de 5% a cada 5 vendas confirmadas e um cupom de 25% a
+            cada 50 vendas. Nas metas de 15, 50, 100, 150 e 200 vendas ele também recebe o prêmio que você liberar
+            (seguidores, visualizações ou curtidas). Toque no ícone de presente para liberar um prêmio.
+          </Alert>
+        </div>
+      )}
+
+      {tab === "afiliado" && affiliateView && (
+        <div id="afiliado" className="space-y-4">
+          <div className="card p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-[0.66rem] font-semibold uppercase tracking-wider text-mist">Afiliado de</p>
+                <h2 className="mt-1 font-display text-xl font-bold">{affiliateView.collaboratorName}</h2>
+                <p className="mt-1 text-[0.72rem] text-mist">
+                  Cupom {affiliateView.collaboratorCouponCode} · cupons a cada 5 vendas e prêmios nas metas
+                </p>
+              </div>
+              <Chip tone={affiliateView.status === "active" ? "chip-green" : "chip-muted"}>
+                {affiliateView.status === "active" ? "ativo" : "inativo"}
+              </Chip>
+            </div>
+            <div className="mt-4 rounded-xl border border-white/8 bg-black/20 p-3">
+              <p className="text-[0.64rem] font-semibold uppercase tracking-wider text-mist">Seu link de divulgação</p>
+              <p className="mt-1 break-all text-[0.8rem] text-white/85">{affiliateLink(affiliateView.code)}</p>
+              <CopyLink link={affiliateLink(affiliateView.code)} />
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="card p-5">
+              <p className="text-[0.66rem] font-semibold uppercase tracking-wider text-mist">Cupons ganhos</p>
+              <p className="mt-2 font-display text-2xl font-bold">{affiliateView.rewards.milestones.length}</p>
+              <p className="mt-1 text-[0.72rem] text-mist">
+                próximo em {affiliateView.rewards.nextMilestone.remaining} venda(s) ·{" "}
+                {affiliateView.rewards.nextMilestone.milestone} vendas
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="card p-5">
+              <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
+                <Icon name="gift" className="h-4 w-4 text-violet" /> Cupons exclusivos por venda
+              </h2>
+              <p className="mt-1 text-[0.72rem] leading-relaxed text-mist">
+                A cada 5 vendas confirmadas você ganha um cupom de 5% de desconto. A cada 50 vendas, o cupom é de 25%.
+                Os cupons são só da sua conta e ficam liberados no checkout.
+              </p>
+              {affiliateView.rewards.milestones.length === 0 ? (
+                <p className="py-6 text-center text-xs text-mist">
+                  Nenhum cupom ainda. Faltam {affiliateView.rewards.nextMilestone.remaining} venda(s) para o primeiro.
+                </p>
+              ) : (
+                <div className="mt-3 space-y-2">
+                  {[...affiliateView.rewards.milestones].reverse().map((milestone) => (
+                    <div
+                      key={milestone.milestone}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/8 bg-black/20 px-3 py-2"
+                    >
+                      <div>
+                        <p className="font-display text-sm font-bold tracking-wider">{milestone.couponCode}</p>
+                        <p className="text-[0.64rem] text-mist">
+                          {milestone.milestone} vendas{milestone.endsAt ? ` · válido até ${dateBR(milestone.endsAt)}` : ""}
+                        </p>
+                      </div>
+                      <Chip tone="chip-green">{milestone.percent}%</Chip>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="card p-5">
+              <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
+                <Icon name="users" className="h-4 w-4 text-violet" /> Prêmios nas metas
+              </h2>
+              <p className="mt-1 text-[0.72rem] leading-relaxed text-mist">
+                O colaborador libera seguidores, visualizações ou curtidas quando você bate cada meta de vendas.
+              </p>
+              <div className="mt-3 space-y-2">
+                {affiliateView.rewards.goals.map((goal) => (
+                  <div key={goal.goal} className="rounded-xl border border-white/8 bg-black/20 px-3 py-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-semibold">
+                        {goal.goal} vendas{" "}
+                        <span className="text-[0.64rem] font-normal text-mist">
+                          {goal.reached ? "· meta atingida" : `· faltam ${goal.remaining}`}
+                        </span>
+                      </p>
+                      {goal.prize?.status === "claimed" ? (
+                        <Chip tone="chip-green">resgatado</Chip>
+                      ) : goal.prize ? (
+                        <Chip tone="chip-flame">liberado</Chip>
+                      ) : (
+                        <Chip tone="chip-muted">aguardando</Chip>
+                      )}
+                    </div>
+                    {goal.prize ? (
+                      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-[0.72rem] text-white/85">
+                          {goal.prize.quantity.toLocaleString("pt-BR")} {PRIZE_LABELS[goal.prize.type] ?? goal.prize.type}
+                        </p>
+                        {goal.prize.status !== "claimed" && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            loading={claimingPrize === goal.goal}
+                            onClick={() => void claimPrize(goal.goal)}
+                          >
+                            Resgatar
+                          </Button>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="mt-1.5 text-[0.68rem] text-mist">
+                        O colaborador ainda não liberou este prêmio.
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="card overflow-hidden">
+            <div className="border-b border-white/8 px-5 py-3.5">
+              <h2 className="font-display text-sm font-semibold">Suas vendas</h2>
+            </div>
+            {affiliateView.commissions.length === 0 ? (
+              <p className="px-5 py-8 text-center text-xs text-mist">
+                Nenhuma venda pelo seu link ainda. Compartilhe o link para começar.
+              </p>
+            ) : (
+              <div className="tbl-wrap border-0">
+                <table className="tbl">
+                  <thead>
+                    <tr>
+                      <th>Pedido</th>
+                      <th>Status</th>
+                      <th>Data</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {affiliateView.commissions.map((item) => (
+                      <tr key={`${item.orderCode}-${item.createdAt}`}>
+                        <td className="font-display font-semibold">#{item.orderCode}</td>
+                        <td className="px-1">
+                          <Chip tone={STATUS_TONE[item.orderStatus] ?? "chip-muted"}>
+                            {STATUS_LABELS[item.orderStatus] ?? item.orderStatus}
+                          </Chip>
+                        </td>
+                        <td className="text-[0.7rem] text-mist">{dateTimeBR(item.createdAt)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <Alert tone="info">
+            Seu ganho é em cupons: 5% a cada 5 vendas confirmadas e 25% a cada 50. Os prêmios das metas de 15, 50, 100,
+            150 e 200 vendas são liberados pelo colaborador e aparecem aqui para resgate.
+          </Alert>
+        </div>
+      )}
+
       {tab === "seguranca" && (
         <div className="max-w-lg">
           <div className="card p-5">
@@ -795,6 +1331,82 @@ export default function Account() {
       )}
 
       <Modal
+        open={!!prizeAffiliate}
+        onClose={() => setPrizeAffiliate(null)}
+        title={`Liberar prêmio para ${prizeAffiliate?.name ?? ""}`}
+        description="O prêmio só pode ser liberado em metas que o afiliado já atingiu."
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setPrizeAffiliate(null)}>
+              Cancelar
+            </Button>
+            <Button icon="gift" loading={savingPrize} onClick={() => void releasePrize()}>
+              Liberar prêmio
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Field label="Meta" htmlFor="prize-goal" hint="Só aparecem as metas já atingidas">
+            <Select id="prize-goal" value={prizeForm.goal} onChange={(e) => setPrizeForm({ ...prizeForm, goal: e.target.value })}>
+              <option value="">Escolha a meta</option>
+              {prizeAffiliate?.rewards.goals
+                .filter((goal) => goal.reached)
+                .map((goal) => (
+                  <option key={goal.goal} value={goal.goal}>
+                    {goal.goal} vendas{goal.prize ? " (prêmio já liberado)" : ""}
+                  </option>
+                ))}
+            </Select>
+          </Field>
+          <Field label="Prêmio" htmlFor="prize-type">
+            <Select
+              id="prize-type"
+              value={prizeForm.type}
+              onChange={(e) => setPrizeForm({ ...prizeForm, type: e.target.value })}
+            >
+              <option value="followers">Seguidores</option>
+              <option value="views">Visualizações</option>
+              <option value="likes">Curtidas</option>
+            </Select>
+          </Field>
+          <Field label="Quantidade" htmlFor="prize-quantity">
+            <Input
+              id="prize-quantity"
+              type="number"
+              min={1}
+              max={1000000}
+              value={prizeForm.quantity}
+              onChange={(e) => setPrizeForm({ ...prizeForm, quantity: e.target.value })}
+            />
+          </Field>
+          {selectedPrizeGoal?.prize && (
+            <div className="rounded-xl border border-white/8 bg-black/20 p-3">
+              <p className="text-[0.72rem] text-mist">
+                Prêmio atual: {selectedPrizeGoal.prize.quantity.toLocaleString("pt-BR")}{" "}
+                {PRIZE_LABELS[selectedPrizeGoal.prize.type] ?? selectedPrizeGoal.prize.type} ·{" "}
+                {selectedPrizeGoal.prize.status === "claimed" ? "resgatado" : "liberado"}.
+              </p>
+              {selectedPrizeGoal.prize.status !== "claimed" && (
+                <button
+                  className="mt-1 text-[0.66rem] font-semibold text-pink hover:underline"
+                  onClick={() => void removePrize(selectedPrizeGoal.goal)}
+                >
+                  Remover este prêmio
+                </button>
+              )}
+            </div>
+          )}
+          {prizeAffiliate && prizeAffiliate.rewards.goals.every((goal) => !goal.reached) && (
+            <Alert tone="info">
+              Este afiliado ainda não atingiu nenhuma meta. A primeira meta é 15 vendas confirmadas.
+            </Alert>
+          )}
+        </div>
+      </Modal>
+
+      <Modal
         open={confirmCancel}
         onClose={() => setConfirmCancel(false)}
         title="Cancelar assinatura"
@@ -817,5 +1429,33 @@ export default function Account() {
         </p>
       </Modal>
     </div>
+  );
+}
+
+const PRIZE_LABELS: Record<string, string> = {
+  followers: "seguidores",
+  views: "visualizações",
+  likes: "curtidas",
+};
+
+function CopyLink({ link, label = "Copiar link" }: { link: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+
+  return (
+    <button
+      type="button"
+      className="mt-1 inline-flex items-center gap-1 text-[0.66rem] font-semibold text-violet hover:underline"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(link);
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 2000);
+        } catch {
+          window.prompt("Copie o link:", link);
+        }
+      }}
+    >
+      <Icon name="copy" className="h-3 w-3" /> {copied ? "Link copiado!" : label}
+    </button>
   );
 }

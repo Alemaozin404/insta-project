@@ -170,6 +170,7 @@ export type OrderView = {
   customerName: string;
   customerEmail: string;
   instagram: string;
+  channel?: "instagram" | "tiktok";
   subtotal: string;
   subtotalCents: number;
   planDiscount: string;

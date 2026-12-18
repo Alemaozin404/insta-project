@@ -4,7 +4,8 @@ import { api, ApiError, includedTax, money } from "@/lib/api";
 import { useApp, useCart, useToast } from "@/lib/store";
 import { Icon, WhatsAppIcon } from "@/components/icons";
 import { Alert, Button, EmptyState, Field, Input, Modal, Skeleton } from "@/components/ui";
-import { clearReferral, readReferral } from "@/lib/referral";
+import { clearReferral, readReferral, readReferralAffiliate } from "@/lib/referral";
+import { useChannel } from "@/lib/channel";
 
 type Preview = {
   ok: boolean;
@@ -36,10 +37,13 @@ export default function Checkout() {
   const { lines, clear } = useCart();
   const toast = useToast();
   const navigate = useNavigate();
+  const { isTiktok } = useChannel();
+  const network = isTiktok ? "TikTok" : "Instagram";
 
   const [searchParams] = useSearchParams();
   const urlCoupon = (searchParams.get("cupom") ?? "").trim().toUpperCase();
   const referralCoupon = readReferral();
+  const referralAffiliate = readReferralAffiliate();
   // O cupom do link do colaborador entra sozinho; o código digitado na URL manda.
   const presetCoupon = urlCoupon || referralCoupon;
   const fromReferral = !urlCoupon && !!referralCoupon;
@@ -112,7 +116,16 @@ export default function Checkout() {
     try {
       const res = await api<{ order: { code: string }; whatsappUrl: string | null; whatsappConfigured: boolean }>(
         "/orders",
-        { method: "POST", body: { items, couponCode: appliedCoupon, idempotencyKey: orderKeyRef.current, insurance } },
+        {
+          method: "POST",
+          body: {
+            items,
+            couponCode: appliedCoupon,
+            idempotencyKey: orderKeyRef.current,
+            insurance,
+            affiliateCode: referralAffiliate || undefined,
+          },
+        },
       );
       clear();
       clearReferral();
@@ -165,7 +178,7 @@ export default function Checkout() {
           <EmptyState
             icon="lock"
             title="Entre para finalizar seu pedido"
-            description="Seu carrinho fica salvo. Faça login ou crie uma conta para confirmar o pedido e registrar seu @ do Instagram."
+            description="Seu carrinho fica salvo. Faça login ou crie uma conta para confirmar o pedido e registrar seu @."
             action={
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Link to="/entrar?next=/checkout" className="btn btn-primary">
@@ -263,9 +276,9 @@ export default function Checkout() {
                     </div>
                   </div>
                   <div className="text-right">
-                    {line.pkg.discountPercent > 0 && (
+                    {Math.max(line.pkg.originalPriceCents ?? 0, line.pkg.basePriceCents) > line.pkg.priceCents && (
                       <p className="text-[0.68rem] text-mist line-through">
-                        {money(line.pkg.basePriceCents * line.qty)}
+                        {money(Math.max(line.pkg.originalPriceCents ?? 0, line.pkg.basePriceCents) * line.qty)}
                       </p>
                     )}
                     <p className="font-display text-sm font-bold">
@@ -277,7 +290,7 @@ export default function Checkout() {
             </ul>
           </div>
 
-          {/* instagram */}
+          {/* perfil de entrega */}
           <div className="card p-5">
             <h2 className="mb-1 font-display text-sm font-semibold">Perfil de entrega</h2>
             <p className="mb-4 text-[0.72rem] text-mist">
@@ -285,7 +298,7 @@ export default function Checkout() {
             </p>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
               <div className="flex-1">
-                <Field label="@ do Instagram" htmlFor="checkout-instagram">
+                <Field label={`@ do ${network}`} htmlFor="checkout-instagram">
                   <div className="relative">
                     <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mist">@</span>
                     <Input
@@ -302,7 +315,7 @@ export default function Checkout() {
                 variant="ghost"
                 onClick={() => {
                   if (!instagram.trim()) {
-                    toast("Digite seu @ do Instagram.", "error");
+                    toast(`Digite seu @ do ${network}.`, "error");
                     return;
                   }
                   void saveInstagram();
@@ -392,7 +405,9 @@ export default function Checkout() {
             )}
             {fromReferral && appliedCoupon && (
               <p className="mt-2 text-[0.7rem] text-mist">
-                Cupom do link do colaborador ativado automaticamente.
+                {referralAffiliate
+                  ? "Cupom e link do afiliado ativados automaticamente."
+                  : "Cupom do link do colaborador ativado automaticamente."}
               </p>
             )}
             {preview?.couponHint && <p className="mt-3 text-[0.72rem] text-flame">{preview.couponHint}</p>}
@@ -505,7 +520,7 @@ export default function Checkout() {
       <Modal
         open={gateOpen}
         onClose={() => setGateOpen(false)}
-        title="Informe seu @ do Instagram"
+        title={`Informe seu @ do ${network}`}
         description="Todo pedido precisa de um identificador válido para entrega do serviço."
         footer={
           <div className="flex flex-col gap-2 sm:flex-row">
@@ -523,7 +538,7 @@ export default function Checkout() {
             O @ fica salvo na sua conta e é usado nos próximos pedidos. Você pode alterá-lo depois na sua conta,
             respeitando o limite de alterações.
           </Alert>
-          <Field label="@ do Instagram" htmlFor="gate-instagram" hint="Ex.: seu.perfil">
+          <Field label={`@ do ${network}`} htmlFor="gate-instagram" hint="Ex.: seu.perfil">
             <div className="relative">
               <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mist">@</span>
               <Input
