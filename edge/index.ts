@@ -506,6 +506,57 @@ async function prepare(db: Db, signal?: AbortSignal) {
       throw err;
     }
   }
+
+  // Preços normais do TikTok: o dobro da tabela, sem preço promocional nem
+  // marcação de oferta. Roda uma vez; depois o painel manda.
+  const tiktokPricesV3Marker = await db
+    .first<{ name: string }>("SELECT name FROM schema_migrations WHERE name = ?", "tiktok_prices_v3")
+    .catch(() => null);
+  if (!tiktokPricesV3Marker) {
+    if (signal?.aborted) return;
+    const tables: Record<string, { quantities: number[]; prices: number[] }> = {
+      "tiktok-seguidores": {
+        quantities: [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000],
+        prices: [141, 283, 424, 566, 707, 849, 990, 1132, 1273, 1415],
+      },
+      "tiktok-visualizacoes": {
+        quantities: [1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000],
+        prices: [54, 108, 162, 216, 270, 324, 378, 432, 486, 540],
+      },
+      "tiktok-curtidas": {
+        quantities: [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000],
+        prices: [44, 89, 134, 179, 224, 268, 313, 358, 403, 448],
+      },
+    };
+    try {
+      const t = now();
+      for (const [slug, table] of Object.entries(tables)) {
+        for (let i = 0; i < table.quantities.length; i += 1) {
+          const qty = table.quantities[i];
+          const price = table.prices[i];
+          await db.run(
+            `UPDATE catalog_packages
+                SET original_price_cents = ?, promo_price_cents = NULL, is_offer = 0,
+                    cost_cents = ?, extra_fee_cents = ?, active = 1, updated_at = ?
+              WHERE id = ?`,
+            price * 2,
+            Math.round(price * 0.5),
+            Math.round(price * 0.05),
+            t,
+            `tt-pkg-${slug}-${qty}`,
+          );
+        }
+      }
+      await db.run(
+        "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM schema_migrations), ?, ?)",
+        "tiktok_prices_v3",
+        t,
+      );
+    } catch (err) {
+      if (signal?.aborted || err?.message?.includes("has since ended")) return;
+      throw err;
+    }
+  }
 }
 
 const app = new Hono<{ Bindings: Bindings }>();
