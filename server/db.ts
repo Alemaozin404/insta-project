@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { DEFAULT_DAILY_CAP, DEFAULT_POINTS } from "./gamification-core";
+import { DEFAULT_SORTE_SLICES, SORTE_SETTING_CREDIT_CENTS, SORTE_VIEWS_BOOST, parseSorteCreditCents } from "./sorte-core";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -347,6 +348,7 @@ CREATE TABLE IF NOT EXISTS coupons (
   max_uses_per_user INTEGER NOT NULL DEFAULT 1,
   min_purchase_cents INTEGER NOT NULL DEFAULT 0,
   category_id TEXT,
+  channel TEXT NOT NULL DEFAULT 'instagram',
   required_plan_id TEXT,
   eligible TEXT NOT NULL DEFAULT 'all',
   requires_approval INTEGER NOT NULL DEFAULT 0,
@@ -557,6 +559,72 @@ CREATE TABLE IF NOT EXISTS cart_activity (
   started_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS event_ticket_grants (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  order_id TEXT NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
+  tickets INTEGER NOT NULL,
+  total_cents INTEGER NOT NULL DEFAULT 0,
+  channel TEXT,
+  event_key TEXT,
+  created_at TEXT NOT NULL,
+  chosen_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_event_ticket_grants_user ON event_ticket_grants(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_event_ticket_grants_event ON event_ticket_grants(event_key, channel);
+
+CREATE TABLE IF NOT EXISTS sorte_credits (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  order_id TEXT NOT NULL UNIQUE,
+  credits INTEGER NOT NULL,
+  total_cents INTEGER NOT NULL,
+  paid_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sorte_credits_user ON sorte_credits(user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS sorte_credit_ledger (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  delta INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  ref TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sorte_credit_ledger_user ON sorte_credit_ledger(user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS sorte_spins (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  prize_key TEXT NOT NULL,
+  prize_kind TEXT NOT NULL,
+  prize_label TEXT NOT NULL,
+  sector INTEGER NOT NULL,
+  credits_spent INTEGER NOT NULL DEFAULT 1,
+  fulfillment_status TEXT NOT NULL DEFAULT 'pending',
+  fulfilled_at TEXT,
+  admin_note TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sorte_spins_user ON sorte_spins(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_sorte_spins_prize ON sorte_spins(prize_kind, created_at);
+
+CREATE TABLE IF NOT EXISTS sorte_secret_prizes (
+  slot INTEGER PRIMARY KEY,
+  label TEXT NOT NULL,
+  description TEXT,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sorte_goal_rewards (
+  user_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  spins_goal INTEGER NOT NULL,
+  spin_id TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, spins_goal)
+);
 `);
 
 // Lightweight migrations for columns added after the first release.
@@ -567,6 +635,21 @@ if (!hasColumn("instagram_followers")) {
 }
 if (!hasColumn("instagram_checked_at")) {
   db.exec("ALTER TABLE profiles ADD COLUMN instagram_checked_at TEXT");
+}
+if (!hasColumn("nickname")) {
+  db.exec("ALTER TABLE profiles ADD COLUMN nickname TEXT");
+}
+if (!hasColumn("bio")) {
+  db.exec("ALTER TABLE profiles ADD COLUMN bio TEXT");
+}
+if (!hasColumn("avatar")) {
+  db.exec("ALTER TABLE profiles ADD COLUMN avatar TEXT");
+}
+if (!hasColumn("appearance")) {
+  db.exec("ALTER TABLE profiles ADD COLUMN appearance TEXT");
+}
+if (!hasColumn("referred_by")) {
+  db.exec("ALTER TABLE profiles ADD COLUMN referred_by TEXT");
 }
 
 /* Migrações compatíveis da economia de XP e da central de cupons. */
@@ -601,10 +684,12 @@ addColumn(
 addColumn("gamification_settings", "suspended_until", "TEXT");
 
 addColumn("coupons", "campaign_name", "TEXT");
+addColumn("coupons", "channel", "TEXT NOT NULL DEFAULT 'instagram'");
 addColumn("coupons", "benefit_type", "TEXT");
 addColumn("coupons", "special_benefit", "TEXT");
 addColumn("orders", "insurance_cents", "INTEGER NOT NULL DEFAULT 0");
 addColumn("subscription_plans", "insurance_percent", "INTEGER NOT NULL DEFAULT 15");
+addColumn("subscription_plans", "sorte_credits_month", "INTEGER NOT NULL DEFAULT 0");
 /* Migração única: percentual do seguro de reposição (Premium 50%, Essencial 20%).
    A marca em platform_settings impede que valores alterados no painel sejam sobrescritos. */
 if (!one("SELECT value FROM platform_settings WHERE key = 'migration_insurance_percent_50_20'")) {
@@ -781,6 +866,7 @@ if (!one("SELECT value FROM platform_settings WHERE key = 'migration_order_items
 
 const DEFAULT_SETTINGS: Record<string, string> = {
   platform_name: "postsallay",
+  appearance: "verde",
   logo_url: "",
   favicon_url: "",
   color_primary: "#812EFF",
@@ -806,6 +892,9 @@ const DEFAULT_SETTINGS: Record<string, string> = {
     "Ao utilizar a plataforma você concorda que os pedidos são registrados e concluídos por atendimento humano no WhatsApp. Prazos, formas de pagamento e condições são informados no atendimento antes de qualquer cobrança. Não há garantia de resultados específicos de engajamento ou alcance.",
   privacy_text:
     "Coletamos apenas os dados necessários para atendimento dos pedidos: nome, e-mail e identificador público do Instagram. Seus dados não são vendidos. A senha é armazenada com hash irreversível. Você pode solicitar a exclusão da conta pelo canal de atendimento.",
+  rules_title: "Regras e restrições",
+  rules_text:
+    "Estas regras valem para todas as pessoas que usam a plataforma. Ao navegar, criar conta ou fazer um pedido, você concorda com elas.\n\nCadastro e conta: informe dados verdadeiros e mantenha seus dados atualizados. Não crie contas falsas, duplicadas ou em nome de outra pessoa. Você é responsável por manter sua senha em segredo.\n\nPedidos e pagamentos: os pedidos são registrados no sistema e confirmados pelo atendimento. Preços, prazos e formas de pagamento são informados antes da cobrança. Não faça pagamento fora dos canais oficiais de atendimento.\n\nConteúdo e uso: não use a plataforma para atividades ilegais, ofensivas, abusivas ou que violem direitos de terceiros. Não tente acessar áreas restritas, automatizar ações indevidas ou prejudicar o funcionamento do site.\n\nEventos, cupons e Sorte: cada ação segue o regulamento próprio. É proibido fraudar sorteios, explorar erros do sistema ou usar informações falsas para obter vantagens.\n\nCancelamentos e bloqueios: pedidos e benefícios podem ser cancelados ou suspensos em caso de fraude, abuso ou descumprimento destas regras. Contas com indício de fraude podem ser bloqueadas.\n\nDúvidas sobre estas regras podem ser enviadas ao e-mail de suporte informado no site.",
   // Off by default: reset tokens are never exposed unless an operator opts in
   // and the request comes from loopback (see /auth/forgot).
   show_reset_link: "0",
@@ -907,8 +996,8 @@ export async function seed() {
 
   if (!one("SELECT id FROM subscription_plans LIMIT 1")) {
     run(
-      `INSERT INTO subscription_plans (id, slug, name, tagline, price_cents, discount_percent, insurance_percent, benefits, badge, highlight, active, sort_order, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+      `INSERT INTO subscription_plans (id, slug, name, tagline, price_cents, discount_percent, insurance_percent, sorte_credits_month, benefits, badge, highlight, active, sort_order, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
       uuid(),
       "essencial",
       "Essencial",
@@ -916,11 +1005,13 @@ export async function seed() {
       2490,
       5,
       20,
+      2,
       JSON.stringify([
         "5% de desconto no catálogo elegível",
         "200 seguidores por mês",
         "500 curtidas por mês",
         "5000 visualizações por mês",
+        "2 giros grátis na Sorte por mês",
         "Acesso a todos os serviços",
         "Histórico de pedidos",
         "Preços exclusivos para assinantes",
@@ -932,8 +1023,8 @@ export async function seed() {
       t,
     );
     run(
-      `INSERT INTO subscription_plans (id, slug, name, tagline, price_cents, discount_percent, insurance_percent, benefits, badge, highlight, active, sort_order, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+      `INSERT INTO subscription_plans (id, slug, name, tagline, price_cents, discount_percent, insurance_percent, sorte_credits_month, benefits, badge, highlight, active, sort_order, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
       uuid(),
       "premium",
       "Premium",
@@ -941,11 +1032,13 @@ export async function seed() {
       4990,
       10,
       50,
+      5,
       JSON.stringify([
         "10% de desconto no catálogo elegível",
         "500 seguidores por mês",
         "900 curtidas por mês",
         "10000 visualizações por mês",
+        "5 giros grátis na Sorte por mês",
         "Contato direto no grupo do WhatsApp",
         "Acesso a todos os serviços",
         "Atendimento prioritário",
@@ -1010,6 +1103,9 @@ export async function seed() {
 
   const faqKey = one("SELECT key FROM platform_settings WHERE key = 'faq_json'");
   if (!faqKey) setSetting("faq_json", JSON.stringify(FAQ_SEED));
+
+  // O pop-up de lançamento das aparências foi removido do site.
+  run("DELETE FROM popups WHERE id = ?", "evento-todos-temas-aparencias");
 
   if (!one("SELECT id FROM gamification_settings WHERE id = 1")) {
     run(
@@ -1096,6 +1192,138 @@ const MIGRATIONS: Migration[] = [
         UPDATE catalog_packages SET extra_fee_cents = CAST(ROUND(original_price_cents * 0.05) AS INTEGER), updated_at = datetime('now')
         WHERE extra_fee_cents = 0 OR extra_fee_cents IS NULL;
       `);
+    },
+  },
+  {
+    version: 3,
+    name: "sorte: entrega dos giros e prêmios secretos",
+    up: () => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS sorte_secret_prizes (
+          slot INTEGER PRIMARY KEY,
+          label TEXT NOT NULL,
+          description TEXT,
+          updated_at TEXT NOT NULL
+        );
+      `);
+      const columns = db.query("PRAGMA table_info(sorte_spins)").all() as { name: string }[];
+      const has = (name: string) => columns.some((c) => c.name === name);
+      if (!has("fulfillment_status")) {
+        db.exec("ALTER TABLE sorte_spins ADD COLUMN fulfillment_status TEXT NOT NULL DEFAULT 'pending'");
+      }
+      if (!has("fulfilled_at")) db.exec("ALTER TABLE sorte_spins ADD COLUMN fulfilled_at TEXT");
+      if (!has("admin_note")) db.exec("ALTER TABLE sorte_spins ADD COLUMN admin_note TEXT");
+      db.exec("CREATE INDEX IF NOT EXISTS idx_sorte_spins_prize ON sorte_spins(prize_kind, created_at)");
+    },
+  },
+  {
+    version: 4,
+    name: "sorte: roleta editável e probabilidades dos prêmios",
+    up: () => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS sorte_prizes (
+          id TEXT PRIMARY KEY,
+          position INTEGER NOT NULL,
+          kind TEXT NOT NULL,
+          label TEXT NOT NULL,
+          short TEXT NOT NULL,
+          amount INTEGER,
+          weight REAL NOT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      `);
+      const count = (db.query("SELECT COUNT(*) AS c FROM sorte_prizes").get() as { c: number } | null)?.c ?? 0;
+      if (count === 0) {
+        const t = new Date().toISOString();
+        for (const [index, slice] of DEFAULT_SORTE_SLICES.entries()) {
+          db.query(
+            "INSERT INTO sorte_prizes (id, position, kind, label, short, amount, weight, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          ).run(slice.id, index, slice.kind, slice.label, slice.short, slice.amount, slice.weight, t, t);
+        }
+      }
+    },
+  },
+  {
+    version: 5,
+    name: "sorte: giros grátis mensais nos planos Essencial e Premium",
+    up: () => {
+      const grant = [
+        ["essencial", 2, "2 giros grátis na Sorte por mês"],
+        ["premium", 5, "5 giros grátis na Sorte por mês"],
+      ] as const;
+      for (const [slug, credits, text] of grant) {
+        run("UPDATE subscription_plans SET sorte_credits_month = ? WHERE slug = ? AND sorte_credits_month = 0", credits, slug);
+        const row = one<{ id: string; benefits: string }>("SELECT id, benefits FROM subscription_plans WHERE slug = ?", slug);
+        if (!row) continue;
+        let list: string[] = [];
+        try {
+          const parsed = JSON.parse(row.benefits || "[]");
+          if (Array.isArray(parsed)) list = parsed.map(String);
+        } catch {}
+        if (!list.some((b) => /giros? grátis/i.test(b))) {
+          list.push(text);
+          run("UPDATE subscription_plans SET benefits = ? WHERE id = ?", JSON.stringify(list), row.id);
+        }
+      }
+      // Um crédito de plano por assinatura e mês (idempotência no banco).
+      db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_sorte_credit_ledger_plan ON sorte_credit_ledger(ref) WHERE reason = 'plano'");
+    },
+  },
+  {
+    version: 6,
+    name: "sorte: metas de giros e visualizações mais fáceis",
+    up: () => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS sorte_goal_rewards (
+          user_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+          spins_goal INTEGER NOT NULL,
+          spin_id TEXT,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (user_id, spins_goal)
+        );
+      `);
+      run(
+        "UPDATE sorte_prizes SET weight = weight * ?, updated_at = ? WHERE kind = 'visualizacoes' AND weight > 0",
+        SORTE_VIEWS_BOOST,
+        new Date().toISOString(),
+      );
+    },
+  },
+  {
+    version: 7,
+    name: "sorte: 1 giro grátis por dia",
+    up: () => {
+      db.exec(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_sorte_credit_ledger_daily ON sorte_credit_ledger(ref) WHERE reason = 'diario'",
+      );
+    },
+  },
+  {
+    version: 8,
+    name: "sorte: preço do giro 25% menor",
+    up: () => {
+      const row = one<{ value: string }>(
+        "SELECT value FROM platform_settings WHERE key = ?",
+        SORTE_SETTING_CREDIT_CENTS,
+      );
+      const current = parseSorteCreditCents(row?.value);
+      if (current) {
+        run(
+          "UPDATE platform_settings SET value = ? WHERE key = ?",
+          String(Math.round(current * 0.75)),
+          SORTE_SETTING_CREDIT_CENTS,
+        );
+      }
+    },
+  },
+  {
+    version: 9,
+    name: "sorte: oferta de assinante depois do giro (1 por dia)",
+    up: () => {
+      db.exec(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_sorte_credit_ledger_offer ON sorte_credit_ledger(ref) WHERE reason = 'oferta'",
+      );
     },
   },
 ];

@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError, dateBR, dateTimeBR, money, STATUS_LABELS, STATUS_TONE } from "@/lib/api";
 import { useApp, useToast } from "@/lib/store";
-import type { OrderView, SubscriptionPayload } from "@/lib/types";
-import { Icon } from "@/components/icons";
-import { Alert, Button, Chip, EmptyState, Field, Input, Modal, Select, Skeleton } from "@/components/ui";
-import { affiliateInviteLink, affiliateLink } from "@/lib/referral";
+import type { EventChannel, EventsPayload, OrderView, PublicUser, SubscriptionPayload } from "@/lib/types";
+import { Icon, InstagramIcon, TikTokIcon } from "@/components/icons";
+import { Alert, Button, Chip, EmptyState, Field, Input, Modal, Select, Skeleton, Textarea } from "@/components/ui";
+import { TicketChannelCards } from "@/components/EventTicketCards";
+import { UserAvatar } from "@/components/UserAvatar";
+import { AVATARS } from "@/lib/avatar";
+import { applyAppearance, normalizeAppearance, type Appearance } from "@/lib/appearance";
+import { affiliateInviteLink, affiliateLink, referralLink } from "@/lib/referral";
 
-type Tab = "perfil" | "assinatura" | "pedidos" | "colaborador" | "afiliados" | "afiliado" | "seguranca";
+type Tab = "perfil" | "assinatura" | "pedidos" | "evento" | "colaborador" | "afiliados" | "afiliado" | "seguranca";
 
 const PREMIUM_GROUP_URL = "https://chat.whatsapp.com/JBzsqe0iE490XhDT0pUpMV";
 
@@ -38,6 +42,7 @@ type CollaboratorView = {
   couponStatus: string;
   couponDescription: string | null;
   couponEndsAt: string | null;
+  couponCategoryId: string | null;
   faturamentoCents: number;
   faturamentoOrders: number;
   pendingCents: number;
@@ -136,19 +141,23 @@ type AffiliateView = {
 };
 
 export default function Account() {
-  const { boot, loading, refresh, logout } = useApp();
+  const { boot, loading, refresh, setBoot, logout } = useApp();
   const toast = useToast();
   const navigate = useNavigate();
 
   const [tab, setTab] = useState<Tab>(() => {
     const hash = window.location.hash.replace("#", "");
-    return (["perfil", "assinatura", "pedidos", "colaborador", "afiliados", "afiliado", "seguranca"].includes(hash)
+    return (["perfil", "assinatura", "pedidos", "evento", "colaborador", "afiliados", "afiliado", "seguranca"].includes(hash)
       ? hash
       : "perfil") as Tab;
   });
   const [sub, setSub] = useState<SubscriptionPayload | null>(null);
   const [orders, setOrders] = useState<OrderView[] | null>(null);
+  const [eventsData, setEventsData] = useState<EventsPayload | null>(null);
+  const [choosingTicket, setChoosingTicket] = useState<{ grantId: string; channel: EventChannel } | null>(null);
   const [collab, setCollab] = useState<CollaboratorView | null>(null);
+  const [collabCategory, setCollabCategory] = useState("");
+  const [savingCollabCategory, setSavingCollabCategory] = useState(false);
   const [affiliatesData, setAffiliatesData] = useState<CollaboratorAffiliates | null>(null);
   const [affiliateView, setAffiliateView] = useState<AffiliateView | null>(null);
   const [affiliateEmail, setAffiliateEmail] = useState("");
@@ -163,22 +172,30 @@ export default function Account() {
 
   const [name, setName] = useState("");
   const [instagram, setInstagram] = useState("");
+  const [nickname, setNickname] = useState("");
+  const [bio, setBio] = useState("");
+  const [avatar, setAvatar] = useState("");
+  const [savingPersonal, setSavingPersonal] = useState(false);
+  const [savingAppearance, setSavingAppearance] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [passwords, setPasswords] = useState({ currentPassword: "", newPassword: "", confirm: "" });
   const [savingPassword, setSavingPassword] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [renewing, setRenewing] = useState(false);
 
   const loadData = useCallback(async () => {
     // Uma rota fora do ar não pode esvaziar as outras abas.
-    const [me, myOrders, mine, myAffiliates, asAffiliate] = await Promise.allSettled([
+    const [me, myOrders, myEvents, mine, myAffiliates, asAffiliate] = await Promise.allSettled([
       api<{ subscription: SubscriptionPayload }>("/auth/me"),
       api<{ orders: OrderView[] }>("/orders"),
+      api<EventsPayload>("/eventos/me"),
       api<{ collaborator: CollaboratorView | null }>("/collaborator/me"),
       api<CollaboratorAffiliates>("/collaborator/affiliates"),
       api<{ affiliate: AffiliateView | null }>("/affiliate/me"),
     ]);
     if (me.status === "fulfilled") setSub(me.value.subscription);
     setOrders(myOrders.status === "fulfilled" ? myOrders.value.orders : []);
+    setEventsData(myEvents.status === "fulfilled" ? myEvents.value : null);
     setCollab(mine.status === "fulfilled" ? mine.value.collaborator : null);
     setAffiliatesData(myAffiliates.status === "fulfilled" ? myAffiliates.value : null);
     setAffiliateView(asAffiliate.status === "fulfilled" ? asAffiliate.value.affiliate : null);
@@ -188,6 +205,9 @@ export default function Account() {
     if (!boot?.user) return;
     setName(boot.user.name);
     setInstagram(boot.user.instagram ?? "");
+    setNickname(boot.user.nickname ?? "");
+    setBio(boot.user.bio ?? "");
+    setAvatar(boot.user.avatar ?? "");
     void loadData();
   }, [boot?.user?.id, loadData]);
 
@@ -195,7 +215,45 @@ export default function Account() {
     document.title = `Minha conta · ${boot?.settings.platformName ?? "postsallay"}`;
   }, [boot]);
 
+  const reloadEvents = useCallback(async () => {
+    try {
+      setEventsData(await api<EventsPayload>("/eventos/me"));
+    } catch {
+      /* mantém o estado anterior */
+    }
+  }, []);
+
+  const chooseEventCard = async (grantId: string, channel: EventChannel) => {
+    setChoosingTicket({ grantId, channel });
+    try {
+      const res = await api<{ ok: boolean; message?: string; events: EventsPayload }>("/eventos/choose", {
+        method: "POST",
+        body: { grantId, channel },
+      });
+      setEventsData(res.events);
+      toast(res.message || "Card escolhido.", "success");
+      window.dispatchEvent(new CustomEvent("postsallay:events-changed"));
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Não foi possível escolher o card.", "error");
+    } finally {
+      setChoosingTicket(null);
+    }
+  };
+
   // Precisa ficar antes dos returns: a ordem dos hooks não pode mudar entre renders.
+  useEffect(() => {
+    if (!boot?.user) return;
+    const onEventsChanged = () => void reloadEvents();
+    window.addEventListener("postsallay:events-changed", onEventsChanged);
+    window.addEventListener("postsallay:sync", onEventsChanged);
+    return () => {
+      window.removeEventListener("postsallay:events-changed", onEventsChanged);
+      window.removeEventListener("postsallay:sync", onEventsChanged);
+    };
+  }, [boot?.user?.id, reloadEvents]);
+  useEffect(() => {
+    if (collab) setCollabCategory(collab.couponCategoryId ?? "");
+  }, [collab?.couponCategoryId]);
   useEffect(() => {
     if (tab === "colaborador" && collab?.award && !collab.award.collectedAt) setAwardOpen(true);
   }, [tab, collab?.award]);
@@ -213,7 +271,7 @@ export default function Account() {
       <div className="container-x py-20">
         <div className="mx-auto max-w-md text-center">
           <h1 className="display text-3xl">Conta indisponível</h1>
-          <p className="mt-4 text-white/70">
+          <p className="mt-4 text-bark/70">
             A API do postsallay não está acessível neste momento. Tente novamente em instantes.
           </p>
           <Link to="/" className="btn btn-primary mt-6">Voltar ao início</Link>
@@ -257,6 +315,46 @@ export default function Account() {
       toast(err instanceof ApiError ? err.message : "Não foi possível salvar.", "error");
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const savePersonal = async () => {
+    setSavingPersonal(true);
+    try {
+      await api("/auth/profile", {
+        method: "PATCH",
+        body: { nickname: nickname.trim(), bio: bio.trim(), avatar: avatar || null },
+      });
+      await refresh();
+      toast("Perfil atualizado.", "success");
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Não foi possível salvar o perfil.", "error");
+    } finally {
+      setSavingPersonal(false);
+    }
+  };
+
+  const chooseAppearance = async (next: Appearance | null) => {
+    const previous = boot ? normalizeAppearance(boot.user?.appearance ?? boot.settings.appearance) : null;
+    setSavingAppearance(true);
+    if (next) applyAppearance(next);
+    try {
+      // Usa a resposta do PATCH direto no estado: um refresh() em curso poderia
+      // devolver o perfil antigo e desfazer o tema por alguns instantes.
+      const res = await api<{ user: PublicUser }>("/auth/profile", { method: "PATCH", body: { appearance: next } });
+      setBoot((prev) =>
+        prev && prev.user && res?.user
+          ? { ...prev, user: { ...prev.user, appearance: res.user.appearance } }
+          : prev,
+      );
+      if (next === null && boot) applyAppearance(normalizeAppearance(boot.settings.appearance));
+      toast(next === "classic" ? "Aparência Clássico aplicada na sua conta." : next === "verde" ? "Aparência Verde Elegante aplicada na sua conta." : "Aparência padrão do site aplicada.", "success");
+    } catch (err) {
+      // Reverte para o visual que valia antes do clique.
+      if (previous) applyAppearance(previous);
+      toast(err instanceof ApiError ? err.message : "Não foi possível salvar a aparência.", "error");
+    } finally {
+      setSavingAppearance(false);
     }
   };
 
@@ -327,6 +425,19 @@ export default function Account() {
       toast(err instanceof ApiError ? err.message : "Não foi possível coletar o cupom.", "error");
     } finally {
       setCollectingAward(false);
+    }
+  };
+
+  const saveCollabCategory = async () => {
+    setSavingCollabCategory(true);
+    try {
+      await api("/collaborator/coupon", { method: "PATCH", body: { categoryId: collabCategory } });
+      await loadData();
+      toast("Categoria do cupom atualizada.", "success");
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Não foi possível atualizar a categoria.", "error");
+    } finally {
+      setSavingCollabCategory(false);
     }
   };
 
@@ -438,10 +549,24 @@ export default function Account() {
     }
   };
 
+  const renewSubscription = async () => {
+    setRenewing(true);
+    try {
+      const res = await api<{ message: string }>("/subscriptions/renew", { method: "POST" });
+      toast(res.message, "success");
+      await Promise.all([refresh(), loadData()]);
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Não foi possível solicitar a renovação.", "error");
+    } finally {
+      setRenewing(false);
+    }
+  };
+
   const tabs: { id: Tab; label: string; icon: string }[] = [
     { id: "perfil", label: "Perfil", icon: "user" },
     { id: "assinatura", label: "Assinatura", icon: "crown" },
     { id: "pedidos", label: "Pedidos", icon: "box" },
+    { id: "evento", label: "Evento", icon: "gift" },
     ...(collab
       ? [
           {
@@ -460,13 +585,16 @@ export default function Account() {
     <div className="container-x py-10 sm:py-14">
       <div className="card mb-6 flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-4">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-violet to-pink font-display text-xl font-bold">
-            {user.name.slice(0, 1).toUpperCase()}
-          </div>
+          <UserAvatar user={user} className="h-14 w-14 text-2xl" />
           <div>
-            <h1 className="font-display text-xl font-bold">{user.name}</h1>
-            <p className="text-xs text-mist">{user.email}</p>
+            <h1 className="font-display text-xl font-bold">{user.nickname || user.name}</h1>
+            <p className="text-xs text-mist">
+              {user.nickname ? `${user.name} · ` : ""}
+              {user.email}
+            </p>
+            {user.bio && <p className="mt-1 max-w-md text-[0.74rem] leading-snug text-bark/80">{user.bio}</p>}
             <div className="mt-2 flex flex-wrap gap-1.5">
+              {user.nickname && <span className="chip">@{user.nickname}</span>}
               {user.instagram && <span className="chip">@{user.instagram}</span>}
               {boot.subscription ? (
                 <span className="chip chip-green">
@@ -496,7 +624,7 @@ export default function Account() {
         </Button>
       </div>
 
-      <div className="mb-5 flex gap-1.5 overflow-x-auto">
+      <div className="mb-5 flex flex-wrap gap-1.5 sm:flex-nowrap sm:overflow-x-auto">
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -506,8 +634,8 @@ export default function Account() {
             }}
             className={`flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition ${
               tab === t.id
-                ? "bg-white text-ink"
-                : "border border-white/10 bg-white/5 text-white/70 hover:bg-white/10"
+                ? "bg-vetiver text-ink"
+                : "border border-vetiver/10 bg-vetiver/5 text-bark/70 hover:bg-vetiver/10"
             }`}
           >
             <Icon name={t.icon} className="h-3.5 w-3.5" /> {t.label}
@@ -517,6 +645,182 @@ export default function Account() {
 
       {tab === "perfil" && (
         <div className="grid gap-4 lg:grid-cols-2">
+          <div className="card p-5 lg:col-span-2">
+            <div className="mb-1 flex items-center gap-3">
+              <UserAvatar user={{ name: user.name, nickname, avatar }} className="h-12 w-12 text-xl" />
+              <div>
+                <h2 className="font-display text-sm font-semibold">Perfil</h2>
+                <p className="text-[0.72rem] text-mist">
+                  Apelido, avatar e bio. Seu apelido aparece no menu e na sua conta.
+                </p>
+              </div>
+            </div>
+            <div className="mt-4">
+              <p className="mb-2 text-[0.72rem] font-semibold text-bark/80">Avatar</p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  aria-pressed={!avatar}
+                  title="Usar inicial do nome"
+                  onClick={() => setAvatar("")}
+                  className={`flex h-11 w-11 items-center justify-center rounded-full border-2 bg-vetiver/5 text-[0.66rem] font-bold transition ${
+                    !avatar ? "border-vetiver ring-2 ring-vetiver/30" : "border-vetiver/30 hover:border-vetiver"
+                  }`}
+                >
+                  Inicial
+                </button>
+                {AVATARS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={avatar === item.id}
+                    title={item.label}
+                    aria-label={item.label}
+                    onClick={() => setAvatar(item.id)}
+                    className={`flex h-11 w-11 items-center justify-center rounded-full border-2 text-lg transition ${
+                      avatar === item.id
+                        ? "border-vetiver ring-2 ring-vetiver/30"
+                        : "border-vetiver/30 hover:border-vetiver"
+                    }`}
+                    style={{ background: `linear-gradient(135deg, ${item.from}, ${item.to})` }}
+                  >
+                    {item.emoji}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <Field label="Apelido" htmlFor="acc-nick" hint="2 a 24 caracteres. Deixe vazio para não usar.">
+                <Input
+                  id="acc-nick"
+                  value={nickname}
+                  maxLength={24}
+                  onChange={(e) => setNickname(e.target.value)}
+                  placeholder="ex.: maria.silva"
+                />
+              </Field>
+              <Field label="Bio" htmlFor="acc-bio" hint={`${bio.length}/160 caracteres`}>
+                <Textarea
+                  id="acc-bio"
+                  rows={2}
+                  value={bio}
+                  maxLength={160}
+                  onChange={(e) => setBio(e.target.value)}
+                  placeholder="Uma frase curta sobre você"
+                />
+              </Field>
+            </div>
+            <div className="mt-4 flex justify-end">
+              <Button size="sm" loading={savingPersonal} onClick={() => void savePersonal()}>
+                Salvar perfil
+              </Button>
+            </div>
+          </div>
+
+          <div className="card p-5 lg:col-span-2">
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="font-display text-sm font-semibold">Aparência</h2>
+                <p className="text-[0.72rem] text-mist">
+                  Escolha o visual da sua conta. A escolha fica salva no seu perfil e vale em todos os aparelhos.
+                </p>
+              </div>
+              {user.appearance && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={savingAppearance}
+                  onClick={() => void chooseAppearance(null)}
+                >
+                  Usar padrão do site
+                </Button>
+              )}
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {(
+                [
+                  {
+                    value: "verde" as Appearance,
+                    name: "Verde Elegante",
+                    description: "Fundo branco fosco com botões e linhas em verde vetiver.",
+                    preview: (
+                      <div className="flex h-20 w-full items-end gap-2 rounded-xl p-3" style={{ background: "#f4f3ef" }}>
+                        <span className="h-7 flex-1 rounded-lg" style={{ background: "#5a6b4f" }} />
+                        <span
+                          className="h-10 flex-1 rounded-lg border"
+                          style={{ borderColor: "#5a6b4f", background: "#ebe9e2" }}
+                        />
+                        <span className="h-5 flex-1 rounded-full" style={{ background: "#47573e" }} />
+                      </div>
+                    ),
+                  },
+                  {
+                    value: "classic" as Appearance,
+                    name: "Clássico",
+                    description: "Aparência normal do site: fundo escuro com detalhes em violeta e rosa.",
+                    preview: (
+                      <div className="flex h-20 w-full items-end gap-2 rounded-xl p-3" style={{ background: "#090711" }}>
+                        <span
+                          className="h-7 flex-1 rounded-lg"
+                          style={{ background: "linear-gradient(120deg, #812eff, #f12f9b)" }}
+                        />
+                        <span
+                          className="h-10 flex-1 rounded-lg border"
+                          style={{ borderColor: "rgba(255,255,255,0.16)", background: "rgba(255,255,255,0.07)" }}
+                        />
+                        <span className="h-5 flex-1 rounded-full" style={{ background: "#f12f9b" }} />
+                      </div>
+                    ),
+                  },
+                ]
+              ).map((option) => {
+                const active = (user.appearance ?? normalizeAppearance(boot.settings.appearance)) === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    disabled={savingAppearance}
+                    aria-pressed={active}
+                    onClick={() => void chooseAppearance(option.value)}
+                    className={`rounded-2xl border-2 p-4 text-left transition ${
+                      active
+                        ? "border-vetiver bg-vetiver/10"
+                        : "border-vetiver/45 bg-paper hover:border-vetiver hover:bg-vetiver/10"
+                    }`}
+                  >
+                    <div className="overflow-hidden rounded-xl border border-vetiver/35">{option.preview}</div>
+                    <div className="mt-3 flex items-center justify-between gap-2">
+                      <span className="font-display text-base font-extrabold">{option.name}</span>
+                      {active ? (
+                        <span
+                          className="rounded-full px-3 py-1 text-[0.66rem] font-bold uppercase tracking-wider"
+                          style={{ background: "#2f3b2a", color: "#ffffff" }}
+                        >
+                          Em uso
+                        </span>
+                      ) : (
+                        <span
+                          className="rounded-full px-3 py-1 text-[0.66rem] font-bold uppercase tracking-wider"
+                          style={{ background: "#3f4d39", color: "#ffffff" }}
+                        >
+                          Aplicar
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-2 text-[0.78rem] font-medium leading-relaxed text-bark/90">
+                      {option.description}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-3 text-[0.7rem] text-mist">
+              {user.appearance
+                ? "Sua conta usa uma aparência própria."
+                : "Você está usando o padrão do site. Escolha uma opção para personalizar sua conta."}
+            </p>
+          </div>
+
           <div className="card p-5">
             <h2 className="mb-1 font-display text-sm font-semibold">Dados pessoais</h2>
             <p className="mb-4 text-[0.72rem] text-mist">Seu nome aparece na mensagem do pedido.</p>
@@ -600,11 +904,36 @@ export default function Account() {
                       Cancelamento solicitado — benefícios válidos até {dateBR(current.periodEnd)}.
                     </p>
                   )}
+                  {current.preferencePrompt ? (
+                    <p className="mt-2 text-[0.72rem] text-flame">
+                      Escolha da rede de recebimento aguardando sua resposta no pop-up.
+                    </p>
+                  ) : current.channelPreference ? (
+                    <p className="mt-2 text-[0.72rem] text-bark/75">
+                      Rede escolhida para receber:{" "}
+                      <strong>{current.channelPreference === "tiktok" ? "TikTok" : "Instagram"}</strong>{" "}
+                      {current.channelPreferenceStatus === "kept"
+                        ? "(mantida na renovação)"
+                        : current.channelPreferenceStatus === "changed"
+                          ? `(alterada${current.channelPreferencePrev ? ` de ${current.channelPreferencePrev === "tiktok" ? "TikTok" : "Instagram"}` : ""})`
+                          : "(escolhida)"}.
+                    </p>
+                  ) : null}
+                  {current.isPersonal && current.personalDescription && (
+                    <pre className="mt-2 whitespace-pre-line font-sans text-[0.72rem] leading-relaxed text-bark/70">
+                      {current.personalDescription}
+                    </pre>
+                  )}
                 </div>
                 <div className="flex shrink-0 flex-col gap-2">
                   <Link to="/planos" className="btn btn-soft btn-sm">
                     Mudar de plano
                   </Link>
+                  {!pending && (
+                    <Button variant="ghost" size="sm" loading={renewing} onClick={() => void renewSubscription()}>
+                      Renovar assinatura
+                    </Button>
+                  )}
                   {!current.cancelledAt && (
                     <Button variant="danger" size="sm" onClick={() => setConfirmCancel(true)}>
                       Cancelar assinatura
@@ -630,7 +959,7 @@ export default function Account() {
             <div className="card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <div className="flex items-center gap-2">
-                  <Icon name="heart" className="h-4 w-4 text-[#5ee7b0]" />
+                  <Icon name="heart" className="h-4 w-4 text-[#2f6b4f]" />
                   <h2 className="font-display text-sm font-semibold">Grupo exclusivo Premium</h2>
                 </div>
                 <p className="mt-1 text-[0.72rem] leading-relaxed text-mist">
@@ -662,11 +991,18 @@ export default function Account() {
                   ? "Upgrade aguardando confirmação de pagamento."
                   : pending.changeType === "downgrade"
                     ? "Downgrade agendado para a próxima renovação."
-                    : "Assinatura aguardando confirmação de pagamento."}
+                    : pending.changeType === "renewal"
+                      ? "Renovação aguardando confirmação de pagamento."
+                      : "Assinatura aguardando confirmação de pagamento."}
               </p>
+              {pending.isPersonal && pending.personalDescription && (
+                <pre className="mt-3 whitespace-pre-line rounded-xl border border-vetiver/8 bg-vetiver/5 p-3 font-sans text-[0.72rem] leading-relaxed text-bark/75">
+                  {pending.personalDescription}
+                </pre>
+              )}
               <ul className="mt-4 space-y-2">
                 {pending.payments.map((p) => (
-                  <li key={p.id} className="flex items-center justify-between rounded-xl border border-white/8 bg-black/20 px-3 py-2 text-xs">
+                  <li key={p.id} className="flex items-center justify-between rounded-xl border border-vetiver/8 bg-vetiver/5 px-3 py-2 text-xs">
                     <span className="text-mist">
                       {p.kind === "upgrade_upfront"
                         ? "Entrada do upgrade"
@@ -692,7 +1028,7 @@ export default function Account() {
           )}
 
           <div className="card overflow-hidden">
-            <div className="border-b border-white/8 px-5 py-3.5">
+            <div className="border-b border-vetiver/8 px-5 py-3.5">
               <h2 className="font-display text-sm font-semibold">Histórico de assinaturas</h2>
             </div>
             {!sub ? (
@@ -735,7 +1071,7 @@ export default function Account() {
 
           {sub && sub.payments.length > 0 && (
             <div className="card overflow-hidden">
-              <div className="border-b border-white/8 px-5 py-3.5">
+              <div className="border-b border-vetiver/8 px-5 py-3.5">
                 <h2 className="font-display text-sm font-semibold">Pagamentos registrados</h2>
               </div>
               <div className="tbl-wrap border-0">
@@ -811,8 +1147,177 @@ export default function Account() {
         </div>
       )}
 
+      {tab === "evento" && (
+        <div id="evento" className="space-y-4">
+          <div className="card p-5 sm:p-6">
+            <p className="eyebrow mb-1">Eventos</p>
+            <h2 className="font-display text-lg font-bold">Ganhe tickets a cada compra</h2>
+            <p className="mt-1 max-w-3xl text-[0.75rem] leading-relaxed text-mist">
+              A conta é 1 ticket a cada R$ 5,00 do total, com no mínimo 1 por compra. Escolha um card e todos os
+              tickets da compra vão para ele. Os eventos acontecem todo dia 1 e no último dia do mês.
+            </p>
+            <Link
+              to="/eventos/regulamento"
+              className="mt-2 inline-block text-[0.72rem] font-semibold text-bark underline"
+            >
+              Ler o regulamento e a entrega
+            </Link>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <span className="chip chip-green">1 ticket por compra</span>
+              <span className="chip chip-green">1 a cada R$ 5,00</span>
+              <span className="chip chip-muted">Dia 1 e último dia do mês</span>
+            </div>
+          </div>
+
+          {!eventsData ? (
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Skeleton className="h-56 w-full rounded-2xl" />
+              <Skeleton className="h-56 w-full rounded-2xl" />
+            </div>
+          ) : (
+            <>
+              {eventsData.pending.length > 0 && (
+                <div className="card border-violet/30 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-display text-sm font-semibold">Escolha o card dos seus tickets</h2>
+                      <p className="mt-1 text-[0.72rem] text-mist">
+                        Todos os tickets de cada compra vão para o card escolhido.
+                      </p>
+                    </div>
+                    <Chip tone="chip-flame">
+                      {eventsData.pendingTickets} {eventsData.pendingTickets === 1 ? "ticket" : "tickets"}{" "}
+                      aguardando
+                    </Chip>
+                  </div>
+                  <div className="mt-4 space-y-3">
+                    {eventsData.pending.map((grant) => (
+                      <div key={grant.id} className="rounded-2xl border border-vetiver/10 bg-vetiver/5 p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-display text-sm font-bold">Pedido #{grant.orderCode}</p>
+                          <span className="chip chip-green">
+                            {grant.tickets} {grant.tickets === 1 ? "ticket" : "tickets"}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[0.68rem] text-mist">Compra confirmada de {grant.total}</p>
+                        <div className="mt-3">
+                          <TicketChannelCards
+                            busyChannel={choosingTicket?.grantId === grant.id ? choosingTicket.channel : null}
+                            onChoose={(channel) => void chooseEventCard(grant.id, channel)}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid gap-4 lg:grid-cols-2">
+                {eventsData.upcoming.map((event, index) => (
+                  <div key={event.key} className={`card p-5 ${index === 0 ? "border-violet/30" : ""}`}>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[0.66rem] font-semibold uppercase tracking-wider text-mist">
+                          {index === 0 ? "Próximo evento" : "Evento seguinte"}
+                        </p>
+                        <h2 className="mt-1 font-display text-lg font-bold">{event.label}</h2>
+                        <p className="mt-0.5 text-[0.72rem] text-mist">{dateBR(event.date)}</p>
+                      </div>
+                      <Chip tone={index === 0 ? "chip-green" : "chip-muted"}>
+                        {index === 0 ? "tickets abertos" : "em breve"}
+                      </Chip>
+                    </div>
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                      {(["instagram", "tiktok"] as EventChannel[]).map((channel) => {
+                        const pool = event.pools[channel];
+                        const ChannelIcon = channel === "tiktok" ? TikTokIcon : InstagramIcon;
+                        const mine = event.myTickets[channel] ?? 0;
+                        return (
+                          <div key={channel} className="rounded-2xl border border-vetiver/10 bg-vetiver/5 p-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="flex items-center gap-2 font-display text-sm font-bold">
+                                <ChannelIcon className="h-4 w-4" />
+                                {channel === "tiktok" ? "TikTok" : "Instagram"}
+                              </span>
+                              <span className="text-[0.62rem] font-semibold uppercase tracking-wider text-mist">
+                                {pool.participants} {pool.participants === 1 ? "participante" : "participantes"}
+                              </span>
+                            </div>
+                            <p className="mt-3 font-display text-2xl font-bold">{pool.tickets}</p>
+                            <p className="text-[0.68rem] text-mist">tickets no evento</p>
+                            {index === 0 && (
+                              <p className="mt-2 border-t border-vetiver/10 pt-2 text-[0.68rem] text-bark/80">
+                                Seus tickets: <strong>{mine}</strong>
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="card overflow-hidden">
+                <div className="border-b border-vetiver/8 px-5 py-3.5">
+                  <h2 className="font-display text-sm font-semibold">Seus tickets</h2>
+                </div>
+                {eventsData.history.length === 0 ? (
+                  <p className="px-5 py-8 text-center text-xs text-mist">
+                    Você ainda não ganhou tickets. Compras confirmadas geram tickets automaticamente.
+                  </p>
+                ) : (
+                  <div className="tbl-wrap border-0">
+                    <table className="tbl">
+                      <thead>
+                        <tr>
+                          <th>Pedido</th>
+                          <th>Tickets</th>
+                          <th>Card</th>
+                          <th>Evento</th>
+                          <th>Data</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {eventsData.history.map((item) => (
+                          <tr key={item.id}>
+                            <td className="font-display font-semibold">#{item.orderCode}</td>
+                            <td>{item.tickets}</td>
+                            <td>
+                              {item.channel ? (
+                                item.channel === "tiktok" ? "TikTok" : "Instagram"
+                              ) : (
+                                <Chip tone="chip-flame">a escolher</Chip>
+                              )}
+                            </td>
+                            <td className="text-mist">{item.eventLabel ?? "—"}</td>
+                            <td className="text-[0.7rem] text-mist">{dateTimeBR(item.chosenAt ?? item.createdAt)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
       {tab === "colaborador" && collab && (
         <div id="colaborador" className="space-y-4">
+          <ShareLinkCard
+            link={referralLink(collab.couponCode)}
+            eyebrow="Seu link de divulgação"
+            shareText={`Conheça a Postsallay e use meu cupom ${collab.couponCode}.`}
+            description={
+              <>
+                Quem entrar por este link cai no catálogo com o cupom{" "}
+                <strong className="text-bark">{collab.couponCode}</strong> já aplicado.
+              </>
+            }
+          />
+
           <div className="card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-[0.66rem] font-semibold uppercase tracking-wider text-mist">Seu cupom</p>
@@ -828,17 +1333,27 @@ export default function Account() {
           </div>
 
           <div className="card p-5">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-[0.66rem] font-semibold uppercase tracking-wider text-mist">Link único de afiliados</p>
-                <p className="mt-1 break-all text-[0.8rem] text-white/85">{affiliateInviteLink(collab.couponCode)}</p>
-              </div>
-              <CopyLink link={affiliateInviteLink(collab.couponCode)} />
-            </div>
-            <p className="mt-2 text-[0.72rem] leading-relaxed text-mist">
-              Compartilhe com quem quer divulgar. Cada afiliado recebe o próprio link, ganha cupons a cada 5 vendas e
-              prêmios quando bate as metas. Você também pode afiliar uma conta pelo e-mail na aba Afiliados.
+            <p className="text-[0.66rem] font-semibold uppercase tracking-wider text-mist">Categoria permitida</p>
+            <p className="mt-1 text-[0.72rem] text-mist">
+              Sem escolha, o cupom vale para qualquer compra. Escolha uma categoria para restringir o cupom a ela.
             </p>
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+              <Select
+                className="flex-1"
+                value={collabCategory}
+                onChange={(e) => setCollabCategory(e.target.value)}
+              >
+                <option value="">Todas as categorias</option>
+                {(boot?.catalog ?? []).map((c: any) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </Select>
+              <Button size="sm" loading={savingCollabCategory} onClick={() => void saveCollabCategory()}>
+                Salvar
+              </Button>
+            </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -909,7 +1424,7 @@ export default function Account() {
                   <div
                     key={message.id}
                     className={`rounded-xl border p-3 ${
-                      message.readAt ? "border-white/8 bg-black/20" : "border-violet/30 bg-violet/5"
+                      message.readAt ? "border-vetiver/8 bg-vetiver/5" : "border-violet/30 bg-violet/5"
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -950,7 +1465,7 @@ export default function Account() {
         }
       >
         <div className="space-y-3 text-center">
-          <p className="text-sm leading-relaxed text-white/80">
+          <p className="text-sm leading-relaxed text-bark/80">
             Obrigado pelo seu trabalho! Você foi o colaborador que mais vendeu em {collab?.award?.monthLabel}.
           </p>
           <p className="text-[0.75rem] leading-relaxed text-mist">
@@ -972,6 +1487,18 @@ export default function Account() {
 
       {tab === "afiliados" && collab && (
         <div id="afiliados" className="space-y-4">
+          <ShareLinkCard
+            link={affiliateInviteLink(collab.couponCode)}
+            eyebrow="Link único de afiliados"
+            shareText="Conheça a Postsallay e divulgue pelo meu link de afiliados."
+            description={
+              <>
+                Compartilhe com quem quer divulgar. Cada afiliado recebe o próprio link, ganha cupons a cada 5 vendas e
+                prêmios quando bate as metas. Você também pode afiliar uma conta pelo e-mail abaixo.
+              </>
+            }
+          />
+
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="card p-5">
               <p className="text-[0.66rem] font-semibold uppercase tracking-wider text-mist">Afiliados</p>
@@ -1027,7 +1554,7 @@ export default function Account() {
           </div>
 
           <div className="card overflow-hidden">
-            <div className="border-b border-white/8 px-5 py-3.5">
+            <div className="border-b border-vetiver/8 px-5 py-3.5">
               <h2 className="font-display text-sm font-semibold">Seus afiliados</h2>
             </div>
             {!affiliatesData ? (
@@ -1048,7 +1575,7 @@ export default function Account() {
                       <th>Cupons por venda</th>
                       <th>Prêmios</th>
                       <th>Quantidade de vendas por afiliado</th>
-                      <th className="text-right">Ações</th>
+                      <th className="tbl-actions text-right">Ações</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1139,9 +1666,9 @@ export default function Account() {
                 {affiliateView.status === "active" ? "ativo" : "inativo"}
               </Chip>
             </div>
-            <div className="mt-4 rounded-xl border border-white/8 bg-black/20 p-3">
+            <div className="mt-4 rounded-xl border border-vetiver/8 bg-vetiver/5 p-3">
               <p className="text-[0.64rem] font-semibold uppercase tracking-wider text-mist">Seu link de divulgação</p>
-              <p className="mt-1 break-all text-[0.8rem] text-white/85">{affiliateLink(affiliateView.code)}</p>
+              <p className="mt-1 break-all text-[0.8rem] text-bark/85">{affiliateLink(affiliateView.code)}</p>
               <CopyLink link={affiliateLink(affiliateView.code)} />
             </div>
           </div>
@@ -1175,7 +1702,7 @@ export default function Account() {
                   {[...affiliateView.rewards.milestones].reverse().map((milestone) => (
                     <div
                       key={milestone.milestone}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/8 bg-black/20 px-3 py-2"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vetiver/8 bg-vetiver/5 px-3 py-2"
                     >
                       <div>
                         <p className="font-display text-sm font-bold tracking-wider">{milestone.couponCode}</p>
@@ -1199,7 +1726,7 @@ export default function Account() {
               </p>
               <div className="mt-3 space-y-2">
                 {affiliateView.rewards.goals.map((goal) => (
-                  <div key={goal.goal} className="rounded-xl border border-white/8 bg-black/20 px-3 py-2">
+                  <div key={goal.goal} className="rounded-xl border border-vetiver/8 bg-vetiver/5 px-3 py-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm font-semibold">
                         {goal.goal} vendas{" "}
@@ -1217,7 +1744,7 @@ export default function Account() {
                     </div>
                     {goal.prize ? (
                       <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-[0.72rem] text-white/85">
+                        <p className="text-[0.72rem] text-bark/85">
                           {goal.prize.quantity.toLocaleString("pt-BR")} {PRIZE_LABELS[goal.prize.type] ?? goal.prize.type}
                         </p>
                         {goal.prize.status !== "claimed" && (
@@ -1243,7 +1770,7 @@ export default function Account() {
           </div>
 
           <div className="card overflow-hidden">
-            <div className="border-b border-white/8 px-5 py-3.5">
+            <div className="border-b border-vetiver/8 px-5 py-3.5">
               <h2 className="font-display text-sm font-semibold">Suas vendas</h2>
             </div>
             {affiliateView.commissions.length === 0 ? (
@@ -1382,7 +1909,7 @@ export default function Account() {
             />
           </Field>
           {selectedPrizeGoal?.prize && (
-            <div className="rounded-xl border border-white/8 bg-black/20 p-3">
+            <div className="rounded-xl border border-vetiver/8 bg-vetiver/5 p-3">
               <p className="text-[0.72rem] text-mist">
                 Prêmio atual: {selectedPrizeGoal.prize.quantity.toLocaleString("pt-BR")}{" "}
                 {PRIZE_LABELS[selectedPrizeGoal.prize.type] ?? selectedPrizeGoal.prize.type} ·{" "}
@@ -1424,7 +1951,7 @@ export default function Account() {
       >
         <p className="text-sm leading-relaxed text-mist">
           Após o cancelamento, o desconto continua ativo até{" "}
-          <strong className="text-white">{dateBR(current?.periodEnd)}</strong>. Depois dessa data, os preços do
+          <strong className="text-bark">{dateBR(current?.periodEnd)}</strong>. Depois dessa data, os preços do
           catálogo voltam ao valor normal e não haverá nova cobrança.
         </p>
       </Modal>
@@ -1437,6 +1964,73 @@ const PRIZE_LABELS: Record<string, string> = {
   views: "visualizações",
   likes: "curtidas",
 };
+
+/** Card grande com um link: ver, copiar e compartilhar. */
+function ShareLinkCard({
+  link,
+  eyebrow,
+  description,
+  shareText,
+}: {
+  link: string;
+  eyebrow: string;
+  description: ReactNode;
+  shareText: string;
+}) {
+  const [copied, setCopied] = useState(false);
+  const toast = useToast();
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+      toast("Link copiado. Agora é só colar onde quiser divulgar.", "success");
+    } catch {
+      window.prompt("Copie o link:", link);
+    }
+  };
+
+  const share = async () => {
+    const text = shareText;
+    const nav = typeof navigator === "undefined" ? null : navigator;
+    if (nav?.share) {
+      try {
+        await nav.share({ title: "Postsallay", text, url: link });
+        return;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(`${text} ${link}`);
+      toast("Seu aparelho não abre o compartilhamento. Copiei o link para você.", "info");
+    } catch {
+      window.prompt("Copie o link:", link);
+    }
+  };
+
+  return (
+    <div className="card relative overflow-hidden border-violet/30 p-5 sm:p-7">
+      <div className="pointer-events-none absolute -right-16 -top-16 h-44 w-44 rounded-full bg-violet/20 blur-3xl" />
+      <div className="relative">
+        <p className="flex items-center gap-2 text-[0.66rem] font-semibold uppercase tracking-wider text-violet">
+          <Icon name="link" className="h-3.5 w-3.5" /> {eyebrow}
+        </p>
+        <p className="mt-3 break-all font-display text-lg font-bold leading-snug text-bark sm:text-2xl">{link}</p>
+        <p className="mt-2 text-[0.75rem] leading-relaxed text-mist">{description}</p>
+        <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+          <Button icon={copied ? "check" : "copy"} block onClick={() => void copy()}>
+            {copied ? "Link copiado!" : "Copiar link"}
+          </Button>
+          <Button variant="ghost" icon="share" block onClick={() => void share()}>
+            Compartilhar
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function CopyLink({ link, label = "Copiar link" }: { link: string; label?: string }) {
   const [copied, setCopied] = useState(false);

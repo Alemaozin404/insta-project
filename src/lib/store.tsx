@@ -8,12 +8,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api } from "./api";
+import { api, API_BASE } from "./api";
 import { vary } from "./copy";
 import type { Bootstrap, Category, PackageItem } from "./types";
 import { Icon } from "@/components/icons";
 import { Modal, Button } from "@/components/ui";
 import { useChannel, type Channel } from "./channel";
+import { applyAppearance, normalizeAppearance } from "./appearance";
 
 /* ---------------------------------- toasts --------------------------------- */
 
@@ -23,16 +24,16 @@ export const useToast = () => useContext(ToastCtx);
 
 function ToastHost({ toasts }: { toasts: Toast[] }) {
   return (
-    <div className="pointer-events-none fixed bottom-4 left-1/2 z-200 flex w-full max-w-sm -translate-x-1/2 flex-col gap-2 px-4 sm:bottom-6 sm:left-auto sm:right-6 sm:translate-x-0">
+    <div className="toast-host pointer-events-none fixed bottom-4 left-1/2 z-200 flex w-full max-w-sm -translate-x-1/2 flex-col gap-2 px-4 sm:bottom-6 sm:left-auto sm:right-6 sm:translate-x-0">
       {toasts.map((t) => (
         <div
           key={t.id}
           className={`pointer-events-auto flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm shadow-[0_20px_60px_-20px_rgba(0,0,0,.9)] backdrop-blur-xl ${
             t.tone === "error"
-              ? "border-pink/40 bg-[#25101f] text-[#ffd6ea]"
+              ? "border-pink/40 bg-paper-2 text-[#3f4d39]"
               : t.tone === "success"
-                ? "border-emerald-400/35 bg-[#0f1f1a] text-[#c9f7e5]"
-                : "border-white/12 bg-[#161027] text-white/85"
+                ? "border-vetiver/35 bg-paper-2 text-[#2f6b4f]"
+                : "border-vetiver/12 bg-paper-2 text-bark/85"
           }`}
           style={{ animation: "floatIn .3s cubic-bezier(.22,.61,.36,1) both" }}
         >
@@ -96,6 +97,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const retryTimer = useRef<number | null>(null);
   const inFlight = useRef<Promise<Bootstrap | null> | null>(null);
   const refreshRef = useRef<() => Promise<Bootstrap | null>>(async () => null);
+  // Última versão do site conhecida: o servidor manda sinal a cada 1s e o site
+  // só re-busca o bootstrap quando a versão muda.
+  const versionRef = useRef<string | null>(null);
+
+  const applyVersion = useCallback((v: unknown) => {
+    if (typeof v !== "string" || !v) return;
+    const prev = versionRef.current;
+    if (prev !== null && prev !== v) {
+      void refreshRef.current();
+      window.dispatchEvent(new CustomEvent("postsallay:sync", { detail: { version: v } }));
+    }
+    versionRef.current = v;
+  }, []);
 
   const refresh = useCallback((): Promise<Bootstrap | null> => {
     if (inFlight.current) return inFlight.current;
@@ -103,6 +117,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const attempt = (async () => {
       try {
         const data = await api<Bootstrap>("/bootstrap");
+        if (typeof data.version === "string" && data.version) versionRef.current = data.version;
         setBootState(data);
         setError(null);
         setConnection("online");
@@ -157,13 +172,59 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [refresh]);
 
-  // Keep prices, plans and campaigns fresh without a page reload.
+  // Sincronização em tempo real: a cada 1s o site pede o sinal de versão ao
+  // servidor (e recebe sinais pelo SSE). Se a versão mudou, re-busca tudo.
   useEffect(() => {
-    const id = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh();
-    }, 90_000);
-    return () => window.clearInterval(id);
-  }, [refresh]);
+    let stopped = false;
+    let ticking = false;
+    const tick = async () => {
+      if (stopped || ticking || inFlight.current) return;
+      if (document.visibilityState !== "visible") return;
+      ticking = true;
+      try {
+        const res = await api<{ version?: string }>("/sync");
+        applyVersion(res?.version);
+      } catch {
+        /* sem conexão: o refresh já cuida do estado offline */
+      } finally {
+        ticking = false;
+      }
+    };
+    const id = window.setInterval(() => void tick(), 1000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stopped = true;
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [applyVersion]);
+
+  // Atualização em tempo real via SSE: o servidor manda sinal a cada 1s.
+  useEffect(() => {
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource(`${API_BASE || ""}/api/events`, { withCredentials: true });
+      es.onmessage = (ev) => {
+        try {
+          const data = JSON.parse(ev.data);
+          applyVersion(data?.version);
+        } catch {
+          /* ignore */
+        }
+      };
+      es.onerror = () => {
+        // EventSource tenta reconectar automaticamente.
+      };
+    } catch {
+      /* ignore */
+    }
+    return () => {
+      if (es) es.close();
+    };
+  }, [applyVersion]);
 
   useEffect(() => {
     if (boot?.accountBlocked) setBlockedOpen(true);
@@ -184,16 +245,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!boot) return;
-    document.title = boot.settings.seoTitle || boot.settings.platformName;
+    const isTikTokPage = typeof window !== "undefined" && window.location.pathname === "/tiktok";
+    document.title = isTikTokPage
+      ? `${boot.settings.platformName} — Serviços para TikTok`
+      : boot.settings.seoTitle || boot.settings.platformName;
     const meta = document.querySelector('meta[name="description"]');
-    if (meta) meta.setAttribute("content", boot.settings.seoDescription);
+    if (meta) {
+      meta.setAttribute(
+        "content",
+        isTikTokPage
+          ? "Seguidores, curtidas e visualizações para TikTok com oferta de fim de semana e atendimento humano. Veja preços e pacotes da loja TikTok."
+          : boot.settings.seoDescription,
+      );
+    }
 
-    // Brand colours configured in the admin panel.
-    const root = document.documentElement.style;
-    const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
-    if (hex.test(boot.settings.colorPrimary)) root.setProperty("--color-violet", boot.settings.colorPrimary);
-    if (hex.test(boot.settings.colorAccent)) root.setProperty("--color-pink", boot.settings.colorAccent);
-    if (hex.test(boot.settings.colorHighlight)) root.setProperty("--color-flame", boot.settings.colorHighlight);
+    // Aparência pessoal da conta (Minha conta → Perfil). Sem escolha pessoal, usa o padrão do site (Configurações → Aparências).
+    const personal = boot.user?.appearance ? normalizeAppearance(boot.user.appearance) : null;
+    applyAppearance(personal ?? normalizeAppearance(boot.settings.appearance));
+
     if (boot.settings.faviconUrl) {
       let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
       if (!link) {
@@ -232,7 +301,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             </Button>
           }
         >
-          <p className="text-sm text-white/80">
+          <p className="text-sm text-bark/80">
             Sua conta está bloqueada ou suspensa. Entre em contato com o suporte para mais informações.
           </p>
         </Modal>
@@ -305,7 +374,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 }
 
 function CartInner({ children, channel }: { children: ReactNode; channel: Channel }) {
-  const { boot } = useApp();
+  const { boot, refresh } = useApp();
   const toast = useToast();
   const storageKey = storageKeyFor(channel);
   const [entries, setEntries] = useState<CartEntry[]>(() => readCart(storageKey));
@@ -337,6 +406,7 @@ function CartInner({ children, channel }: { children: ReactNode; channel: Channe
             `Cupom de ${res.coupon.value}% liberado (${res.coupon.code}): seu carrinho está esperando há mais de 2 dias.`,
             "success",
           );
+          void refresh();
         }
       })
       .catch(() => {});

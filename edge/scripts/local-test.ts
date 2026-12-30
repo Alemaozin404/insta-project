@@ -54,12 +54,13 @@ type Result = { status: number; body: any; cookie: string | null; text: string }
 
 const call = async (
   path: string,
-  opts: { method?: string; body?: unknown; cookie?: string | null; origin?: string; env?: Record<string, unknown> } = {},
+  opts: { method?: string; body?: unknown; cookie?: string | null; origin?: string; env?: Record<string, unknown>; headers?: Record<string, string> } = {},
 ): Promise<Result> => {
   const headers: Record<string, string> = {};
   if (opts.body !== undefined) headers["content-type"] = "application/json";
   if (opts.cookie) headers.cookie = opts.cookie;
   if (opts.origin) headers.origin = opts.origin;
+  Object.assign(headers, opts.headers ?? {});
   const res = await worker.fetch(
     new Request(`http://127.0.0.1${path}`, {
       method: opts.method ?? (opts.body === undefined ? "GET" : "POST"),
@@ -1177,6 +1178,661 @@ const achievement = await call("/api/admin/gamification/achievements", {
   cookie: ses,
 });
 check("admin cria conquista", achievement.status === 201, achievement.text.slice(0, 200));
+
+/* ------------------- ofertas automáticas, pedido e acompanhamento ------------------- */
+
+const bootTt = await call("/api/bootstrap", { headers: { "x-channel": "tiktok" } });
+check(
+  "bootstrap TikTok expõe a oferta automática",
+  bootTt.status === 200 && bootTt.body?.offer?.percent === 15 && Array.isArray(bootTt.body?.offer?.weekdays),
+  JSON.stringify(bootTt.body?.offer),
+);
+
+// Liga a oferta do fim de semana agora (todos os dias, 10%) para testar o desconto.
+const offerOn = await call("/api/admin/offers/offer-tt-weekend", {
+  method: "PATCH",
+  body: { weekdays: [], active: true, percent: 10 },
+  cookie: ses,
+});
+check("admin edita oferta automática", offerOn.status === 200 && offerOn.body?.offer?.active === true, offerOn.text.slice(0, 200));
+const bootTtOn = await call("/api/bootstrap", { headers: { "x-channel": "tiktok" } });
+const ttPkg = bootTtOn.body?.catalog?.[0]?.products?.[0]?.packages?.[0];
+check(
+  "catálogo TikTok aplica o percentual da oferta",
+  bootTtOn.body?.offer?.active === true &&
+    bootTtOn.body?.offer?.percent === 10 &&
+    !!ttPkg &&
+    ttPkg.isOffer === true &&
+    ttPkg.priceCents === Math.round((ttPkg.originalPriceCents * 90) / 100),
+  JSON.stringify({ offer: bootTtOn.body?.offer, pkg: ttPkg }),
+);
+const ttOrder = await call("/api/orders", {
+  body: { items: [{ packageId: "tt-pkg-tiktok-seguidores-100", quantity: 1 }] },
+  cookie: ses,
+});
+check(
+  "pedido TikTok grava o desconto da oferta",
+  ttOrder.status === 201 &&
+    ttOrder.body?.order?.offerPercent === 10 &&
+    ttOrder.body?.order?.offerDiscountCents === 705 - Math.round((705 * 90) / 100) &&
+    ttOrder.body?.order?.subtotalCents === Math.round((705 * 90) / 100) &&
+    ttOrder.body?.order?.totalCents ===
+      Math.round((705 * 90) / 100) - ttOrder.body?.order?.planDiscountCents - ttOrder.body?.order?.couponDiscountCents,
+  ttOrder.text.slice(0, 400),
+);
+check(
+  "mensagem do WhatsApp cita a oferta automática",
+  String(ttOrder.body?.order?.whatsappMessage).includes("OFERTA AUTOM\u00c1TICA"),
+  String(ttOrder.body?.order?.whatsappMessage).slice(0, 300),
+);
+// Restaura a oferta original: sábado e domingo, 15%.
+const offerRestore = await call("/api/admin/offers/offer-tt-weekend", {
+  method: "PATCH",
+  body: { weekdays: [0, 6], active: true, percent: 15 },
+  cookie: ses,
+});
+check(
+  "admin restaura a oferta de fim de semana",
+  offerRestore.status === 200 && offerRestore.body?.offer?.percent === 15 && offerRestore.body?.offer?.weekdays?.length === 2,
+  offerRestore.text.slice(0, 200),
+);
+const offerBad = await call("/api/admin/offers", { body: { name: "X", percent: 500 }, cookie: ses });
+check("percentual fora da faixa é recusado", offerBad.status === 400, offerBad.text.slice(0, 140));
+
+// Link público do pedido: sem login, sem dados pessoais nem mensagem do WhatsApp.
+const publicOrder = await call(`/api/orders/public/${ttOrder.body?.order?.code}`);
+check(
+  "acompanhamento público do pedido",
+  publicOrder.status === 200 &&
+    publicOrder.body?.order?.code === ttOrder.body?.order?.code &&
+    publicOrder.body?.order?.offerDiscountCents > 0 &&
+    publicOrder.body?.order?.customerEmail === undefined &&
+    publicOrder.body?.order?.whatsappMessage === undefined,
+  publicOrder.text.slice(0, 300),
+);
+
+// Mudança de status envia e-mail com o link público.
+const statusMails: any[] = [];
+const realFetchStatus = globalThis.fetch;
+globalThis.fetch = (async (input: any, init: any) => {
+  statusMails.push({ url: String(input), body: JSON.parse(init?.body ?? "{}") });
+  return new Response(JSON.stringify({ messageId: "status-teste" }), {
+    status: 201,
+    headers: { "content-type": "application/json" },
+  });
+}) as any;
+const statusPatch = await call(`/api/admin/orders/${ttOrder.body?.order?.code}`, {
+  method: "PATCH",
+  body: { status: "processing" },
+  cookie: ses,
+  env: { BREVO_API_KEY: "xkeysib-teste", EMAIL_FROM: "no-reply@postsallay.test", APP_ORIGIN: "https://site.teste" },
+});
+globalThis.fetch = realFetchStatus;
+const statusMail = statusMails.find((m) => m.url.includes("api.brevo.com/v3/smtp/email"));
+check(
+  "mudança de status envia e-mail ao cliente",
+  statusPatch.status === 200 &&
+    !!statusMail &&
+    statusMail.body?.to?.[0]?.email === EMAIL &&
+    String(statusMail.body?.htmlContent).includes(`/pedido/${ttOrder.body?.order?.code}`),
+  statusPatch.text.slice(0, 200),
+);
+
+/* ------------------- notificações in-app ------------------- */
+
+const notifAnon = await call("/api/notifications");
+check("notificações exigem login", notifAnon.status === 401, notifAnon.text.slice(0, 120));
+
+const notifList = await call("/api/notifications", { cookie: ses });
+check(
+  "mudança de status gera notificação de pedido",
+  notifList.status === 200 &&
+    Array.isArray(notifList.body?.notifications) &&
+    notifList.body.notifications.some((n: any) => n.type === "order" && String(n.title).includes(ttOrder.body?.order?.code)),
+  notifList.text.slice(0, 300),
+);
+const unreadBefore = Number(notifList.body?.unread ?? 0);
+const firstNotifId = notifList.body?.notifications?.[0]?.id;
+if (firstNotifId) {
+  const readOne = await call(`/api/notifications/${firstNotifId}/read`, { method: "POST", cookie: ses });
+  check("marcar notificação como lida", readOne.status === 200, readOne.text.slice(0, 120));
+}
+const notifAfterRead = await call("/api/notifications", { cookie: ses });
+check(
+  "contagem de não lidas diminui após marcar lida",
+  Number(notifAfterRead.body?.unread ?? 0) <= unreadBefore,
+  String(notifAfterRead.body?.unread),
+);
+const readAll = await call("/api/notifications/read-all", { method: "POST", cookie: ses });
+check("marcar todas como lidas", readAll.status === 200, readAll.text.slice(0, 120));
+const notifAllRead = await call("/api/notifications", { cookie: ses });
+check("todas as notificações ficam lidas", Number(notifAllRead.body?.unread ?? 0) === 0, String(notifAllRead.body?.unread));
+
+// Oferta: notificação só em ativação significativa (inativa -> ativa).
+const offerOff = await call("/api/admin/offers/offer-tt-weekend", {
+  method: "PATCH",
+  body: { active: false },
+  cookie: ses,
+});
+check("admin desativa oferta", offerOff.status === 200 && offerOff.body?.offer?.active === false, offerOff.text.slice(0, 120));
+const notifBeforeActivation = await call("/api/notifications", { cookie: ses });
+const unreadBeforeActivation = Number(notifBeforeActivation.body?.unread ?? 0);
+const offerActivate = await call("/api/admin/offers/offer-tt-weekend", {
+  method: "PATCH",
+  body: { active: true },
+  cookie: ses,
+});
+check("admin reativa oferta", offerActivate.status === 200 && offerActivate.body?.offer?.active === true, offerActivate.text.slice(0, 120));
+const notifAfterActivation = await call("/api/notifications", { cookie: ses });
+check(
+  "reativação da oferta gera notificação",
+  Number(notifAfterActivation.body?.unread ?? 0) > unreadBeforeActivation,
+  `${notifAfterActivation.body?.unread} > ${unreadBeforeActivation}`,
+);
+// Edição sem mudança de ativação não gera nova notificação.
+const unreadBeforeEdit = Number((await call("/api/notifications", { cookie: ses })).body?.unread ?? 0);
+const offerEdit = await call("/api/admin/offers/offer-tt-weekend", {
+  method: "PATCH",
+  body: { percent: 12 },
+  cookie: ses,
+});
+check("admin edita percentual da oferta", offerEdit.status === 200, offerEdit.text.slice(0, 120));
+const unreadAfterEdit = Number((await call("/api/notifications", { cookie: ses })).body?.unread ?? 0);
+check(
+  "edição sem ativação não gera notificação",
+  unreadAfterEdit === unreadBeforeEdit,
+  `${unreadAfterEdit} === ${unreadBeforeEdit}`,
+);
+
+// Broadcast admin.
+const broadcast = await call("/api/admin/notifications/broadcast", {
+  method: "POST",
+  body: { title: "Novidade de teste", body: "Mensagem de teste", type: "news" },
+  cookie: ses,
+});
+check("admin envia broadcast de notificação", broadcast.status === 200 && broadcast.body?.count >= 1, broadcast.text.slice(0, 200));
+const notifBroadcast = await call("/api/notifications", { cookie: ses });
+check(
+  "broadcast aparece nas notificações do usuário",
+  notifBroadcast.body?.notifications?.some((n: any) => n.title === "Novidade de teste"),
+  notifBroadcast.text.slice(0, 200),
+);
+
+// Restaura oferta original.
+await call("/api/admin/offers/offer-tt-weekend", {
+  method: "PATCH",
+  body: { weekdays: [0, 6], active: true, percent: 15 },
+  cookie: ses,
+});
+
+/* ------------------- */
+
+// Checkout parado: registra a chegada, lista no admin, envia lembrete e dispensa.
+const checkoutTouch = await call("/api/checkout/touch", {
+  body: { items: [{ packageId: pkg.id, quantity: 1 }], channel: "instagram" },
+  cookie: ses,
+});
+check("checkout/touch registra a chegada", checkoutTouch.status === 200 && checkoutTouch.body?.ok === true, checkoutTouch.text.slice(0, 200));
+sqlite.query("UPDATE checkout_touches SET updated_at = ? WHERE user_id = ?").run(new Date(Date.now() - 20 * 60_000).toISOString(), buyerId);
+const abandonList = await call("/api/admin/checkout-abandonments", { cookie: ses });
+check(
+  "admin lista o checkout parado",
+  abandonList.status === 200 && abandonList.body?.items?.some((i: any) => i.userId === buyerId && i.items?.length === 1),
+  abandonList.text.slice(0, 300),
+);
+const remindMails: any[] = [];
+const realFetchRemind = globalThis.fetch;
+globalThis.fetch = (async (input: any, init: any) => {
+  remindMails.push({ url: String(input), body: JSON.parse(init?.body ?? "{}") });
+  return new Response(JSON.stringify({ messageId: "remind-teste" }), {
+    status: 201,
+    headers: { "content-type": "application/json" },
+  });
+}) as any;
+const remind = await call(`/api/admin/checkout-abandonments/${buyerId}/remind`, {
+  method: "POST",
+  cookie: ses,
+  env: { BREVO_API_KEY: "xkeysib-teste", EMAIL_FROM: "no-reply@postsallay.test", APP_ORIGIN: "https://site.teste" },
+});
+globalThis.fetch = realFetchRemind;
+const remindMail = remindMails.find((m) => m.url.includes("api.brevo.com/v3/smtp/email"));
+check(
+  "lembrete de checkout parado envia e-mail",
+  remind.status === 200 && remind.body?.ok === true && !!remindMail && String(remindMail.body?.htmlContent).includes("/checkout"),
+  remind.text.slice(0, 200),
+);
+const dismiss = await call(`/api/admin/checkout-abandonments/${buyerId}/dismiss`, { method: "POST", cookie: ses });
+const abandonAfter = await call("/api/admin/checkout-abandonments", { cookie: ses });
+check(
+  "checkout dispensado sai da lista",
+  dismiss.status === 200 && !abandonAfter.body?.items?.some((i: any) => i.userId === buyerId),
+  abandonAfter.text.slice(0, 200),
+);
+
+// Medição própria: evento público entra no resumo do admin.
+const ev1 = await call("/api/events", { body: { name: "page_view", channel: "tiktok", path: "/tiktok" } });
+const ev2 = await call("/api/events", { body: { name: "channel_click", channel: "instagram", path: "/tiktok" } });
+const evBad = await call("/api/events", { body: { name: "script", channel: "tiktok" } });
+const analytics = await call("/api/admin/analytics?days=7", { cookie: ses });
+check(
+  "eventos alimentam as métricas do admin",
+  ev1.status === 200 && ev1.body?.ok === true && ev2.body?.ok === true && evBad.body?.ignored === true,
+  `${ev1.text} ${ev2.text} ${evBad.text}`,
+);
+check(
+  "admin/analytics traz visitas, cliques e pacotes",
+  analytics.status === 200 &&
+    analytics.body?.cards?.visits >= 1 &&
+    analytics.body?.cards?.tiktokClicks >= 1 &&
+    Array.isArray(analytics.body?.dailyViews) &&
+    Array.isArray(analytics.body?.topProducts),
+  analytics.text.slice(0, 300),
+);
+
+// Backup automático e manual.
+const backupOverview = await call("/api/admin/backup", { cookie: ses });
+check(
+  "backup automático roda e aparece no admin",
+  backupOverview.status === 200 &&
+    backupOverview.body?.backups?.some((b: any) => b.status === "ok") &&
+    typeof backupOverview.body?.healthy === "boolean",
+  backupOverview.text.slice(0, 300),
+);
+const backupNow = await call("/api/admin/backup", { method: "POST", cookie: ses });
+check(
+  "admin cria backup manual",
+  backupNow.status === 201 && backupNow.body?.ok === true && backupNow.body?.rowCount > 0,
+  backupNow.text.slice(0, 200),
+);
+const backupDownload = await call(`/api/admin/backup/${backupNow.body?.id}/download`, { cookie: ses });
+check(
+  "backup pode ser baixado em JSON",
+  backupDownload.status === 200 && backupDownload.text.includes('"profiles"') && backupDownload.text.includes('"orders"'),
+  backupDownload.text.slice(0, 120),
+);
+
+// Lucro individual: visão por canal, com preço, custo, margem e lucro por unidade.
+const unitProfit = await call("/api/admin/unit-profit", { cookie: ses });
+const ttCats = unitProfit.body?.channels?.tiktok ?? [];
+const ttUnit =
+  ttCats?.[0]?.products?.[0]?.packages?.find((p: any) => p.id === "tt-pkg-tiktok-seguidores-100") ??
+  ttCats?.[0]?.products?.[0]?.packages?.[0];
+check(
+  "admin/unit-profit traz TikTok e Instagram",
+  unitProfit.status === 200 &&
+    Array.isArray(unitProfit.body?.channels?.tiktok) &&
+    unitProfit.body?.channels?.tiktok?.length > 0 &&
+    unitProfit.body?.channels?.instagram?.length > 0,
+  unitProfit.text.slice(0, 300),
+);
+check(
+  "lucro individual calcula preço, custo, margem e lucro líquido",
+  !!ttUnit &&
+    ttUnit.quantity === 100 &&
+    ttUnit.salePriceCents === 705 &&
+    ttUnit.distributorCostCents !== null &&
+    ttUnit.netProfitCents === ttUnit.salePriceCents - ttUnit.distributorCostCents - ttUnit.extraFeeCents &&
+    ttUnit.marginPercent === Math.round((ttUnit.netProfitCents / ttUnit.salePriceCents) * 1000) / 10,
+  JSON.stringify(ttUnit),
+);
+
+// Página /tiktok com título, descrição e Open Graph próprios.
+const tiktokHtml = await call("/tiktok", {
+  env: {
+    ASSETS: {
+      async fetch() {
+        return new Response(
+          '<!doctype html><html><head><title>Antigo</title><meta name="description" content="antigo" /></head><body>ok</body></html>',
+          { status: 200, headers: { "content-type": "text/html" } },
+        );
+      },
+    },
+  },
+});
+check(
+  "/tiktok tem título, descrição e canonical próprios",
+  tiktokHtml.status === 200 &&
+    tiktokHtml.text.includes("Serviços para TikTok") &&
+    tiktokHtml.text.includes('rel="canonical"') &&
+    tiktokHtml.text.includes("/tiktok") &&
+    tiktokHtml.text.includes("og:title"),
+  tiktokHtml.text.slice(0, 300),
+);
+
+/* --------------------- preferência de rede do assinante -------------------- */
+
+const prefReg = await call("/api/auth/register", {
+  body: {
+    name: "Assinante Rede",
+    email: "rede@postsallay.test",
+    password: PASSWORD,
+    confirmPassword: PASSWORD,
+    instagram: "@rede.teste",
+  },
+});
+const prefSes = prefReg.cookie;
+check("cadastro do assinante de teste", prefReg.status === 201 && !!prefSes, prefReg.text.slice(0, 200));
+const prefReq = await call("/api/subscriptions", { body: { planId: plan.id }, cookie: prefSes });
+const firstPendingId = prefReq.body?.subscription?.pending?.id;
+check("assinatura nova aguarda ativação", prefReq.status === 201 && !!firstPendingId, prefReq.text.slice(0, 200));
+const prefConfirm = await call(`/api/admin/subscriptions/${firstPendingId}/confirm`, { method: "POST", cookie: ses });
+const prefBoot1 = await call("/api/bootstrap", { cookie: prefSes });
+check(
+  "assinatura ativada pede a escolha da rede no pop-up",
+  prefConfirm.status === 200 &&
+    prefBoot1.body?.subscription?.preferencePrompt === "initial" &&
+    prefBoot1.body?.subscription?.channelPreference === null,
+  JSON.stringify(prefBoot1.body?.subscription),
+);
+const prefChoose = await call("/api/subscriptions/preference", {
+  method: "POST",
+  body: { mode: "choose", channel: "tiktok" },
+  cookie: prefSes,
+});
+const prefBoot2 = await call("/api/bootstrap", { cookie: prefSes });
+check(
+  "escolha inicial fica salva e fecha o pop-up",
+  prefChoose.status === 200 &&
+    String(prefChoose.body?.message).includes("TikTok") &&
+    prefBoot2.body?.subscription?.preferencePrompt === null &&
+    prefBoot2.body?.subscription?.channelPreference === "tiktok" &&
+    prefBoot2.body?.subscription?.channelPreferenceStatus === "chosen",
+  prefChoose.text.slice(0, 200),
+);
+const prefAdmin1 = await call("/api/admin/subscriptions", { cookie: ses });
+const prefRow1 = prefAdmin1.body?.subscriptions?.find((s: any) => s.id === firstPendingId);
+check(
+  "admin mostra a rede escolhida na assinatura",
+  prefRow1?.channelPreference === "tiktok" && prefRow1?.channelPreferenceStatus === "chosen",
+  JSON.stringify(prefRow1),
+);
+
+const renew1 = await call("/api/subscriptions/renew", { body: {}, cookie: prefSes });
+const renew1Id = renew1.body?.subscription?.pending?.id;
+check(
+  "assinatura ativa pode pedir renovação",
+  renew1.status === 201 && renew1.body?.subscription?.pending?.changeType === "renewal" && !!renew1Id,
+  renew1.text.slice(0, 250),
+);
+const renew1Confirm = await call(`/api/admin/subscriptions/${renew1Id}/confirm`, { method: "POST", cookie: ses });
+const prefBoot3 = await call("/api/bootstrap", { cookie: prefSes });
+check(
+  "renovação pergunta se mantém ou troca a opção",
+  renew1Confirm.status === 200 &&
+    prefBoot3.body?.subscription?.preferencePrompt === "renewal" &&
+    prefBoot3.body?.subscription?.channelPreference === "tiktok",
+  JSON.stringify(prefBoot3.body?.subscription),
+);
+const prefKeep = await call("/api/subscriptions/preference", {
+  method: "POST",
+  body: { mode: "keep" },
+  cookie: prefSes,
+});
+const prefAdmin2 = await call("/api/admin/subscriptions", { cookie: ses });
+const prefRow2 = prefAdmin2.body?.subscriptions?.find((s: any) => s.id === renew1Id);
+check(
+  "manter na renovação grava como mantido no admin",
+  prefKeep.status === 200 &&
+    String(prefKeep.body?.message).includes("mantida") &&
+    prefRow2?.channelPreference === "tiktok" &&
+    prefRow2?.channelPreferenceStatus === "kept" &&
+    prefRow2?.preferencePrompt === null,
+  JSON.stringify(prefRow2),
+);
+
+const renew2 = await call("/api/subscriptions/renew", { body: {}, cookie: prefSes });
+const renew2Id = renew2.body?.subscription?.pending?.id;
+await call(`/api/admin/subscriptions/${renew2Id}/confirm`, { method: "POST", cookie: ses });
+const prefBoot4 = await call("/api/bootstrap", { cookie: prefSes });
+const prefChange = await call("/api/subscriptions/preference", {
+  method: "POST",
+  body: { mode: "choose", channel: "instagram" },
+  cookie: prefSes,
+});
+const prefAdmin3 = await call("/api/admin/subscriptions", { cookie: ses });
+const prefRow3 = prefAdmin3.body?.subscriptions?.find((s: any) => s.id === renew2Id);
+check(
+  "trocar na renovação atualiza a descrição no admin",
+  renew2.status === 201 &&
+    prefBoot4.body?.subscription?.preferencePrompt === "renewal" &&
+    prefChange.status === 200 &&
+    prefRow3?.channelPreference === "instagram" &&
+    prefRow3?.channelPreferenceStatus === "changed" &&
+    prefRow3?.channelPreferencePrev === "tiktok" &&
+    prefRow3?.preferencePrompt === null,
+  JSON.stringify(prefRow3),
+);
+const prefInvalid = await call("/api/subscriptions/preference", {
+  method: "POST",
+  body: { mode: "keep" },
+  cookie: prefSes,
+});
+check("manter sem renovação pendente é recusado", prefInvalid.status === 400, prefInvalid.text.slice(0, 160));
+
+/* ------------------------------ plano pessoal ----------------------------- */
+
+await call(`/api/admin/subscriptions/${renew2Id}/cancel`, { method: "POST", cookie: ses });
+const persOpts = await call("/api/subscriptions/personal/options?network=tiktok");
+check(
+  "plano pessoal expõe 3 pacotes, 3 opções e taxa de 10% no personalizado",
+  persOpts.status === 200 &&
+    persOpts.body?.packages?.length === 3 &&
+    persOpts.body?.packages?.[0]?.items?.map((i: any) => i.quantity).join(",") === "250,750,7000" &&
+    persOpts.body?.addons?.length === 3 &&
+    persOpts.body?.custom?.feePercent === 10,
+  persOpts.text.slice(0, 300),
+);
+const pkg1 = persOpts.body?.packages?.[0];
+const quotePkg = await call("/api/subscriptions/personal/quote", {
+  method: "POST",
+  body: { network: "tiktok", mode: "packages", packageId: "pacote-1", addons: [] },
+});
+check(
+  "pacote 1 do plano pessoal calcula o valor base",
+  quotePkg.status === 200 &&
+    quotePkg.body?.quote?.baseCents > 0 &&
+    quotePkg.body?.quote?.baseCents === pkg1?.baseCents &&
+    quotePkg.body?.quote?.totalCents === pkg1?.baseCents,
+  quotePkg.text.slice(0, 200),
+);
+const basePkg = Number(pkg1?.baseCents ?? 0);
+const addonEach = Math.round((basePkg * 10) / 100);
+const quoteAddons = await call("/api/subscriptions/personal/quote", {
+  method: "POST",
+  body: { network: "tiktok", mode: "packages", packageId: "pacote-1", addons: ["renewal", "discounts", "group"] },
+});
+check(
+  "cada opção adicional soma 10% ao valor final",
+  quoteAddons.status === 200 &&
+    quoteAddons.body?.quote?.addons?.length === 3 &&
+    quoteAddons.body?.quote?.totalPercent === 30 &&
+    quoteAddons.body?.quote?.totalCents === basePkg + addonEach * 3,
+  quoteAddons.text.slice(0, 250),
+);
+const quoteCustom = await call("/api/subscriptions/personal/quote", {
+  method: "POST",
+  body: { network: "instagram", mode: "custom", services: { followers: 200, likes: 500, views: 3000 }, addons: [] },
+});
+const customBase = Number(quoteCustom.body?.quote?.baseCents ?? 0);
+check(
+  "personalizado calcula os serviços e adiciona 10% no valor final",
+  quoteCustom.status === 200 &&
+    quoteCustom.body?.quote?.items?.length === 3 &&
+    customBase > 0 &&
+    quoteCustom.body?.quote?.feePercent === 10 &&
+    quoteCustom.body?.quote?.feeCents === Math.round((customBase * 10) / 100) &&
+    quoteCustom.body?.quote?.totalCents === customBase + Math.round((customBase * 10) / 100),
+  quoteCustom.text.slice(0, 250),
+);
+const quoteCustomEmpty = await call("/api/subscriptions/personal/quote", {
+  method: "POST",
+  body: { network: "instagram", mode: "custom", services: {}, addons: [] },
+});
+check("personalizado sem serviços é recusado", quoteCustomEmpty.status === 400, quoteCustomEmpty.text.slice(0, 160));
+const quoteBadQty = await call("/api/subscriptions/personal/quote", {
+  method: "POST",
+  body: { network: "instagram", mode: "custom", services: { followers: 50 }, addons: [] },
+});
+check("personalizado fora dos passos é recusado", quoteBadQty.status === 400, quoteBadQty.text.slice(0, 160));
+
+const persCreate = await call("/api/subscriptions/personal", {
+  method: "POST",
+  body: { network: "tiktok", mode: "packages", packageId: "pacote-1", addons: ["renewal"] },
+  cookie: prefSes,
+});
+const persPending = persCreate.body?.subscription?.pending;
+const persPrice = basePkg + addonEach;
+check(
+  "assinatura do plano pessoal é criada aguardando pagamento",
+  persCreate.status === 201 &&
+    persPending?.planName === "Plano Pessoal" &&
+    persPending?.priceCents === persPrice &&
+    persPending?.personalNetwork === "tiktok" &&
+    persPending?.personalMode === "packages" &&
+    persPending?.payments?.[0]?.amountCents === persPrice &&
+    String(persPending?.personalDescription).includes("TikTok") &&
+    String(persPending?.personalDescription).includes("Pacote 1") &&
+    String(persPending?.personalDescription).includes("Renovação inclusa"),
+  persCreate.text.slice(0, 400),
+);
+const persId = persPending?.id;
+await call(`/api/admin/subscriptions/${persId}/confirm`, { method: "POST", cookie: ses });
+const persAdmin = await call("/api/admin/subscriptions", { cookie: ses });
+const persRow = persAdmin.body?.subscriptions?.find((s: any) => s.id === persId);
+const persBoot = await call("/api/bootstrap", { cookie: prefSes });
+check(
+  "admin mostra a descrição do plano pessoal e a rede escolhida",
+  persRow?.personal?.mode === "packages" &&
+    persRow?.personal?.addons?.includes("renewal") &&
+    String(persRow?.personal?.description).includes("Renovação inclusa") &&
+    persRow?.channelPreference === "tiktok" &&
+    persRow?.channelPreferenceStatus === "chosen" &&
+    persRow?.preferencePrompt === null,
+  JSON.stringify(persRow),
+);
+check(
+  "plano pessoal ativo não reabre o pop-up de rede",
+  persBoot.body?.subscription?.planName === "Plano Pessoal" &&
+    persBoot.body?.subscription?.isPersonal === true &&
+    persBoot.body?.subscription?.preferencePrompt === null &&
+    persBoot.body?.subscription?.channelPreference === "tiktok" &&
+    String(persBoot.body?.subscription?.personalDescription).includes("Total:"),
+  JSON.stringify(persBoot.body?.subscription),
+);
+const persRenew = await call("/api/subscriptions/renew", { body: {}, cookie: prefSes });
+const persRenewPending = persRenew.body?.subscription?.pending;
+check(
+  "renovação do plano pessoal mantém o valor e a descrição",
+  persRenew.status === 201 &&
+    persRenewPending?.changeType === "renewal" &&
+    persRenewPending?.priceCents === persPrice &&
+    String(persRenewPending?.personalDescription).includes("Renovação inclusa"),
+  persRenew.text.slice(0, 300),
+);
+await call(`/api/admin/subscriptions/${persRenewPending?.id}/confirm`, { method: "POST", cookie: ses });
+const persAdmin2 = await call("/api/admin/subscriptions", { cookie: ses });
+const persRow2 = persAdmin2.body?.subscriptions?.find((s: any) => s.id === persRenewPending?.id);
+check(
+  "renovação do plano pessoal fica como mantida no admin",
+  persRow2?.channelPreference === "tiktok" &&
+    persRow2?.channelPreferenceStatus === "kept" &&
+    persRow2?.preferencePrompt === null,
+  JSON.stringify(persRow2),
+);
+const persOptionsBad = await call("/api/subscriptions/personal/options?network=facebook");
+check("rede inválida no plano pessoal é recusada", persOptionsBad.status === 400, persOptionsBad.text.slice(0, 160));
+
+/* --------------- renovação mantém o preço contratado por canal --------------- */
+
+// A renovação usa o preço gravado na assinatura ativa, não o preço do canal
+// em que o cliente está no momento da renovação.
+const essencialId = (sqlite.query("SELECT id FROM subscription_plans WHERE slug = 'essencial'").get() as any)?.id;
+check("plano essencial disponível", !!essencialId, String(essencialId));
+
+const ttReg = await call("/api/auth/register", {
+  body: {
+    name: "Assinante TikTok",
+    email: "renova.tiktok@postsallay.test",
+    password: PASSWORD,
+    confirmPassword: PASSWORD,
+    instagram: "@renova.tiktok",
+  },
+});
+check("cadastro do assinante TikTok", ttReg.status === 201 && !!ttReg.cookie, ttReg.text.slice(0, 200));
+const ttSub = await call("/api/subscriptions", {
+  body: { planId: essencialId },
+  cookie: ttReg.cookie,
+  headers: { "x-channel": "tiktok" },
+});
+const ttSubId = ttSub.body?.subscription?.pending?.id;
+check(
+  "assinatura TikTok grava o preço do canal (4499)",
+  ttSub.status === 201 && ttSub.body?.subscription?.pending?.priceCents === 4499,
+  ttSub.text.slice(0, 250),
+);
+await call(`/api/admin/subscriptions/${ttSubId}/confirm`, { method: "POST", cookie: ses });
+const ttRenew = await call("/api/subscriptions/renew", {
+  body: {},
+  cookie: ttReg.cookie,
+  headers: { "x-channel": "instagram" },
+});
+const ttRenewId = ttRenew.body?.subscription?.pending?.id;
+const ttRenewRow = ttRenewId
+  ? (sqlite.query("SELECT price_cents FROM subscriptions WHERE id = ?").get(ttRenewId) as any)
+  : null;
+check(
+  "renovação no TikTok mantém 4499 mesmo com o canal Instagram",
+  ttRenew.status === 201 &&
+    ttRenew.body?.subscription?.pending?.changeType === "renewal" &&
+    ttRenew.body?.subscription?.pending?.priceCents === 4499 &&
+    ttRenew.body?.subscription?.pending?.payments?.[0]?.amountCents === 4499 &&
+    ttRenewRow?.price_cents === 4499,
+  JSON.stringify({ text: ttRenew.text.slice(0, 250), row: ttRenewRow }),
+);
+
+// Conta criada direto no banco para não disputar o limite de cadastros.
+const igNow = new Date().toISOString();
+const igHash = (sqlite.query("SELECT password_hash h FROM profiles WHERE id = 'legado-1'").get() as any).h;
+sqlite
+  .query(
+    `INSERT INTO profiles (id, name, email, password_hash, instagram, role, status, created_at, updated_at)
+     VALUES ('renova-ig', 'Assinante Instagram', 'renova.instagram@postsallay.test', ?, 'renova.instagram', 'user', 'active', ?, ?)`,
+  )
+  .run(igHash, igNow, igNow);
+sqlite
+  .query("INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES ('token-renova-ig', 'renova-ig', ?, ?)")
+  .run(igNow, new Date(Date.now() + 86400_000).toISOString());
+const igCookie = "postsallay_session=token-renova-ig";
+const igSub = await call("/api/subscriptions", {
+  body: { planId: essencialId },
+  cookie: igCookie,
+  headers: { "x-channel": "instagram" },
+});
+const igSubId = igSub.body?.subscription?.pending?.id;
+check(
+  "assinatura Instagram grava o preço do banco (2490)",
+  igSub.status === 201 && igSub.body?.subscription?.pending?.priceCents === 2490,
+  igSub.text.slice(0, 250),
+);
+await call(`/api/admin/subscriptions/${igSubId}/confirm`, { method: "POST", cookie: ses });
+const igRenew = await call("/api/subscriptions/renew", {
+  body: {},
+  cookie: igCookie,
+  headers: { "x-channel": "tiktok" },
+});
+const igRenewId = igRenew.body?.subscription?.pending?.id;
+const igRenewRow = igRenewId
+  ? (sqlite.query("SELECT price_cents FROM subscriptions WHERE id = ?").get(igRenewId) as any)
+  : null;
+check(
+  "renovação no Instagram mantém 2490 mesmo com o canal TikTok",
+  igRenew.status === 201 &&
+    igRenew.body?.subscription?.pending?.changeType === "renewal" &&
+    igRenew.body?.subscription?.pending?.priceCents === 2490 &&
+    igRenew.body?.subscription?.pending?.payments?.[0]?.amountCents === 2490 &&
+    igRenewRow?.price_cents === 2490,
+  JSON.stringify({ text: igRenew.text.slice(0, 250), row: igRenewRow }),
+);
 
 /* --------------------------- troca e reset de senha ------------------------ */
 

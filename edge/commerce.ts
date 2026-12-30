@@ -8,22 +8,26 @@
 
 import { now, uuid, type Db } from "./db";
 import { HttpError } from "./auth";
+import { markCheckoutConvertedWithDb } from "./engagement";
 import {
   activeSubscription,
   activeSubscriptionWithDb,
   applyChannelOffer,
   basePrice,
+  channelOfferWithDb,
   deliveryHoursForPlan,
   getSettings,
   getSettingsWithDb,
   noPlanDeliveryHours,
   noPlanDeliveryHoursWithDb,
   planDiscountFor,
+  planPriceCents,
   pricePackage,
   pricingRules,
   pricingRulesWithDb,
   toBRL,
   whatsappLink,
+  type Channel,
   type PackageRow,
   type Subscription,
   type User,
@@ -68,6 +72,21 @@ async function validateCouponWithDb(
         ? "Este cupom é válido apenas para serviços do Instagram."
         : "Este cupom é válido apenas na loja TikTok.",
     );
+  }
+
+  // O cupom do colaborador só vale com a conta dele vinculada. Assim ele nunca
+  // consegue usar o próprio cupom.
+  const couponOwner = await db.first<{ user_id: string | null }>(
+    "SELECT user_id FROM collaborators WHERE coupon_id = ? LIMIT 1",
+    coupon.id,
+  );
+  if (couponOwner) {
+    if (!couponOwner.user_id) {
+      throw new HttpError(400, "Este cupom está bloqueado até o colaborador vincular a conta dele.");
+    }
+    if (couponOwner.user_id === user.id) {
+      throw new HttpError(400, "Você não pode usar o seu próprio cupom de colaborador.");
+    }
   }
 
   if (coupon.distribution) {
@@ -139,6 +158,9 @@ export async function computeOrderWithDb(
 
   const lines: PricedLine[] = [];
   let orderChannel: "instagram" | "tiktok" | null = null;
+  const offerState = await channelOfferWithDb(db, "tiktok");
+  const offerPercent = offerState?.active ? offerState.percent : 0;
+  let offerDiscountCents = 0;
   for (const item of rawItems) {
     const pkg = await db.first<CatalogItemChannel>(
       `SELECT pkg.*, pr.name AS product_name, pr.category_id, cat.name AS category_name, cat.slug AS category_slug,
@@ -155,9 +177,10 @@ export async function computeOrderWithDb(
       throw new HttpError(400, "Separe os serviços do Instagram e do TikTok em pedidos diferentes.");
     }
     orderChannel = lineChannel;
-    const eff = applyChannelOffer(pkg, lineChannel);
+    const eff = applyChannelOffer(pkg, lineChannel, offerPercent);
     const qty = Math.max(1, Math.min(10, int(item?.quantity ?? 1, 1)));
     const base = basePrice(eff);
+    offerDiscountCents += Math.max(0, eff.original_price_cents - base) * qty;
     lines.push({ pkg: eff, qty, base, lineBase: base * qty, lineFinal: base * qty });
   }
   const channel = orderChannel ?? "instagram";
@@ -238,6 +261,9 @@ export async function computeOrderWithDb(
     plan: sub,
     mode,
     eligibleCents,
+    offerDiscountCents: channel === "tiktok" ? offerDiscountCents : 0,
+    offerPercent: channel === "tiktok" && offerPercent > 0 ? offerPercent : 0,
+    offerName: channel === "tiktok" && offerState?.active ? offerState.name : null,
   };
 }
 
@@ -265,6 +291,10 @@ export async function orderWithItemsWithDb(db: Db, orderId: string) {
     subtotal: toBRL(order.subtotal_cents),
     planDiscountCents: order.plan_discount_cents,
     couponDiscountCents: order.coupon_discount_cents,
+    offerDiscountCents: Number(order.offer_discount_cents ?? 0),
+    offerDiscount: toBRL(Number(order.offer_discount_cents ?? 0)),
+    offerPercent: order.offer_percent ?? null,
+    offerName: order.offer_name ?? null,
     discountCents: order.discount_cents,
     subscriptionDiscountPercent: order.subscription_discount_percent,
     planName: order.plan_name,
@@ -401,6 +431,9 @@ export async function createOrderWithDb(db: Db, user: User, body: any): Promise<
     planName: sub?.plan_name ?? null,
     planDiscountPercent: computed.mode === "coupon" ? 0 : computed.planDiscountPercent,
     couponCode: computed.coupon?.code ?? null,
+    offerName: computed.offerName,
+    offerPercent: computed.offerPercent,
+    offerDiscountCents: computed.offerDiscountCents,
     total: computed.total,
     insuranceCents: computed.insuranceCents,
     insurancePercent: computed.insurancePercent,
@@ -417,8 +450,8 @@ export async function createOrderWithDb(db: Db, user: User, body: any): Promise<
     `INSERT INTO orders (id, code, user_id, customer_name, customer_email, instagram, subtotal_cents,
       plan_discount_cents, coupon_discount_cents, discount_cents, subscription_discount_percent, plan_id, plan_name,
       coupon_id, coupon_code, total_cents, insurance_cents, affiliate_id, status, notes, whatsapp_message, idempotency_key,
-      created_at, updated_at, channel)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'awaiting', ?, ?, ?, ?, ?, ?)`,
+      created_at, updated_at, channel, offer_discount_cents, offer_percent, offer_name)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'awaiting', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     code,
     user.id,
@@ -443,7 +476,11 @@ export async function createOrderWithDb(db: Db, user: User, body: any): Promise<
     t,
     t,
     (computed as any).channel ?? "instagram",
+    computed.offerDiscountCents ?? 0,
+    computed.offerPercent ?? 0,
+    computed.offerName ?? null,
   );
+  await markCheckoutConvertedWithDb(db, user.id);
 
   try {
     for (const line of computed.lines) {
@@ -775,12 +812,16 @@ export async function computeOrder(
   if (rawItems.length > 20) throw new HttpError(400, "Muitos itens em um único pedido.");
 
   const lines: PricedLine[] = [];
+  const offerState = await channelOfferWithDb(D, "tiktok");
+  const offerPercent = offerState?.active ? offerState.percent : 0;
+  let offerDiscountCents = 0;
   for (const item of rawItems) {
     const found = await catalogItem(String(item?.packageId ?? ""));
     if (!found || !found.active) throw new HttpError(400, "Um dos pacotes selecionados não está disponível.");
-    const pkg = applyChannelOffer(found, channelOf(found.category_channel));
+    const pkg = applyChannelOffer(found, channelOf(found.category_channel), offerPercent);
     const qty = Math.max(1, Math.min(10, int(item?.quantity ?? 1, 1)));
     const base = basePrice(pkg);
+    offerDiscountCents += Math.max(0, pkg.original_price_cents - base) * qty;
     lines.push({ pkg, qty, base, lineBase: base * qty, lineFinal: base * qty });
   }
 
@@ -859,6 +900,9 @@ export async function computeOrder(
     plan: sub,
     mode,
     eligibleCents,
+    offerDiscountCents,
+    offerPercent: offerPercent > 0 ? offerPercent : 0,
+    offerName: offerState?.active ? offerState.name : null,
   };
 }
 
@@ -881,6 +925,9 @@ export function buildWhatsAppMessage(input: {
   planName?: string | null;
   planDiscountPercent?: number;
   couponCode?: string | null;
+  offerName?: string | null;
+  offerPercent?: number;
+  offerDiscountCents?: number;
   total: number;
   insuranceCents?: number;
   insurancePercent?: number;
@@ -933,6 +980,13 @@ export function buildWhatsAppMessage(input: {
     "",
     "CUPOM:",
     input.couponCode ? input.couponCode : "Sem cupom",
+    ...(input.offerDiscountCents && input.offerDiscountCents > 0
+      ? [
+          "",
+          "OFERTA AUTOMÁTICA:",
+          `${input.offerName ?? "Oferta automática"} (${input.offerPercent ?? 0}%): -${toBRL(input.offerDiscountCents)}`,
+        ]
+      : []),
     "",
     `TOTAL: ${toBRL(input.total)}`,
     (() => {
@@ -976,6 +1030,10 @@ export async function orderWithItems(orderId: string) {
     subtotal: toBRL(order.subtotal_cents),
     planDiscountCents: order.plan_discount_cents,
     couponDiscountCents: order.coupon_discount_cents,
+    offerDiscountCents: Number(order.offer_discount_cents ?? 0),
+    offerDiscount: toBRL(Number(order.offer_discount_cents ?? 0)),
+    offerPercent: order.offer_percent ?? null,
+    offerName: order.offer_name ?? null,
     discountCents: order.discount_cents,
     subscriptionDiscountPercent: order.subscription_discount_percent,
     planName: order.plan_name,
@@ -1139,6 +1197,9 @@ export async function createOrder(user: User, body: any): Promise<CreatedOrder> 
     planName: sub?.plan_name ?? null,
     planDiscountPercent: computed.mode === "coupon" ? 0 : computed.planDiscountPercent,
     couponCode: computed.coupon?.code ?? null,
+    offerName: computed.offerName,
+    offerPercent: computed.offerPercent,
+    offerDiscountCents: computed.offerDiscountCents,
     total: computed.total,
     insuranceCents: computed.insuranceCents,
     insurancePercent: computed.insurancePercent,
@@ -1316,6 +1377,15 @@ export async function subscriptionPayloadWithDb(db: Db, userId: string) {
           periodEnd: current.current_period_end,
           nextRenewalAt: current.next_renewal_at,
           cancelledAt: current.cancelled_at,
+          channelPreference: current.channel_preference ?? null,
+          channelPreferenceStatus: current.channel_preference_status ?? null,
+          channelPreferencePrev: current.channel_preference_prev ?? null,
+          preferencePrompt: current.preference_prompt ?? null,
+          preferenceUpdatedAt: current.preference_updated_at ?? null,
+          personalNetwork: current.personal_network ?? null,
+          personalMode: current.personal_mode ?? null,
+          personalDescription: current.personal_description ?? null,
+          isPersonal: current.plan_id === "plan-pessoal",
         }
       : null,
     pending: pending
@@ -1329,6 +1399,10 @@ export async function subscriptionPayloadWithDb(db: Db, userId: string) {
           price: toBRL(pending.price_cents),
           status: pending.status,
           createdAt: pending.created_at,
+          personalNetwork: pending.personal_network ?? null,
+          personalMode: pending.personal_mode ?? null,
+          personalDescription: pending.personal_description ?? null,
+          isPersonal: pending.plan_id === "plan-pessoal",
           payments: pendingPayments.map((p) => ({
             id: p.id,
             amountCents: p.amount_cents,
@@ -1367,9 +1441,15 @@ export async function planByIdWithDb(db: Db, id: unknown) {
   return db.first<any>("SELECT * FROM subscription_plans WHERE id = ? AND active = 1 AND archived = 0", String(id ?? ""));
 }
 
-export async function requestSubscriptionWithDb(db: Db, user: User, planId: unknown) {
+export async function requestSubscriptionWithDb(
+  db: Db,
+  user: User,
+  planId: unknown,
+  channel: Channel = "instagram",
+) {
   const plan = await planByIdWithDb(db, planId);
   if (!plan) throw new HttpError(404, "Plano indisponível.");
+  const priceCents = planPriceCents(plan, channel);
   if (await activeSubscriptionWithDb(db, user.id)) {
     throw new HttpError(409, "Você já possui uma assinatura ativa. Use o upgrade na sua conta.");
   }
@@ -1384,7 +1464,7 @@ export async function requestSubscriptionWithDb(db: Db, user: User, planId: unkn
     id,
     user.id,
     plan.id,
-    plan.price_cents,
+    priceCents,
     plan.discount_percent,
     t,
   );
@@ -1394,7 +1474,7 @@ export async function requestSubscriptionWithDb(db: Db, user: User, planId: unkn
     uuid(),
     id,
     user.id,
-    plan.price_cents,
+    priceCents,
     new Date(Date.now() + 3 * 86400_000).toISOString(),
     t,
   );
@@ -1406,16 +1486,22 @@ export async function requestSubscriptionWithDb(db: Db, user: User, planId: unkn
   };
 }
 
-export async function upgradeSubscriptionWithDb(db: Db, user: User, planId: unknown) {
+export async function upgradeSubscriptionWithDb(
+  db: Db,
+  user: User,
+  planId: unknown,
+  channel: Channel = "instagram",
+) {
   const target = await planByIdWithDb(db, planId);
   if (!target) throw new HttpError(404, "Plano indisponível.");
+  const targetPrice = planPriceCents(target, channel);
   const current = await activeSubscriptionWithDb(db, user.id);
   if (!current) throw new HttpError(400, "Você não possui um plano ativo para fazer upgrade.");
   if (current.plan_id === target.id) throw new HttpError(400, "Você já está neste plano.");
   const pending = await db.first("SELECT id FROM subscriptions WHERE user_id = ? AND status = 'pending_payment'", user.id);
   if (pending) throw new HttpError(409, "Já existe uma mudança de plano aguardando confirmação.");
 
-  const terms = computeUpgrade(current.price_cents, target.price_cents, await pricingRulesWithDb(db));
+  const terms = computeUpgrade(current.price_cents, targetPrice, await pricingRulesWithDb(db));
   const isUpgrade = terms.direction === "upgrade";
   const { upfront, balance } = terms;
 
@@ -1432,7 +1518,7 @@ export async function upgradeSubscriptionWithDb(db: Db, user: User, planId: unkn
     target.id,
     isUpgrade ? "upgrade" : "downgrade",
     current.id,
-    target.price_cents,
+    targetPrice,
     target.discount_percent,
     t,
   );
@@ -1467,7 +1553,7 @@ export async function upgradeSubscriptionWithDb(db: Db, user: User, planId: unkn
       uuid(),
       id,
       user.id,
-      target.price_cents,
+      targetPrice,
       dueNext,
       t,
     );
@@ -1482,16 +1568,22 @@ export async function upgradeSubscriptionWithDb(db: Db, user: User, planId: unkn
   };
 }
 
-export async function quoteUpgradeWithDb(db: Db, user: User, planId: unknown) {
+export async function quoteUpgradeWithDb(
+  db: Db,
+  user: User,
+  planId: unknown,
+  channel: Channel = "instagram",
+) {
   const target = await planByIdWithDb(db, planId);
   if (!target) throw new HttpError(404, "Plano indisponível.");
   const current = await activeSubscriptionWithDb(db, user.id);
   if (!current) throw new HttpError(400, "Você não possui um plano ativo para fazer upgrade.");
-  const terms = computeUpgrade(current.price_cents, target.price_cents, await pricingRulesWithDb(db));
+  const targetPrice = planPriceCents(target, channel);
+  const terms = computeUpgrade(current.price_cents, targetPrice, await pricingRulesWithDb(db));
   return {
     currentPlan: current.plan_name,
     targetPlan: target.name,
-    targetPrice: toBRL(target.price_cents),
+    targetPrice: toBRL(targetPrice),
     currentPrice: toBRL(current.price_cents),
     diff: toBRL(terms.diff),
     discountPercent: terms.discountPercent,
@@ -1514,6 +1606,114 @@ export async function cancelSubscriptionWithDb(db: Db, user: User) {
     ok: true,
     message: "Assinatura cancelada. Os benefícios permanecem até o fim do período já contratado.",
     subscription: await subscriptionPayloadWithDb(db, user.id),
+  };
+}
+
+export async function renewSubscriptionWithDb(db: Db, user: User) {
+  const current = await activeSubscriptionWithDb(db, user.id);
+  if (!current) throw new HttpError(400, "Você não tem uma assinatura ativa para renovar.");
+  const isPersonal = current.plan_id === "plan-pessoal";
+  const plan = isPersonal ? null : await planByIdWithDb(db, current.plan_id);
+  if (!isPersonal && !plan) throw new HttpError(404, "Plano indisponível.");
+  const pending = await db.first(
+    "SELECT id FROM subscriptions WHERE user_id = ? AND status = 'pending_payment'",
+    user.id,
+  );
+  if (pending) throw new HttpError(409, "Já existe uma renovação ou mudança aguardando confirmação.");
+
+  // A renovação mantém o preço contratado, mesmo que o canal mude depois.
+  const priceCents = current.price_cents;
+  const discountPercent = isPersonal ? 0 : plan!.discount_percent;
+  const id = uuid();
+  const t = now();
+  const due = current.current_period_end ?? new Date(Date.now() + 30 * 86400_000).toISOString();
+  await db.run(
+    `INSERT INTO subscriptions (id, user_id, plan_id, status, change_type, previous_subscription_id, price_cents,
+      discount_percent, created_at, personal_network, personal_mode, personal_package_id, personal_addons,
+      personal_details, personal_description)
+     VALUES (?, ?, ?, 'pending_payment', 'renewal', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id,
+    user.id,
+    current.plan_id,
+    current.id,
+    priceCents,
+    discountPercent,
+    t,
+    current.personal_network ?? null,
+    current.personal_mode ?? null,
+    current.personal_package_id ?? null,
+    current.personal_addons ?? null,
+    current.personal_details ?? null,
+    current.personal_description ?? null,
+  );
+  await db.run(
+    `INSERT INTO subscription_payments (id, subscription_id, user_id, amount_cents, kind, status, due_at, created_at)
+     VALUES (?, ?, ?, ?, 'subscription', 'pending', ?, ?)`,
+    uuid(),
+    id,
+    user.id,
+    priceCents,
+    due,
+    t,
+  );
+  return {
+    ok: true,
+    subscription: await subscriptionPayloadWithDb(db, user.id),
+    message:
+      "Renovação solicitada. Sua assinatura atual continua ativa até o vencimento; a equipe confirma o pagamento para liberar o próximo período.",
+  };
+}
+
+const NETWORK_LABEL: Record<string, string> = { instagram: "Instagram", tiktok: "TikTok" };
+
+/** Responde ao pop-up de rede: escolha inicial, ou manter/trocar na renovação. */
+export async function setSubscriptionPreferenceWithDb(db: Db, user: User, body: any) {
+  const current = await activeSubscriptionWithDb(db, user.id);
+  if (!current) throw new HttpError(400, "Você não tem uma assinatura ativa.");
+  const t = now();
+  const mode = body?.mode === "keep" ? "keep" : "choose";
+  const channel = body?.channel === "tiktok" ? "tiktok" : body?.channel === "instagram" ? "instagram" : null;
+  const previousChoice = current.channel_preference ?? null;
+
+  if (mode === "keep") {
+    if (!previousChoice || current.preference_prompt !== "renewal") {
+      throw new HttpError(400, "Não há uma opção anterior para manter nesta renovação.");
+    }
+    await db.run(
+      "UPDATE subscriptions SET channel_preference_status = 'kept', preference_prompt = NULL, preference_updated_at = ? WHERE id = ?",
+      t,
+      current.id,
+    );
+    return {
+      ok: true,
+      subscription: await subscriptionPayloadWithDb(db, user.id),
+      message: `Opção mantida: ${NETWORK_LABEL[previousChoice] ?? previousChoice}.`,
+    };
+  }
+
+  if (!channel) throw new HttpError(400, "Escolha Instagram ou TikTok.");
+  let status: "chosen" | "kept" | "changed" = "chosen";
+  if (current.preference_prompt === "renewal" && previousChoice) {
+    status = channel === previousChoice ? "kept" : "changed";
+  }
+  const prev = status === "changed" ? previousChoice : current.channel_preference_prev ?? null;
+  await db.run(
+    "UPDATE subscriptions SET channel_preference = ?, channel_preference_prev = ?, channel_preference_status = ?, preference_prompt = NULL, preference_updated_at = ? WHERE id = ?",
+    channel,
+    prev,
+    status,
+    t,
+    current.id,
+  );
+  return {
+    ok: true,
+    subscription: await subscriptionPayloadWithDb(db, user.id),
+    message:
+      status === "changed"
+        ? `Opção alterada para ${NETWORK_LABEL[channel]}.`
+        : status === "kept"
+          ? `Opção mantida: ${NETWORK_LABEL[channel]}.`
+          : `Opção salva: ${NETWORK_LABEL[channel]}.`,
   };
 }
 

@@ -9,6 +9,9 @@ import { api } from "./routes-public";
 import { admin } from "./routes-admin";
 import { gamification, gamificationAdmin } from "./gamification";
 import { couponAdmin, couponUser } from "./coupons";
+import { eventos } from "./events";
+import { sorte } from "./sorte";
+import { getSiteVersion, bumpSiteVersion } from "./realtime";
 
 await seed();
 
@@ -91,10 +94,76 @@ app.use("/api/*", async (c, next) => {
 
 app.get("/api/health", (c) => c.json({ ok: true, at: new Date().toISOString() }));
 
+// Sinal leve de sincronização: o site consulta a cada 1s e, se a versão mudou,
+// re-busca o bootstrap completo.
+app.get("/api/sync", (c) => {
+  c.header("Cache-Control", "no-store");
+  return c.json({ version: getSiteVersion(), at: new Date().toISOString() });
+});
+
+// Atualização em tempo real via Server-Sent Events.
+app.get("/api/events", (c) => {
+  const encoder = new TextEncoder();
+  let last = "0";
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (chunk: string) => {
+        try {
+          controller.enqueue(encoder.encode(chunk));
+        } catch {
+          /* ignore */
+        }
+      };
+      try {
+        last = getSiteVersion();
+        send(`data: ${JSON.stringify({ version: last })}\n\n`);
+      } catch {
+        /* ignore */
+      }
+      const interval = setInterval(() => {
+        try {
+          const v = getSiteVersion();
+          if (v !== last) {
+            last = v;
+            send(`data: ${JSON.stringify({ version: v })}\n\n`);
+          } else {
+            // Sinal de vida a cada 1s: o servidor confirma que o site está em dia.
+            send(`: sync\n\n`);
+          }
+        } catch {
+          /* ignore */
+        }
+      }, 1000);
+      const signal = (c as any).req?.raw?.signal ?? (c as any).req?.signal;
+      const cleanup = () => {
+        clearInterval(interval);
+        try {
+          controller.close();
+        } catch {
+          /* ignore */
+        }
+      };
+      if (signal) {
+        if (signal.aborted) cleanup();
+        else signal.addEventListener("abort", cleanup, { once: true });
+      }
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+    },
+  });
+});
+
 app.route("/api/gamification", gamification);
 app.route("/api/admin/gamification", gamificationAdmin);
 app.route("/api/admin", couponAdmin);
 app.route("/api", couponUser);
+app.route("/api/eventos", eventos);
+app.route("/api/sorte", sorte);
 app.route("/api/admin", admin);
 app.route("/api", api);
 

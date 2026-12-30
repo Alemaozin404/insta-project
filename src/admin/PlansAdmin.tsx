@@ -28,7 +28,7 @@ export default function PlansAdmin() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="eyebrow mb-2">Assinaturas</p>
           <h1 className="font-display text-2xl font-bold tracking-tight">Planos</h1>
@@ -83,11 +83,16 @@ export default function PlansAdmin() {
                 Prazo de entrega: até {plan.deliveryHours} horas
               </p>
               <p className="mt-1 text-[0.7rem] text-mist">{plan.subscribers} assinante(s) ativo(s)</p>
+              {plan.sorteCreditsPerMonth > 0 && (
+                <p className="mt-2 text-[0.7rem] font-semibold text-vetiver-dark">
+                  {plan.sorteCreditsPerMonth} {plan.sorteCreditsPerMonth === 1 ? "giro grátis" : "giros grátis"} na Sorte por mês
+                </p>
+              )}
 
               <ul className="mt-3 space-y-1.5">
                 {plan.benefits.map((b) => (
-                  <li key={b} className="flex items-start gap-2 text-[0.75rem] text-white/70">
-                    <Icon name="check" className="mt-0.5 h-3 w-3 shrink-0 text-emerald-300" />
+                  <li key={b} className="flex items-start gap-2 text-[0.75rem] text-bark/70">
+                    <Icon name="check" className="mt-0.5 h-3 w-3 shrink-0 text-vetiver-dark" />
                     {b}
                   </li>
                 ))}
@@ -166,7 +171,7 @@ function NoPlanDeliveryCard({ initial, onSaved }: { initial: number; onSaved: ()
   const [hours, setHours] = useState(String(initial));
 
   return (
-    <div className="card flex flex-col gap-3 p-5 sm:flex-row sm:items-end sm:justify-between">
+    <div className="card flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
       <div>
         <h2 className="font-display text-base font-bold">Prazo sem plano</h2>
         <p className="mt-1 text-[0.7rem] text-mist">
@@ -225,6 +230,7 @@ function PlanEditor({
     price: centsToInput(plan?.priceCents ?? 0),
     discountPercent: String(plan?.discountPercent ?? 0),
     deliveryHours: String(plan?.deliveryHours ?? ""),
+    sorteCreditsPerMonth: String(plan?.sorteCreditsPerMonth ?? 0),
     period: plan?.period ?? "monthly",
     badge: plan?.badge ?? "",
     benefits: (plan?.benefits ?? []).join("\n"),
@@ -238,7 +244,7 @@ function PlanEditor({
       onClose={onClose}
       size="lg"
       title={plan ? `Editar ${plan.name}` : "Novo plano"}
-      description="Preço mensal, desconto no catálogo e benefícios exibidos no site."
+      description="Preço mensal, desconto no catálogo, giros grátis na Sorte e benefícios exibidos no site."
       footer={
         <div>
           <Button variant="ghost" onClick={onClose}>
@@ -251,6 +257,7 @@ function PlanEditor({
                 ...form,
                 discountPercent: Number(form.discountPercent || 0),
                 deliveryHours: form.deliveryHours.trim() === "" ? null : Number(form.deliveryHours),
+                sorteCreditsPerMonth: Number(form.sorteCreditsPerMonth || 0),
                 benefits: form.benefits.split("\n").map((b) => b.trim()).filter(Boolean),
               };
               const ok = await save("save", () =>
@@ -299,6 +306,18 @@ function PlanEditor({
             inputMode="numeric"
             value={form.deliveryHours}
             onChange={(e) => setForm({ ...form, deliveryHours: e.target.value.replace(/\D/g, "") })}
+          />
+        </Field>
+        <Field
+          label="Giros grátis na Sorte por mês"
+          htmlFor="plan-sorte-credits"
+          hint="Creditados uma vez por mês para assinantes ativos. 0 = sem giros grátis."
+        >
+          <Input
+            id="plan-sorte-credits"
+            inputMode="numeric"
+            value={form.sorteCreditsPerMonth}
+            onChange={(e) => setForm({ ...form, sorteCreditsPerMonth: e.target.value.replace(/\D/g, "") })}
           />
         </Field>
         <Field label="Selo (opcional)" htmlFor="plan-badge">

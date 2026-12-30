@@ -50,7 +50,7 @@ export default function LoadingPage() {
         .cf-load {
           position: fixed; inset: 0; z-index: 9999;
           display: flex; align-items: center; justify-content: center;
-          background: radial-gradient(120% 80% at 50% 0%, #1a0d33 0%, #090711 55%, #05030a 100%);
+          background: radial-gradient(120% 80% at 50% 0%, #ebe9e2 0%, #f4f3ef 55%, #f4f3ef 100%);
           overflow: hidden;
           color: #fff;
           font-family: "Cinzel", ui-serif, Georgia, serif;
@@ -58,9 +58,9 @@ export default function LoadingPage() {
         .cf-load::before {
           content: ""; position: absolute; inset: 0; z-index: 0;
           background:
-            radial-gradient(40rem 24rem at 15% 20%, rgba(129,46,255,0.35), transparent 60%),
-            radial-gradient(34rem 22rem at 85% 15%, rgba(241,47,155,0.32), transparent 60%),
-            radial-gradient(46rem 28rem at 50% 110%, rgba(255,123,53,0.18), transparent 65%);
+            radial-gradient(40rem 24rem at 15% 20%, rgba(90,107,79,0.35), transparent 60%),
+            radial-gradient(34rem 22rem at 85% 15%, rgba(71,87,62,0.32), transparent 60%),
+            radial-gradient(46rem 28rem at 50% 110%, rgba(138,154,114,0.18), transparent 65%);
           animation: cfBg 6s ease-in-out infinite alternate;
         }
         .cf-load::after {
@@ -73,7 +73,7 @@ export default function LoadingPage() {
           position: absolute; z-index: 2; pointer-events: none;
           width: 140vmax; height: 140vmax; top: 50%; left: 50%;
           transform: translate(-50%,-50%);
-          background: conic-gradient(from 0deg, transparent 0deg, rgba(129,46,255,0.18) 40deg, transparent 80deg, rgba(241,47,155,0.16) 180deg, transparent 220deg, rgba(255,123,53,0.12) 300deg, transparent 340deg);
+          background: conic-gradient(from 0deg, transparent 0deg, rgba(90,107,79,0.18) 40deg, transparent 80deg, rgba(71,87,62,0.16) 180deg, transparent 220deg, rgba(138,154,114,0.12) 300deg, transparent 340deg);
           filter: blur(40px);
           animation: cfSpin 12s linear infinite;
           opacity: 0.7;
@@ -93,7 +93,7 @@ export default function LoadingPage() {
         .cf-strip-right { right: 0; }
         .cf-particle {
           position: absolute; z-index: 4; border-radius: 999px;
-          background: radial-gradient(circle, rgba(255,255,255,0.9), rgba(129,46,255,0.4) 40%, transparent 70%);
+          background: radial-gradient(circle, rgba(255,255,255,0.9), rgba(90,107,79,0.4) 40%, transparent 70%);
           filter: blur(0.5px);
           animation: cfFloat var(--dur) ease-in-out var(--delay) infinite;
           opacity: 0.7;
@@ -105,10 +105,10 @@ export default function LoadingPage() {
           display: flex; gap: 0.12em; justify-content: center; flex-wrap: wrap;
           font-size: clamp(3rem, 12vw, 7.5rem); font-weight: 800;
           letter-spacing: -0.04em; line-height: 0.9;
-          background: linear-gradient(100deg, #ffffff 0%, #c9a7ff 35%, #f12f9b 70%, #ff7b35 100%);
+          background: linear-gradient(100deg, #ffffff 0%, #4a5a3e 35%, #47573e 70%, #8a9a72 100%);
           background-size: 220% 100%;
           -webkit-background-clip: text; background-clip: text; color: transparent;
-          filter: drop-shadow(0 0 40px rgba(241,47,155,0.45));
+          filter: drop-shadow(0 0 40px rgba(71,87,62,0.45));
           animation: cfGradient 4s ease-in-out infinite;
         }
         .cf-logo span {
@@ -123,11 +123,11 @@ export default function LoadingPage() {
         .cf-clapper {
           margin: 1.6rem auto 0; width: 72px; height: 72px; border-radius: 18px;
           border: 1px solid rgba(255,255,255,0.14);
-          background: linear-gradient(160deg, rgba(129,46,255,0.25), rgba(241,47,155,0.12));
+          background: linear-gradient(160deg, rgba(90,107,79,0.25), rgba(71,87,62,0.12));
           backdrop-filter: blur(10px);
           display: grid; place-items: center;
           animation: cfPulse 1.6s ease-in-out infinite;
-          box-shadow: 0 0 40px -10px rgba(241,47,155,0.7);
+          box-shadow: 0 0 40px -10px rgba(71,87,62,0.7);
         }
         .cf-clapper svg { width: 34px; height: 34px; }
         .cf-progress-wrap {
@@ -140,8 +140,8 @@ export default function LoadingPage() {
         }
         .cf-progress-fill {
           height: 100%; border-radius: 999px;
-          background: linear-gradient(90deg, #812eff, #f12f9b, #ff7b35);
-          box-shadow: 0 0 18px 1px rgba(241,47,155,0.7);
+          background: linear-gradient(90deg, #5a6b4f, #47573e, #8a9a72);
+          box-shadow: 0 0 18px 1px rgba(71,87,62,0.7);
           transition: width 0.12s linear;
           position: relative;
         }
@@ -176,8 +176,8 @@ export default function LoadingPage() {
         @keyframes cfLetter { to { opacity: 1; transform: none; } }
         @keyframes cfFade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
         @keyframes cfPulse {
-          0%,100% { transform: scale(1); box-shadow: 0 0 40px -10px rgba(241,47,155,0.7); }
-          50% { transform: scale(1.06); box-shadow: 0 0 60px -8px rgba(129,46,255,0.9); }
+          0%,100% { transform: scale(1); box-shadow: 0 0 40px -10px rgba(71,87,62,0.7); }
+          50% { transform: scale(1.06); box-shadow: 0 0 60px -8px rgba(90,107,79,0.9); }
         }
         @keyframes cfShimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
         @keyframes cfFadeOut { to { opacity: 0; } }

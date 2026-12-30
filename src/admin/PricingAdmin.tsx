@@ -87,7 +87,7 @@ export default function PricingAdmin() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="eyebrow mb-2">Financeiro</p>
           <h1 className="font-display text-2xl font-bold tracking-tight">Preços e margens</h1>
@@ -187,33 +187,33 @@ export default function PricingAdmin() {
                   <th>Margem</th>
                   <th>Premium</th>
                   <th>Alertas</th>
-                  <th className="text-right">Ação</th>
+                  <th className="tbl-actions text-right">Ação</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((row) => (
                   <tr key={row.id}>
-                    <td className="text-mist">{row.categoryName}</td>
-                    <td className="font-medium">{row.productName}</td>
-                    <td>{row.quantity.toLocaleString("pt-BR")}</td>
-                    <td>{row.promoPrice ?? row.originalPrice}</td>
-                    <td>{row.cost ?? <span className="text-flame">—</span>}</td>
-                    <td>
+                    <td data-label="Categoria" className="text-mist">{row.categoryName}</td>
+                    <td data-label="Serviço" className="font-medium">{row.productName}</td>
+                    <td data-label="Qtd.">{row.quantity.toLocaleString("pt-BR")}</td>
+                    <td data-label="Venda">{row.promoPrice ?? row.originalPrice}</td>
+                    <td data-label="Custo">{row.cost ?? <span className="text-flame">—</span>}</td>
+                    <td data-label="Margem">
                       {row.margin === null ? (
                         <span className="text-mist">—</span>
                       ) : (
-                        <span className={row.margin < data.rules.minMargin ? "text-pink" : row.margin < data.rules.targetMargin ? "text-flame" : "text-emerald-300"}>
+                        <span className={row.margin < data.rules.minMargin ? "text-pink" : row.margin < data.rules.targetMargin ? "text-flame" : "text-vetiver-dark"}>
                           {row.margin.toFixed(1)}%
                         </span>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Premium">
                       <p>{row.premiumPrice}</p>
                       <p className={`text-[0.66rem] ${(row.premiumMargin ?? 0) < data.rules.minMargin ? "text-pink" : "text-mist"}`}>
                         {row.premiumMargin === null ? "—" : `${row.premiumMargin.toFixed(1)}%`}
                       </p>
                     </td>
-                    <td>
+                    <td data-label="Alertas">
                       <div className="flex flex-wrap gap-1">
                         {row.alerts.length === 0 ? (
                           <span className="chip chip-green !px-1.5 !py-0 !text-[0.55rem]">ok</span>
@@ -226,7 +226,7 @@ export default function PricingAdmin() {
                         )}
                       </div>
                     </td>
-                    <td className="text-right">
+                    <td data-label="Ação" className="text-right">
                       <button className="btn btn-ghost btn-sm" onClick={() => setEditing(row)}>
                         Editar
                       </button>
@@ -358,10 +358,10 @@ function PriceEditor({
         </Field>
       </div>
 
-      <div className="mt-4 rounded-2xl border border-white/10 bg-black/25 p-3.5 text-xs text-mist">
+      <div className="mt-4 rounded-2xl border border-vetiver/10 bg-vetiver/5 p-3.5 text-xs text-mist">
         <p className="flex items-center justify-between">
           <span>Preço de venda</span>
-          <span className="font-semibold text-white">
+          <span className="font-semibold text-bark">
             {money(
               Math.round(
                 Number((form.promoPrice || form.originalPrice || "0").replace(/\./g, "").replace(",", ".")) * 100,
@@ -371,7 +371,7 @@ function PriceEditor({
         </p>
         <p className="mt-1 flex items-center justify-between">
           <span>Custo informado</span>
-          <span className="font-semibold text-white">{form.cost ? `R$ ${form.cost}` : "—"}</span>
+          <span className="font-semibold text-bark">{form.cost ? `R$ ${form.cost}` : "—"}</span>
         </p>
       </div>
 

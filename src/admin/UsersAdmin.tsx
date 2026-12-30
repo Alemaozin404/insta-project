@@ -49,7 +49,7 @@ export default function UsersAdmin() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="eyebrow mb-2">Pessoas</p>
           <h1 className="font-display text-2xl font-bold tracking-tight">Usuários</h1>
@@ -104,29 +104,29 @@ export default function UsersAdmin() {
                 <th>Permissão</th>
                 <th>Status</th>
                 <th>Cadastro</th>
-                <th className="text-right">Ações</th>
+                <th className="tbl-actions text-right">Ações</th>
               </tr>
             </thead>
             <tbody>
               {data.users.map((user) => (
                 <tr key={user.id}>
-                  <td>
+                  <td data-label="Nome">
                     <p className="font-medium">{user.name}</p>
                     <p className="text-[0.66rem] text-mist">{user.email}</p>
                   </td>
-                  <td className="text-mist">{user.instagram ? `@${user.instagram}` : "—"}</td>
-                  <td className="text-mist">{user.instagramFollowers === null || user.instagramFollowers === undefined ? "—" : user.instagramFollowers.toLocaleString("pt-BR")}</td>
-                  <td>{user.plan ? <Chip tone="chip-violet">{user.plan}</Chip> : <span className="text-mist">—</span>}</td>
-                  <td>{user.orders}</td>
-                  <td>{(user.totalSpent / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</td>
-                  <td className="capitalize text-mist">{user.role}</td>
-                  <td>
+                  <td data-label="Instagram" className="text-mist">{user.instagram ? `@${user.instagram}` : "—"}</td>
+                  <td data-label="Seguidores" className="text-mist">{user.instagramFollowers === null || user.instagramFollowers === undefined ? "—" : user.instagramFollowers.toLocaleString("pt-BR")}</td>
+                  <td data-label="Plano">{user.plan ? <Chip tone="chip-violet">{user.plan}</Chip> : <span className="text-mist">—</span>}</td>
+                  <td data-label="Pedidos">{user.orders}</td>
+                  <td data-label="Total gasto">{(user.totalSpent / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</td>
+                  <td data-label="Permissão" className="capitalize text-mist">{user.role}</td>
+                  <td data-label="Status">
                     <Chip tone={user.status === "active" ? "chip-green" : "chip-pink"}>
                       {user.status === "active" ? "ativo" : "bloqueado"}
                     </Chip>
                   </td>
-                  <td className="text-[0.7rem] text-mist">{dateBR(user.createdAt)}</td>
-                  <td className="text-right">
+                  <td data-label="Cadastro" className="text-[0.7rem] text-mist">{dateBR(user.createdAt)}</td>
+                  <td data-label="Ações" className="text-right">
                     <button className="btn btn-ghost btn-sm" onClick={() => setSelected(user.id)}>
                       Abrir
                     </button>
@@ -354,13 +354,13 @@ function UserDetailModal({
                   <tbody>
                     {data.orders.map((o) => (
                       <tr key={o.code}>
-                        <td className="font-semibold">#{o.code}</td>
-                        <td>
+                        <td data-label="Código" className="font-semibold">#{o.code}</td>
+                        <td data-label="Status">
                           <Chip tone={STATUS_TONE[o.status]}>{o.status}</Chip>
                         </td>
-                        <td>{(o.total_cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</td>
-                        <td className="text-mist">@{o.instagram}</td>
-                        <td className="text-[0.7rem] text-mist">{dateTimeBR(o.created_at)}</td>
+                        <td data-label="Total">{(o.total_cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</td>
+                        <td data-label="Instagram" className="text-mist">@{o.instagram}</td>
+                        <td data-label="Data" className="text-[0.7rem] text-mist">{dateTimeBR(o.created_at)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -377,7 +377,7 @@ function UserDetailModal({
               ) : (
                 <ul className="space-y-1.5">
                   {data.subscriptions.map((s) => (
-                    <li key={s.id} className="flex items-center justify-between rounded-lg border border-white/8 px-2.5 py-1.5 text-[0.72rem]">
+                    <li key={s.id} className="flex items-center justify-between rounded-lg border border-vetiver/8 px-2.5 py-1.5 text-[0.72rem]">
                       <span>{s.plan_name}</span>
                       <Chip tone={STATUS_TONE[s.status]}>{s.status}</Chip>
                     </li>
@@ -392,7 +392,7 @@ function UserDetailModal({
               ) : (
                 <ul className="space-y-1.5">
                   {data.coupons.map((c, i) => (
-                    <li key={`${c.code}-${i}`} className="flex items-center justify-between rounded-lg border border-white/8 px-2.5 py-1.5 text-[0.72rem]">
+                    <li key={`${c.code}-${i}`} className="flex items-center justify-between rounded-lg border border-vetiver/8 px-2.5 py-1.5 text-[0.72rem]">
                       <span className="font-semibold tracking-wide">{c.code}</span>
                       <span className="text-mist">
                         −{(c.discount_cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
@@ -405,8 +405,8 @@ function UserDetailModal({
           </div>
 
           <div className="rounded-2xl border border-flame/25 bg-flame/8 p-3.5">
-            <p className="text-[0.72rem] font-semibold text-[#ffe0c9]">Redefinição de senha</p>
-            <p className="mt-1 text-[0.68rem] leading-relaxed text-[#ffe0c9]/85">
+            <p className="text-[0.72rem] font-semibold text-[#59431c]">Redefinição de senha</p>
+            <p className="mt-1 text-[0.68rem] leading-relaxed text-[#59431c]/85">
               O link não aparece na tela de recuperação nem na resposta pública. Gere aqui e entregue por um canal
               seguro: expira em 1 hora e só pode ser usado uma vez.
             </p>
@@ -422,7 +422,7 @@ function UserDetailModal({
               {resetLink && <CopyButton value={`${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, "")}${resetLink}`} label="Copiar link" />}
             </div>
             {resetLink && (
-              <p className="mt-2 break-all rounded-lg bg-black/30 px-2.5 py-2 text-[0.66rem] text-white/75">
+              <p className="mt-2 break-all rounded-lg bg-vetiver/6 px-2.5 py-2 text-[0.66rem] text-bark/75">
                 {resetLink}
               </p>
             )}
@@ -446,7 +446,7 @@ function UserDetailModal({
               <ul className="max-h-40 space-y-1 overflow-auto text-[0.68rem] text-mist">
                 {data.logs.map((l) => (
                   <li key={l.id} className="flex justify-between gap-3">
-                    <span className="text-white/70">{l.action}</span>
+                    <span className="text-bark/70">{l.action}</span>
                     <span>{dateTimeBR(l.created_at)}</span>
                   </li>
                 ))}

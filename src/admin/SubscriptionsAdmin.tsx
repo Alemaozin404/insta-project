@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { dateBR, STATUS_LABELS, STATUS_TONE, API_BASE } from "@/lib/api";
+import { dateBR, dateTimeBR, STATUS_LABELS, STATUS_TONE, API_BASE } from "@/lib/api";
 import { Icon } from "@/components/icons";
 import { Button, Chip, Modal } from "@/components/ui";
 import { AdminError, AdminLoading, ConfirmAction, useAdminData, useSaver } from "./shared";
@@ -29,8 +29,51 @@ type SubRow = {
   periodEnd: string | null;
   cancelledAt: string | null;
   createdAt: string;
+  channelPreference: "instagram" | "tiktok" | null;
+  channelPreferenceStatus: string | null;
+  channelPreferencePrev: "instagram" | "tiktok" | null;
+  preferencePrompt: string | null;
+  preferenceUpdatedAt: string | null;
+  personal?: {
+    network: string;
+    mode: string | null;
+    packageId: string | null;
+    addons: string[];
+    description: string;
+  } | null;
   payments: Payment[];
 };
+
+const networkName = (value: string | null | undefined) =>
+  value === "tiktok" ? "TikTok" : value === "instagram" ? "Instagram" : "—";
+
+/** Descrição da rede escolhida pelo assinante, como aparece no admin. */
+function preferenceInfo(sub: SubRow) {
+  if (sub.preferencePrompt === "initial") {
+    return { text: "Aguardando o cliente escolher no pop-up", tone: "chip-flame" };
+  }
+  if (sub.preferencePrompt === "renewal") {
+    return {
+      text: `${networkName(sub.channelPreference)} · aguardando o cliente manter ou trocar na renovação`,
+      tone: "chip-flame",
+    };
+  }
+  if (!sub.channelPreference) return { text: "—", tone: "chip-muted" };
+  if (sub.channelPreferenceStatus === "kept") {
+    return { text: `Mantido: ${networkName(sub.channelPreference)}`, tone: "chip-green" };
+  }
+  if (sub.channelPreferenceStatus === "changed") {
+    return {
+      text: `Alterado para ${networkName(sub.channelPreference)}${
+        sub.channelPreferencePrev ? ` (antes ${networkName(sub.channelPreferencePrev)})` : ""
+      }`,
+      tone: "chip-violet",
+    };
+  }
+  return { text: `Escolhido: ${networkName(sub.channelPreference)}`, tone: "chip-green" };
+}
+
+const changeTypeLabel = (value: string) => (value === "renewal" ? "renovação" : value);
 
 const FILTERS = [
   ["", "Todas"],
@@ -64,7 +107,7 @@ export default function SubscriptionsAdmin() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="eyebrow mb-2">Assinaturas</p>
           <h1 className="font-display text-2xl font-bold tracking-tight">Controle de assinaturas</h1>
@@ -102,12 +145,13 @@ export default function SubscriptionsAdmin() {
               <tr>
                 <th>Cliente</th>
                 <th>Plano</th>
+                <th>Rede escolhida</th>
                 <th>Benefícios</th>
                 <th>Tipo</th>
                 <th>Status</th>
                 <th>Período</th>
                 <th>Pagamentos</th>
-                <th className="text-right">Ações</th>
+                <th className="tbl-actions text-right">Ações</th>
               </tr>
             </thead>
             <tbody>
@@ -115,22 +159,22 @@ export default function SubscriptionsAdmin() {
                 const pending = sub.payments.filter((p) => p.status === "pending");
                 return (
                   <tr key={sub.id}>
-                    <td>
+                    <td data-label="Cliente">
                       <p className="font-medium">{sub.userName}</p>
                       <p className="text-[0.66rem] text-mist">{sub.email}</p>
                     </td>
-                    <td>
+                    <td data-label="Plano">
                       <p className="font-medium">{sub.planName}</p>
                       <p className="text-[0.66rem] text-mist">{sub.price}/mês</p>
                     </td>
-                    <td>
+                    <td data-label="Rede escolhida">
                       {sub.benefits.length === 0 ? (
                         <span className="text-[0.7rem] text-mist">—</span>
                       ) : (
                         <ul className="max-w-[17rem] space-y-0.5">
                           {sub.benefits.slice(0, 3).map((b) => (
-                            <li key={b} className="flex items-start gap-1 text-[0.66rem] leading-snug text-white/75">
-                              <Icon name="check" className="mt-0.5 h-2.5 w-2.5 shrink-0 text-[#5ee7b0]" strokeWidth={2.5} />
+                            <li key={b} className="flex items-start gap-1 text-[0.66rem] leading-snug text-bark/75">
+                              <Icon name="check" className="mt-0.5 h-2.5 w-2.5 shrink-0 text-[#2f6b4f]" strokeWidth={2.5} />
                               {b}
                             </li>
                           ))}
@@ -140,14 +184,27 @@ export default function SubscriptionsAdmin() {
                         </ul>
                       )}
                     </td>
-                    <td className="capitalize text-mist">{sub.changeType}</td>
-                    <td>
+                    <td data-label="Benefícios">
+                      {(() => {
+                        const pref = preferenceInfo(sub);
+                        return (
+                          <>
+                            <span className={`chip ${pref.tone} whitespace-normal !text-[0.6rem]`}>{pref.text}</span>
+                            {sub.preferenceUpdatedAt && (
+                              <p className="mt-1 text-[0.6rem] text-mist">{dateBR(sub.preferenceUpdatedAt)}</p>
+                            )}
+                          </>
+                        );
+                      })()}
+                    </td>
+                    <td data-label="Tipo" className="capitalize text-mist">{changeTypeLabel(sub.changeType)}</td>
+                    <td data-label="Status">
                       <Chip tone={STATUS_TONE[sub.status]}>{STATUS_LABELS[sub.status] ?? sub.status}</Chip>
                     </td>
-                    <td className="text-[0.7rem] text-mist">
+                    <td data-label="Período" className="text-[0.7rem] text-mist">
                       {dateBR(sub.periodStart)} → {dateBR(sub.periodEnd)}
                     </td>
-                    <td>
+                    <td data-label="Pagamentos">
                       {pending.length === 0 ? (
                         <span className="text-[0.7rem] text-mist">—</span>
                       ) : (
@@ -166,7 +223,7 @@ export default function SubscriptionsAdmin() {
                         </div>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Ações">
                       <div className="flex justify-end gap-1.5">
                         <button className="btn btn-ghost btn-sm" onClick={() => setDetail(sub)}>
                           Detalhes
@@ -223,7 +280,7 @@ export default function SubscriptionsAdmin() {
               </p>
               <p className="flex justify-between gap-3">
                 <span className="text-mist">Tipo</span>
-                <span className="capitalize">{detail.changeType}</span>
+                <span className="capitalize">{changeTypeLabel(detail.changeType)}</span>
               </p>
               <p className="flex justify-between gap-3">
                 <span className="text-mist">Início</span>
@@ -234,7 +291,41 @@ export default function SubscriptionsAdmin() {
                 <span>{dateBR(detail.periodEnd)}</span>
               </p>
             </div>
-            <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
+            <div className="rounded-2xl border border-vetiver/10 bg-vetiver/5 p-4">
+              <p className="mb-2 text-[0.7rem] font-semibold uppercase tracking-wider text-mist">
+                Rede de recebimento (escolha do cliente)
+              </p>
+              {(() => {
+                const pref = preferenceInfo(detail);
+                return (
+                  <>
+                    <span className={`chip ${pref.tone} whitespace-normal`}>{pref.text}</span>
+                    {detail.preferencePrompt === "renewal" && detail.channelPreferencePrev && (
+                      <p className="mt-2 text-[0.68rem] text-mist">
+                        Opção anterior: {networkName(detail.channelPreferencePrev)} — o cliente vai escolher manter ou
+                        trocar no próximo acesso.
+                      </p>
+                    )}
+                    {detail.preferenceUpdatedAt && (
+                      <p className="mt-2 text-[0.66rem] text-mist">
+                        Respondido em {dateTimeBR(detail.preferenceUpdatedAt)}
+                      </p>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+            {detail.personal && (
+              <div className="rounded-2xl border border-pink/25 bg-pink/5 p-4">
+                <p className="mb-2 text-[0.7rem] font-semibold uppercase tracking-wider text-mist">
+                  Descrição do Plano Pessoal
+                </p>
+                <pre className="whitespace-pre-line font-sans text-[0.8rem] leading-relaxed text-bark/85">
+                  {detail.personal.description}
+                </pre>
+              </div>
+            )}
+            <div className="rounded-2xl border border-vetiver/10 bg-vetiver/5 p-4">
               <p className="mb-2 text-[0.7rem] font-semibold uppercase tracking-wider text-mist">
                 Benefícios do plano
               </p>
@@ -247,8 +338,8 @@ export default function SubscriptionsAdmin() {
               ) : (
                 <ul className="space-y-1.5">
                   {detail.benefits.map((b) => (
-                    <li key={b} className="flex items-start gap-2 text-xs text-white/80">
-                      <Icon name="check" className="mt-0.5 h-3 w-3 shrink-0 text-[#5ee7b0]" strokeWidth={2.5} />
+                    <li key={b} className="flex items-start gap-2 text-xs text-bark/80">
+                      <Icon name="check" className="mt-0.5 h-3 w-3 shrink-0 text-[#2f6b4f]" strokeWidth={2.5} />
                       {b}
                     </li>
                   ))}
@@ -267,7 +358,7 @@ export default function SubscriptionsAdmin() {
               ) : (
                 <ul className="space-y-2">
                   {detail.payments.map((p) => (
-                    <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/8 bg-black/20 px-3 py-2 text-xs">
+                    <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vetiver/8 bg-vetiver/5 px-3 py-2 text-xs">
                       <span>
                         <span className="font-semibold">{p.amount}</span>
                         <span className="ml-2 capitalize text-mist">{p.kind.replace(/_/g, " ")}</span>

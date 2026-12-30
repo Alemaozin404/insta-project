@@ -30,7 +30,7 @@ export function Button({
     ghost: "btn-ghost",
     soft: "btn-soft",
     danger: "btn-danger",
-    link: "bg-transparent text-white/80 hover:text-white px-0",
+    link: "bg-transparent text-bark/80 hover:text-bark px-0",
   };
   const sizes: Record<string, string> = { sm: "btn-sm", md: "", lg: "btn-lg" };
   return (
@@ -135,6 +135,7 @@ export function Modal({
   children,
   footer,
   size = "md",
+  hideClose = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -143,6 +144,7 @@ export function Modal({
   children: ReactNode;
   footer?: ReactNode;
   size?: "sm" | "md" | "lg" | "xl";
+  hideClose?: boolean;
 }) {
   const [visible, setVisible] = useState(open);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -161,7 +163,7 @@ export function Modal({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !hideClose) onClose();
     };
     document.addEventListener("keydown", onKey);
     const { body } = document;
@@ -175,7 +177,7 @@ export function Modal({
       body.style.overflow = prevOverflow;
       body.style.paddingRight = prevPadding;
     };
-  }, [open, onClose]);
+  }, [open, onClose, hideClose]);
 
   useEffect(() => {
     if (open) panelRef.current?.focus({ preventScroll: true });
@@ -211,14 +213,16 @@ export function Modal({
                 </p>
               )}
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="shrink-0 rounded-full border border-white/10 bg-white/5 p-2 text-white/70 transition hover:bg-white/10 hover:text-white"
-              aria-label="Fechar"
-            >
-              <Icon name="close" className="h-4 w-4" />
-            </button>
+            {!hideClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="shrink-0 rounded-full border border-vetiver/10 bg-vetiver/5 p-2 text-bark/70 transition hover:bg-vetiver/10 hover:text-bark"
+                aria-label="Fechar"
+              >
+                <Icon name="close" className="h-4 w-4" />
+              </button>
+            )}
           </div>
         )}
         <div className="modal-body">{children}</div>
@@ -259,8 +263,8 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/12 bg-white/[0.02] px-6 py-14 text-center">
-      <div className="mb-3 rounded-2xl border border-white/10 bg-white/5 p-3 text-white/60">
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-vetiver/12 bg-vetiver/[0.02] px-6 py-14 text-center">
+      <div className="mb-3 rounded-2xl border border-vetiver/10 bg-vetiver/5 p-3 text-bark/60">
         <Icon name={icon} className="h-6 w-6" />
       </div>
       <h4 className="font-display text-base font-semibold">{title}</h4>
@@ -329,10 +333,10 @@ export function Alert({
   className?: string;
 }) {
   const tones = {
-    info: "border-violet/30 bg-violet/10 text-[#e3d5ff]",
-    warning: "border-flame/35 bg-flame/10 text-[#ffe3cd]",
-    success: "border-emerald-400/30 bg-emerald-400/10 text-[#c6f7e2]",
-    danger: "border-pink/35 bg-pink/10 text-[#ffd6ea]",
+    info: "border-violet/30 bg-violet/10 text-[#3f4d39]",
+    warning: "border-flame/35 bg-flame/10 text-[#59431c]",
+    success: "border-vetiver/30 bg-vetiver/10 text-[#2f6b4f]",
+    danger: "border-pink/35 bg-pink/10 text-[#3f4d39]",
   };
   const icons = { info: "info", warning: "warning", success: "checkCircle", danger: "warning" };
   return (

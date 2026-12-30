@@ -315,7 +315,7 @@ export default function GamificationAdmin() {
         </div>
         <div className="mt-3 flex flex-wrap gap-3">
           {(["explore", "order", "subscription", "profile"] as const).map((key) => (
-            <label key={key} className="flex items-center gap-2 text-xs text-white/80">
+            <label key={key} className="flex items-center gap-2 text-xs text-bark/80">
               <input
                 type="checkbox"
                 checked={activities[key] !== false}
@@ -325,7 +325,7 @@ export default function GamificationAdmin() {
             </label>
           ))}
         </div>
-        <label className="mt-3 flex items-center gap-2 text-xs text-white/80">
+        <label className="mt-3 flex items-center gap-2 text-xs text-bark/80">
           <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
           Gamificação ativa para todos os usuários
         </label>
@@ -364,7 +364,7 @@ export default function GamificationAdmin() {
         ) : (
           <div className="space-y-2">
             {data.audit.map((row, index) => (
-              <div key={`${row.createdAt}-${index}`} className="flex flex-col gap-1 rounded-xl border border-white/10 bg-white/[0.02] p-3 sm:flex-row sm:items-center">
+              <div key={`${row.createdAt}-${index}`} className="flex flex-col gap-1 rounded-xl border border-vetiver/10 bg-vetiver/[0.02] p-3 sm:flex-row sm:items-center">
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-medium">{row.action}</p>
                   <p className="truncate text-[0.66rem] text-mist">{row.actor ?? "—"} · {row.entityId ?? "—"}</p>
@@ -379,7 +379,7 @@ export default function GamificationAdmin() {
       <AdminSection title="Desafios" description="Expiração e renovação controladas pelo servidor; metas ligadas a atividades reais.">
         <div className="space-y-2">
           {data.challenges.map((item) => (
-            <div key={item.id} className="flex flex-col gap-2 rounded-xl border border-white/10 bg-white/[0.02] p-3 sm:flex-row sm:items-center">
+            <div key={item.id} className="flex flex-col gap-2 rounded-xl border border-vetiver/10 bg-vetiver/[0.02] p-3 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold">
                   {item.title} <span className="ml-1 text-[0.62rem] uppercase tracking-wider text-mist">{item.kind}</span>
@@ -422,8 +422,8 @@ export default function GamificationAdmin() {
           {data.challenges.length === 0 && <p className="text-xs text-mist">Nenhum desafio criado.</p>}
         </div>
 
-        <div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-3">
-          <p className="mb-2 text-[0.68rem] font-semibold uppercase tracking-wider text-white/60">Novo desafio</p>
+        <div className="mt-4 rounded-xl border border-vetiver/10 bg-vetiver/5 p-3">
+          <p className="mb-2 text-[0.68rem] font-semibold uppercase tracking-wider text-bark/60">Novo desafio</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Título" htmlFor="umee-ch-title">
               <Input id="umee-ch-title" value={challenge.title} onChange={(e) => setChallenge({ ...challenge, title: e.target.value })} maxLength={80} />
@@ -496,20 +496,20 @@ export default function GamificationAdmin() {
       <AdminSection title="Conquistas" description="Definições embutidas e conquistas personalizadas adicionadas pela administração.">
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {data.achievements.map((item) => (
-            <div key={item.id} className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+            <div key={item.id} className="rounded-xl border border-vetiver/10 bg-vetiver/[0.02] p-3">
               <p className="text-xs font-semibold">
                 {item.title} {item.hidden ? <span className="ml-1 text-[0.6rem] text-mist">oculta</span> : null}
               </p>
               <p className="mt-0.5 text-[0.66rem] leading-relaxed text-mist">{item.description}</p>
-              <p className="mt-1 text-[0.62rem] uppercase tracking-wider text-white/35">
+              <p className="mt-1 text-[0.62rem] uppercase tracking-wider text-bark/35">
                 {item.target} × {item.metric} · +{item.xp} XP · {item.unlockedBy} usuário(s)
               </p>
             </div>
           ))}
         </div>
 
-        <div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-3">
-          <p className="mb-2 text-[0.68rem] font-semibold uppercase tracking-wider text-white/60">Nova conquista personalizada</p>
+        <div className="mt-4 rounded-xl border border-vetiver/10 bg-vetiver/5 p-3">
+          <p className="mb-2 text-[0.68rem] font-semibold uppercase tracking-wider text-bark/60">Nova conquista personalizada</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Identificador" htmlFor="umee-ac-id" hint="letras, números e hífen">
               <Input id="umee-ac-id" value={achievement.id} onChange={(e) => setAchievement({ ...achievement, id: e.target.value })} maxLength={40} />
@@ -540,7 +540,7 @@ export default function GamificationAdmin() {
               <Input id="umee-ac-xp" type="number" min={0} max={200} value={achievement.xp} onChange={(e) => setAchievement({ ...achievement, xp: Number(e.target.value) || 0 })} />
             </Field>
           </div>
-          <label className="mt-2 flex items-center gap-2 text-[0.7rem] text-white/75">
+          <label className="mt-2 flex items-center gap-2 text-[0.7rem] text-bark/75">
             <input type="checkbox" checked={achievement.hidden} onChange={(e) => setAchievement({ ...achievement, hidden: e.target.checked })} />
             Conquista oculta até desbloquear
           </label>
@@ -566,7 +566,7 @@ export default function GamificationAdmin() {
         {data.recent.length === 0 ? (
           <p className="text-xs text-mist">Nenhum evento registrado ainda.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="tbl-plain overflow-x-auto">
             <table className="w-full min-w-[560px] text-left text-[0.72rem]">
               <thead className="text-[0.6rem] uppercase tracking-wider text-mist">
                 <tr>
@@ -579,13 +579,13 @@ export default function GamificationAdmin() {
               <tbody className="divide-y divide-white/8">
                 {data.recent.map((event, index) => (
                   <tr key={`${event.createdAt}-${index}`}>
-                    <td className="py-2 pr-3">
+                    <td data-label="Usuário" className="py-2 pr-3">
                       <span className="block truncate">{event.user}</span>
                       <span className="block truncate text-[0.62rem] text-mist">{event.email}</span>
                     </td>
-                    <td className="py-2 pr-3 text-mist">{event.detail}</td>
-                    <td className="py-2 pr-3">+{event.points}</td>
-                    <td className="py-2 text-mist">{new Date(event.createdAt).toLocaleString("pt-BR")}</td>
+                    <td data-label="Evento" className="py-2 pr-3 text-mist">{event.detail}</td>
+                    <td data-label="XP" className="py-2 pr-3">+{event.points}</td>
+                    <td data-label="Quando" className="py-2 text-mist">{new Date(event.createdAt).toLocaleString("pt-BR")}</td>
                   </tr>
                 ))}
               </tbody>

@@ -104,12 +104,12 @@ export function UmeeCoupons() {
                   <span className={`chip ${RARITY_CLASS[coupon.rarity] ?? "chip-muted"}`}>{coupon.rarity}</span>
                 )}
                 {coupon.requiresApproval && <span className="chip chip-flame">aprovação</span>}
-                <span className="ml-auto text-[0.62rem] uppercase tracking-wider text-white/35">
+                <span className="ml-auto text-[0.62rem] uppercase tracking-wider text-bark/35">
                   {coupon.type === "percent" ? "percentual" : "valor fixo"}
                 </span>
               </div>
               <p className="mt-2 font-display text-sm font-bold">{coupon.name}</p>
-              <p className="text-xs text-white/85">{benefitLabel(coupon)}</p>
+              <p className="text-xs text-bark/85">{benefitLabel(coupon)}</p>
               {coupon.description && <p className="mt-1 text-[0.7rem] leading-relaxed text-mist">{coupon.description}</p>}
 
               <div className="mt-3 rounded-xl border border-dashed border-violet/40 bg-violet/10 px-3 py-2 text-center">
@@ -139,8 +139,8 @@ export function UmeeCoupons() {
 
       {data?.history && data.history.length > 0 && (
         <div className="mt-4">
-          <p className="mb-2 text-[0.62rem] uppercase tracking-wider text-white/45">Histórico de resgates</p>
-          <ul className="divide-y divide-white/8 rounded-2xl border border-white/10 bg-white/[0.02]">
+          <p className="mb-2 text-[0.62rem] uppercase tracking-wider text-bark/45">Histórico de resgates</p>
+          <ul className="divide-y divide-white/8 rounded-2xl border border-vetiver/10 bg-vetiver/[0.02]">
             {data.history.map((entry, index) => (
               <li key={`${entry.at}-${index}`} className="flex items-center gap-3 px-4 py-2.5">
                 <div className="min-w-0 flex-1">

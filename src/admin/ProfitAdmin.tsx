@@ -71,7 +71,7 @@ export default function ProfitAdmin() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="eyebrow mb-2">Financeiro</p>
           <h1 className="font-display text-2xl font-bold tracking-tight">Lucro do mês</h1>
@@ -108,12 +108,12 @@ export default function ProfitAdmin() {
           <div className="grid gap-3 lg:grid-cols-[1.3fr_1fr]">
             <div className="card relative overflow-hidden p-5 sm:p-6">
               <span
-                className="pointer-events-none absolute -right-10 -top-16 h-48 w-48 rounded-full bg-gradient-to-br from-emerald-400/25 to-emerald-400/5 blur-2xl"
+                className="pointer-events-none absolute -right-10 -top-16 h-48 w-48 rounded-full bg-gradient-to-br from-vetiver/25 to-vetiver/5 blur-2xl"
                 aria-hidden="true"
               />
               <div className="relative">
                 <p className="text-[0.68rem] font-semibold uppercase tracking-[0.16em] text-mist">Total de lucro</p>
-                <p className="mt-2 font-display text-4xl font-bold tracking-tight text-emerald-300 tabular-nums">
+                <p className="mt-2 font-display text-4xl font-bold tracking-tight text-vetiver-dark tabular-nums">
                   {money(data.profitCents)}
                 </p>
                 <p className="mt-1.5 text-xs text-mist">
@@ -187,59 +187,59 @@ export default function ProfitAdmin() {
                 </thead>
                 <tbody>
                   <tr>
-                    <td>
+                    <td data-label="Item">
                       Pedidos pagos e concluídos
                       <p className="text-[0.66rem] text-mist">{data.sales.ordersCount} pedidos</p>
                     </td>
-                    <td className="text-right font-medium">{money(data.sales.ordersCents)}</td>
+                    <td data-label="Valor" className="text-right font-medium">{money(data.sales.ordersCents)}</td>
                   </tr>
                   <tr>
-                    <td>
+                    <td data-label="Item">
                       Assinaturas confirmadas
                       <p className="text-[0.66rem] text-mist">{data.sales.subscriptionsCount} pagamentos</p>
                     </td>
-                    <td className="text-right font-medium">{money(data.sales.subscriptionsCents)}</td>
+                    <td data-label="Valor" className="text-right font-medium">{money(data.sales.subscriptionsCents)}</td>
                   </tr>
                   <tr>
-                    <td className="font-semibold">Total em vendas</td>
-                    <td className="text-right font-semibold">{money(data.sales.totalCents)}</td>
+                    <td data-label="Item" className="font-semibold">Total em vendas</td>
+                    <td data-label="Valor" className="text-right font-semibold">{money(data.sales.totalCents)}</td>
                   </tr>
                   <tr>
-                    <td>(-) Colaboradores</td>
-                    <td className="text-right text-pink">{money(data.deductions.collaboratorsCents)}</td>
+                    <td data-label="Item">(-) Colaboradores</td>
+                    <td data-label="Valor" className="text-right text-pink">{money(data.deductions.collaboratorsCents)}</td>
                   </tr>
                   <tr>
-                    <td>
+                    <td data-label="Item">
                       (-) Distribuidor (pago na compra)
                       <p className="text-[0.66rem] text-mist">Descontado na hora de enviar o pedido</p>
                     </td>
-                    <td className="text-right text-pink">{money(data.deductions.distributorCents)}</td>
+                    <td data-label="Valor" className="text-right text-pink">{money(data.deductions.distributorCents)}</td>
                   </tr>
                   <tr>
-                    <td>
+                    <td data-label="Item">
                       (-) Reserva para mais vendas
                       <p className="text-[0.66rem] text-mist">{data.deductions.reservePercent}% do total em vendas</p>
                     </td>
-                    <td className="text-right text-pink">{money(data.deductions.reserveCents)}</td>
+                    <td data-label="Valor" className="text-right text-pink">{money(data.deductions.reserveCents)}</td>
                   </tr>
                   <tr>
-                    <td className="font-semibold">Total de custos</td>
-                    <td className="text-right font-semibold text-pink">{money(data.costsCents)}</td>
+                    <td data-label="Item" className="font-semibold">Total de custos</td>
+                    <td data-label="Valor" className="text-right font-semibold text-pink">{money(data.costsCents)}</td>
                   </tr>
                   <tr>
-                    <td className="font-semibold">Total de lucro</td>
-                    <td className="text-right font-display text-base font-bold text-emerald-300">
+                    <td data-label="Item" className="font-semibold">Total de lucro</td>
+                    <td data-label="Valor" className="text-right font-display text-base font-bold text-vetiver-dark">
                       {money(data.profitCents)}
                     </td>
                   </tr>
                   <tr>
-                    <td>
+                    <td data-label="Item">
                       Impostos já incluídos no lucro
                       <p className="text-[0.66rem] text-mist">
                         {data.deductions.taxesPercent}% do valor pago nos pedidos. Não é descontado.
                       </p>
                     </td>
-                    <td className="text-right text-emerald-300">{money(data.deductions.taxesCents)}</td>
+                    <td data-label="Valor" className="text-right text-vetiver-dark">{money(data.deductions.taxesCents)}</td>
                   </tr>
                 </tbody>
               </table>
@@ -266,10 +266,10 @@ export default function ProfitAdmin() {
                   <tbody>
                     {data.collaborators.map((row) => (
                       <tr key={row.name}>
-                        <td className="font-medium">{row.name}</td>
-                        <td>{row.orders}</td>
-                        <td>{money(row.salesCents)}</td>
-                        <td className="text-right font-semibold">{money(row.commissionCents)}</td>
+                        <td data-label="Colaborador" className="font-medium">{row.name}</td>
+                        <td data-label="Pedidos">{row.orders}</td>
+                        <td data-label="Vendas com cupom">{money(row.salesCents)}</td>
+                        <td data-label="Comissão" className="text-right font-semibold">{money(row.commissionCents)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -310,13 +310,13 @@ export default function ProfitAdmin() {
               </Button>
             </div>
             {data.deductions.distributorEstimatedCents > 0 && (
-              <p className="mt-4 rounded-xl border border-white/8 bg-black/25 p-3 text-[0.72rem] leading-relaxed text-mist">
+              <p className="mt-4 rounded-xl border border-vetiver/8 bg-vetiver/5 p-3 text-[0.72rem] leading-relaxed text-mist">
                 {money(data.deductions.distributorEstimatedCents)} do distribuidor vêm de pedidos antigos, com custo
                 estimado pelo custo do catálogo de hoje. O custo real da compra só é guardado nos pedidos novos.
               </p>
             )}
             {data.deductions.distributorMissingItems > 0 && (
-              <p className="mt-4 rounded-xl border border-white/8 bg-black/25 p-3 text-[0.72rem] leading-relaxed text-mist">
+              <p className="mt-4 rounded-xl border border-vetiver/8 bg-vetiver/5 p-3 text-[0.72rem] leading-relaxed text-mist">
                 {data.deductions.distributorMissingItems} itens do mês foram salvos sem custo do distribuidor. Esses
                 itens entraram com custo zero. O custo é guardado no pedido, então mudar o catálogo não altera meses
                 anteriores.

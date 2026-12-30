@@ -39,7 +39,7 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="eyebrow mb-2">Painel</p>
           <h1 className="font-display text-2xl font-bold tracking-tight">Visão geral</h1>
@@ -99,7 +99,7 @@ export default function Dashboard() {
               icon="heart"
               tone="pink"
             />
-            <Link to="/admin/colaboradores" className="card flex items-center justify-between p-4 transition hover:bg-white/5">
+            <Link to="/admin/colaboradores" className="card flex items-center justify-between p-4 transition hover:bg-vetiver/5">
               <div>
                 <p className="text-[0.66rem] font-semibold uppercase tracking-[0.1em] text-mist">Colaboradores</p>
                 <p className="mt-3 font-display text-sm font-bold">Ver totais por cupom</p>
@@ -117,7 +117,11 @@ export default function Dashboard() {
                 </div>
                 <span className="chip chip-violet">R$</span>
               </div>
-              <Bars data={data.revenueDaily.map((d) => ({ label: d.day, value: d.value }))} labelFormat={(v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} />
+              {data.revenueDaily.every((d) => !Number(d.value)) ? (
+                <p className="py-8 text-center text-xs text-mist">Sem dados no período.</p>
+              ) : (
+                <Bars data={data.revenueDaily.map((d) => ({ label: d.day, value: d.value }))} labelFormat={(v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} />
+              )}
             </div>
 
             <div className="card p-5">
@@ -128,7 +132,11 @@ export default function Dashboard() {
                 </div>
                 <span className="chip chip-green">R$</span>
               </div>
-              <Bars data={data.subscriptionDaily.map((d) => ({ label: d.day, value: d.value }))} tone="from-emerald-400 to-emerald-300" labelFormat={(v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} />
+              {data.subscriptionDaily.every((d) => !Number(d.value)) ? (
+                <p className="py-8 text-center text-xs text-mist">Sem dados no período.</p>
+              ) : (
+                <Bars data={data.subscriptionDaily.map((d) => ({ label: d.day, value: d.value }))} tone="from-vetiver to-vetiver" labelFormat={(v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} />
+              )}
             </div>
 
             <div className="card p-5">
@@ -153,7 +161,7 @@ export default function Dashboard() {
                     return (
                       <li key={m.month} className="flex items-center gap-3">
                         <span className="w-16 shrink-0 text-[0.7rem] text-mist">{m.month}</span>
-                        <span className="h-2 flex-1 overflow-hidden rounded-full bg-white/6">
+                        <span className="h-2 flex-1 overflow-hidden rounded-full bg-vetiver/6">
                           <span
                             className="block h-full rounded-full bg-gradient-to-r from-violet to-pink"
                             style={{ width: `${Math.max(3, (m.value / max) * 100)}%` }}
@@ -172,7 +180,7 @@ export default function Dashboard() {
 
           <div className="grid gap-3 lg:grid-cols-2">
             <div className="card overflow-hidden">
-              <div className="border-b border-white/8 px-5 py-3.5">
+              <div className="border-b border-vetiver/8 px-5 py-3.5">
                 <h2 className="font-display text-sm font-semibold">Pedidos por categoria</h2>
               </div>
               {data.byCategory.length === 0 ? (
@@ -190,9 +198,9 @@ export default function Dashboard() {
                     <tbody>
                       {data.byCategory.map((row) => (
                         <tr key={row.name}>
-                          <td className="font-medium">{row.name}</td>
-                          <td>{numberBR(row.count)}</td>
-                          <td>{row.value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</td>
+                          <td data-label="Categoria" className="font-medium">{row.name}</td>
+                          <td data-label="Itens">{numberBR(row.count)}</td>
+                          <td data-label="Valor">{row.value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -202,7 +210,7 @@ export default function Dashboard() {
             </div>
 
             <div className="card overflow-hidden">
-              <div className="border-b border-white/8 px-5 py-3.5">
+              <div className="border-b border-vetiver/8 px-5 py-3.5">
                 <h2 className="font-display text-sm font-semibold">Pacotes mais solicitados</h2>
               </div>
               {data.topProducts.length === 0 ? (
@@ -220,9 +228,9 @@ export default function Dashboard() {
                     <tbody>
                       {data.topProducts.map((row, i) => (
                         <tr key={`${row.name}-${i}`}>
-                          <td className="font-medium">{row.name}</td>
-                          <td className="text-mist">{row.category}</td>
-                          <td>{numberBR(row.quantity)}</td>
+                          <td data-label="Serviço" className="font-medium">{row.name}</td>
+                          <td data-label="Categoria" className="text-mist">{row.category}</td>
+                          <td data-label="Quantidade">{numberBR(row.quantity)}</td>
                         </tr>
                       ))}
                     </tbody>

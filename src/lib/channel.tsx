@@ -1,11 +1,17 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 
 export type Channel = "instagram" | "tiktok";
 
 const STORAGE_KEY = "postsallay_channel_v1";
 
+function isTikTokPath(pathname: string) {
+  return pathname === "/tiktok" || pathname.startsWith("/tiktok/");
+}
+
 function readChannel(): Channel {
   try {
+    if (typeof window !== "undefined" && isTikTokPath(window.location.pathname)) return "tiktok";
     return localStorage.getItem(STORAGE_KEY) === "tiktok" ? "tiktok" : "instagram";
   } catch {
     return "instagram";
@@ -48,23 +54,42 @@ export const useChannel = () => useContext(ChannelCtx);
 
 export function ChannelProvider({ children }: { children: ReactNode }) {
   const [channel, setChannelState] = useState<Channel>(current);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const pathname = location.pathname;
 
   useEffect(() => {
     applyChannel(channel);
   }, [channel]);
 
-  const setChannel = useCallback((next: Channel) => {
-    applyChannel(next);
-    setChannelState(next);
-  }, []);
+  // A URL manda no canal: /tiktok abre a aba TikTok e a home abre Instagram.
+  useEffect(() => {
+    const pathChannel: Channel | null = isTikTokPath(pathname)
+      ? "tiktok"
+      : pathname === "/"
+        ? "instagram"
+        : null;
+    if (pathChannel && pathChannel !== current) {
+      applyChannel(pathChannel);
+      setChannelState(pathChannel);
+    }
+  }, [pathname]);
+
+  const setChannel = useCallback(
+    (next: Channel) => {
+      applyChannel(next);
+      setChannelState(next);
+      if (pathname === "/" || isTikTokPath(pathname)) {
+        const target = next === "tiktok" ? "/tiktok" : "/";
+        if (pathname !== target) navigate(target);
+      }
+    },
+    [pathname, navigate],
+  );
 
   const toggleChannel = useCallback(() => {
-    setChannelState((prev) => {
-      const next: Channel = prev === "tiktok" ? "instagram" : "tiktok";
-      applyChannel(next);
-      return next;
-    });
-  }, []);
+    setChannel(current === "tiktok" ? "instagram" : "tiktok");
+  }, [setChannel]);
 
   return (
     <ChannelCtx.Provider value={{ channel, isTiktok: channel === "tiktok", setChannel, toggleChannel }}>

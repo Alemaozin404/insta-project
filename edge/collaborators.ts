@@ -288,7 +288,8 @@ collaborators.get("/me", async (c) => {
   const row = await D.first<any>(
     `SELECT col.id, col.name, col.status, col.commission_percent,
             cp.code AS coupon_code, cp.type AS coupon_type, cp.value AS coupon_value,
-            cp.status AS coupon_status, cp.description AS coupon_description, cp.ends_at
+            cp.status AS coupon_status, cp.description AS coupon_description, cp.ends_at,
+            cp.category_id AS coupon_category_id, cp.channel AS coupon_channel
        FROM collaborators col JOIN coupons cp ON cp.id = col.coupon_id
       WHERE col.user_id = ?`,
     user.id,
@@ -327,6 +328,8 @@ collaborators.get("/me", async (c) => {
       couponStatus: row.coupon_status,
       couponDescription: row.coupon_description,
       couponEndsAt: row.ends_at,
+      couponCategoryId: row.coupon_category_id ?? null,
+      couponChannel: row.coupon_channel ?? null,
       faturamentoCents: confirmed.cents,
       faturamentoOrders: confirmed.orders,
       pendingCents: pending.cents,
@@ -342,6 +345,25 @@ collaborators.get("/me", async (c) => {
       })),
     },
   });
+});
+
+collaborators.patch("/coupon", async (c) => {
+  const user = await requireUser(c);
+  const collab = await D.first<{ id: string; coupon_id: string }>(
+    "SELECT id, coupon_id FROM collaborators WHERE user_id = ?",
+    user.id,
+  );
+  if (!collab) throw new HttpError(404, "Colaborador não encontrado.");
+  const b = await c.req.json().catch(() => ({}));
+  const catId = b?.categoryId === undefined ? undefined : (b.categoryId ? String(b.categoryId).trim() || null : null);
+  if (catId) {
+    const exists = await D.first<{ id: string }>("SELECT id FROM catalog_categories WHERE id = ?", catId);
+    if (!exists) throw new HttpError(400, "Categoria inválida.");
+  }
+  if (catId !== undefined) {
+    await D.run("UPDATE coupons SET category_id = ?, updated_at = ? WHERE id = ?", catId, now(), collab.coupon_id);
+  }
+  return c.json({ ok: true });
 });
 
 collaborators.post("/messages/:id/read", async (c) => {

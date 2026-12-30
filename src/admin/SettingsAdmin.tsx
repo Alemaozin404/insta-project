@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { API_BASE } from "@/lib/api";
 import { Icon } from "@/components/icons";
-import { Alert, Button, Field, Input, Textarea, Toggle } from "@/components/ui";
-import { useApp } from "@/lib/store";
+import { Alert, Button, Field, Input, Modal, Textarea, Toggle } from "@/components/ui";
+import { useApp, useToast } from "@/lib/store";
+import { applyAppearance, normalizeAppearance, type Appearance } from "@/lib/appearance";
 import { AdminError, AdminLoading, AdminSection, ConfirmAction, useAdminData, useSaver } from "./shared";
 
 type SettingsData = { settings: Record<string, string>; rules: Record<string, unknown> };
@@ -13,9 +14,12 @@ export default function SettingsAdmin() {
   const { data, loading, error, reload } = useAdminData<SettingsData>("/admin/settings");
   const { save, busy } = useSaver();
   const { refresh } = useApp();
+  const toast = useToast();
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [faq, setFaq] = useState<{ q: string; a: string }[]>([]);
   const [confirmSave, setConfirmSave] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [applying, setApplying] = useState(false);
 
   useEffect(() => {
     if (!data) return;
@@ -30,6 +34,36 @@ export default function SettingsAdmin() {
 
   const set = (key: string, value: string) => setSettings((prev) => ({ ...prev, [key]: value }));
 
+  const currentAppearance = normalizeAppearance(settings.appearance);
+
+  const chooseAppearance = async (next: Appearance) => {
+    if (next === currentAppearance) {
+      setAppearanceOpen(false);
+      return;
+    }
+    const previous = currentAppearance;
+    setApplying(true);
+    setSettings((prev) => ({ ...prev, appearance: next }));
+    applyAppearance(next);
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/settings`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ appearance: next }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Falha ao salvar aparência");
+      toast(next === "classic" ? "Aparência Clássico aplicada." : "Aparência Verde Elegante aplicada.", "success");
+      setAppearanceOpen(false);
+    } catch (err: any) {
+      setSettings((prev) => ({ ...prev, appearance: previous }));
+      applyAppearance(previous);
+      toast(err?.message ?? "Não foi possível salvar a aparência.", "error");
+    } finally {
+      setApplying(false);
+    }
+  };
+
   if (loading || !data) {
     return (
       <div className="space-y-4">
@@ -41,7 +75,7 @@ export default function SettingsAdmin() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="eyebrow mb-2">Plataforma</p>
           <h1 className="font-display text-2xl font-bold tracking-tight">Configurações</h1>
@@ -83,6 +117,30 @@ export default function SettingsAdmin() {
           <Field label="Cor de destaque" htmlFor="s-accent">
             <Input id="s-accent" value={settings.color_accent ?? ""} onChange={(e) => set("color_accent", e.target.value)} />
           </Field>
+        </div>
+      </AdminSection>
+
+      <AdminSection
+        title="Aparências"
+        description="Visual do site: Verde Elegante ou Clássico."
+        action={
+          <Button size="sm" icon="spark" variant="soft" onClick={() => setAppearanceOpen(true)}>
+            Aparências
+          </Button>
+        }
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-semibold">
+              Aparência atual: {currentAppearance === "classic" ? "Clássico" : "Verde Elegante"}
+            </p>
+            <p className="mt-1 text-xs text-mist">
+              Clique em Aparências para escolher o visual. A mudança vale para todas as páginas do site.
+            </p>
+          </div>
+          <Button size="sm" icon="spark" variant="ghost" onClick={() => setAppearanceOpen(true)}>
+            Abrir aparências
+          </Button>
         </div>
       </AdminSection>
 
@@ -158,7 +216,7 @@ export default function SettingsAdmin() {
       <AdminSection title="Perguntas frequentes" description="Exibidas na home.">
         <div className="space-y-3">
           {faq.map((item, i) => (
-            <div key={i} className="rounded-2xl border border-white/8 bg-black/20 p-3">
+            <div key={i} className="rounded-2xl border border-vetiver/8 bg-vetiver/5 p-3">
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-[0.68rem] font-semibold uppercase tracking-wider text-mist">Pergunta {i + 1}</span>
                 <button
@@ -193,8 +251,23 @@ export default function SettingsAdmin() {
         </div>
       </AdminSection>
 
-      <AdminSection title="Institucional" description="Termos de uso e política de privacidade.">
+      <AdminSection title="Institucional" description="Termos de uso, regras e política de privacidade.">
         <div className="space-y-3">
+          <Field label="Título das regras e restrições" htmlFor="s-rules-title" hint="Exibido no topo da página /regras">
+            <Input
+              id="s-rules-title"
+              value={settings.rules_title ?? ""}
+              onChange={(e) => set("rules_title", e.target.value)}
+              placeholder="Regras e restrições"
+            />
+          </Field>
+          <Field
+            label="Regras e restrições"
+            htmlFor="s-rules"
+            hint="Separe cada parágrafo com uma linha em branco. A página fica em /regras e tem link no rodapé."
+          >
+            <Textarea id="s-rules" rows={8} value={settings.rules_text ?? ""} onChange={(e) => set("rules_text", e.target.value)} />
+          </Field>
           <Field label="Termos de uso" htmlFor="s-terms">
             <Textarea id="s-terms" rows={7} value={settings.terms_text ?? ""} onChange={(e) => set("terms_text", e.target.value)} />
           </Field>
@@ -218,7 +291,7 @@ export default function SettingsAdmin() {
             onChange={(next) => set("show_reset_link", next ? "1" : "0")}
             label="Exibir link de redefinição em requisições locais (127.0.0.1)"
           />
-          <p className="mt-2 text-[0.68rem] leading-relaxed text-[#ffe0c9]/85">
+          <p className="mt-2 text-[0.68rem] leading-relaxed text-[#59431c]/85">
             Opção de desenvolvimento, desligada por padrão. Mesmo ativada, o link só aparece para requisições
             vindas de <code>127.0.0.1</code>/<code>localhost</code>: em qualquer domínio público a resposta nunca
             contém o token. Use apenas enquanto não houver envio de e-mail.
@@ -231,6 +304,90 @@ export default function SettingsAdmin() {
           Salvar tudo
         </Button>
       </div>
+
+      <Modal
+        open={appearanceOpen}
+        onClose={() => setAppearanceOpen(false)}
+        title="Aparências"
+        description="Visual padrão do site para visitantes e contas sem escolha pessoal. Cada usuário pode escolher o próprio visual em Minha conta → Perfil."
+        size="md"
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          {(
+            [
+              {
+                value: "verde" as Appearance,
+                name: "Verde Elegante",
+                description: "Fundo branco fosco com botões e linhas em verde vetiver.",
+                preview: (
+                  <div className="flex h-24 w-full items-end gap-2 rounded-xl p-3" style={{ background: "#f4f3ef" }}>
+                    <span className="h-8 flex-1 rounded-lg" style={{ background: "#5a6b4f" }} />
+                    <span className="h-12 flex-1 rounded-lg border" style={{ borderColor: "#5a6b4f", background: "#ebe9e2" }} />
+                    <span className="h-6 flex-1 rounded-full" style={{ background: "#47573e" }} />
+                  </div>
+                ),
+              },
+              {
+                value: "classic" as Appearance,
+                name: "Clássico",
+                description: "Aparência normal do site: fundo escuro com detalhes em violeta e rosa.",
+                preview: (
+                  <div className="flex h-24 w-full items-end gap-2 rounded-xl p-3" style={{ background: "#090711" }}>
+                    <span
+                      className="h-8 flex-1 rounded-lg"
+                      style={{ background: "linear-gradient(120deg, #812eff, #f12f9b)" }}
+                    />
+                    <span
+                      className="h-12 flex-1 rounded-lg border"
+                      style={{ borderColor: "rgba(255,255,255,0.16)", background: "rgba(255,255,255,0.07)" }}
+                    />
+                    <span className="h-6 flex-1 rounded-full" style={{ background: "#f12f9b" }} />
+                  </div>
+                ),
+              },
+            ]
+          ).map((option) => {
+            const active = currentAppearance === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                disabled={applying}
+                aria-pressed={active}
+                onClick={() => void chooseAppearance(option.value)}
+                className={`rounded-2xl border-2 p-4 text-left transition ${
+                  active
+                    ? "border-vetiver bg-vetiver/10"
+                    : "border-vetiver/45 bg-paper hover:border-vetiver hover:bg-vetiver/10"
+                }`}
+              >
+                <div className="overflow-hidden rounded-xl border border-vetiver/35">{option.preview}</div>
+                <div className="mt-3 flex items-center justify-between gap-2">
+                  <span className="font-display text-base font-extrabold">{option.name}</span>
+                  {active ? (
+                    <span
+                      className="rounded-full px-3 py-1 text-[0.66rem] font-bold uppercase tracking-wider"
+                      style={{ background: "#2f3b2a", color: "#ffffff" }}
+                    >
+                      Em uso
+                    </span>
+                  ) : (
+                    <span
+                      className="rounded-full px-3 py-1 text-[0.66rem] font-bold uppercase tracking-wider"
+                      style={{ background: "#3f4d39", color: "#ffffff" }}
+                    >
+                      Aplicar
+                    </span>
+                  )}
+                </div>
+                <p className="mt-2 text-[0.78rem] font-medium leading-relaxed text-bark/90">
+                  {option.description}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </Modal>
 
       <ConfirmAction
         open={confirmSave}

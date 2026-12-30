@@ -26,19 +26,37 @@ export default function OrderSuccess() {
   );
   const opened = useRef(false);
 
+  const loggedIn = !!boot?.user;
   useEffect(() => {
+    if (loading) return;
     let active = true;
-    api<{ order: OrderView }>(`/orders/${code}`)
-      .then((data) => {
-        if (active) setOrder(data.order);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof ApiError ? err.message : "Pedido não encontrado.");
-      });
+    const handle = (data: { order: OrderView }) => {
+      if (active) {
+        setOrder(data.order);
+        setError(null);
+      }
+    };
+    const fail = (err: unknown) => {
+      if (active) setError(err instanceof ApiError ? err.message : "Pedido não encontrado.");
+    };
+    // Sem login, o acompanhamento pelo código usa a rota pública (sem dados pessoais).
+    if (loggedIn) {
+      api<{ order: OrderView }>(`/orders/${code}`)
+        .then(handle)
+        .catch((err) => {
+          if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+            api<{ order: OrderView }>(`/orders/public/${code}`).then(handle).catch(fail);
+          } else {
+            fail(err);
+          }
+        });
+    } else {
+      api<{ order: OrderView }>(`/orders/public/${code}`).then(handle).catch(fail);
+    }
     return () => {
       active = false;
     };
-  }, [code]);
+  }, [code, loading, loggedIn]);
 
   useEffect(() => {
     if (opened.current || !whatsappUrl) return;
@@ -76,7 +94,7 @@ export default function OrderSuccess() {
       <div className="container-x py-20">
         <div className="mx-auto max-w-md text-center">
           <h1 className="display text-3xl">Pedido indisponível</h1>
-          <p className="mt-4 text-white/70">
+          <p className="mt-4 text-bark/70">
             A API do postsallay não está acessível neste momento. Tente novamente em instantes.
           </p>
           <Link to="/" className="btn btn-primary mt-6">Voltar ao início</Link>
@@ -117,11 +135,11 @@ export default function OrderSuccess() {
     <div className="container-x py-10 sm:py-14">
       <div className="mx-auto max-w-3xl">
         <div className="card overflow-hidden">
-          <div className="relative border-b border-white/8 bg-gradient-to-br from-violet/20 via-plum/50 to-transparent p-6 sm:p-8">
+          <div className="relative border-b border-vetiver/8 bg-gradient-to-br from-violet/20 via-plum/50 to-transparent p-6 sm:p-8">
             <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-pink/20 blur-3xl" />
             <div className="relative flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex gap-4">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-violet to-pink text-white shadow-[0_15px_40px_-15px_rgba(241,47,155,.9)]">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-violet to-pink text-bark shadow-[0_15px_40px_-15px_rgba(71,87,62,.9)]">
                   <Icon name="checkCircle" className="h-6 w-6" />
                 </div>
                 <div>
@@ -142,10 +160,18 @@ export default function OrderSuccess() {
             </div>
 
             <div className="relative mt-5 flex flex-col gap-2 sm:flex-row">
-              <Button size="lg" onClick={() => void reopenWhatsApp()} className="btn-block sm:flex-1">
-                <WhatsAppIcon className="h-4 w-4" /> Finalizar atendimento pelo WhatsApp
-              </Button>
-              <CopyButton value={order.whatsappMessage} label="Copiar mensagem" />
+              {order.whatsappMessage ? (
+                <>
+                  <Button size="lg" onClick={() => void reopenWhatsApp()} className="btn-block sm:flex-1">
+                    <WhatsAppIcon className="h-4 w-4" /> Finalizar atendimento pelo WhatsApp
+                  </Button>
+                  <CopyButton value={order.whatsappMessage} label="Copiar mensagem" />
+                </>
+              ) : (
+                <Link to="/entrar" className="btn btn-ghost btn-block sm:flex-1">
+                  Entre na sua conta para reenviar a mensagem do pedido
+                </Link>
+              )}
             </div>
             {!boot?.settings.whatsappConfigured && (
               <p className="relative mt-3 text-[0.7rem] text-flame">
@@ -156,7 +182,7 @@ export default function OrderSuccess() {
           </div>
 
           <div className="grid gap-0 sm:grid-cols-2">
-            <div className="border-b border-white/8 p-6 sm:border-b-0 sm:border-r">
+            <div className="border-b border-vetiver/8 p-6 sm:border-b-0 sm:border-r">
               <h2 className="mb-3 text-[0.7rem] font-semibold uppercase tracking-wider text-mist">Itens</h2>
               <ul className="space-y-3">
                 {order.items.map((item) => (
@@ -180,8 +206,16 @@ export default function OrderSuccess() {
                   <dt className="text-mist">Subtotal</dt>
                   <dd>{order.subtotal}</dd>
                 </div>
+                {(order.offerDiscountCents ?? 0) > 0 && (
+                  <div className="flex justify-between text-[#2f6b4f]">
+                    <dt>
+                      {order.offerName || "Oferta automática"} ({order.offerPercent ?? 0}%)
+                    </dt>
+                    <dd>−{order.offerDiscount} incluído</dd>
+                  </div>
+                )}
                 {order.planDiscountCents > 0 && (
-                  <div className="flex justify-between text-[#9df3cd]">
+                  <div className="flex justify-between text-[#2f6b4f]">
                     <dt>
                       Plano {order.planName} ({order.subscriptionDiscountPercent}%)
                     </dt>
@@ -189,16 +223,16 @@ export default function OrderSuccess() {
                   </div>
                 )}
                 {order.couponCode && (
-                  <div className="flex justify-between text-[#9df3cd]">
+                  <div className="flex justify-between text-[#2f6b4f]">
                     <dt>Cupom {order.couponCode}</dt>
                     <dd>−{money(order.couponDiscountCents)}</dd>
                   </div>
                 )}
-                <div className="flex items-end justify-between border-t border-white/8 pt-2">
+                <div className="flex items-end justify-between border-t border-vetiver/8 pt-2">
                   <dt className="text-mist">Total</dt>
                   <dd className="font-display text-xl font-bold">{order.total}</dd>
                 </div>
-                <div className="flex justify-between border-t border-white/8 pt-2 text-[0.72rem] text-mist">
+                <div className="flex justify-between border-t border-vetiver/8 pt-2 text-[0.72rem] text-mist">
                   <dt>Prazo de entrega</dt>
                   <dd>até {order.deliveryHours ?? 24} horas</dd>
                 </div>
@@ -211,7 +245,7 @@ export default function OrderSuccess() {
               <div className="mt-4 space-y-1 text-[0.7rem] text-mist">
                 <p>Cliente: {order.customerName}</p>
                 <p>{order.channel === "tiktok" ? "TikTok" : "Instagram"}: @{order.instagram}</p>
-                <p>E-mail: {order.customerEmail}</p>
+                {order.customerEmail && <p>E-mail: {order.customerEmail}</p>}
               </div>
             </div>
           </div>
@@ -231,13 +265,13 @@ export default function OrderSuccess() {
                   <span
                     className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[0.6rem] ${
                       done
-                        ? "border-transparent bg-gradient-to-br from-violet to-pink text-white"
-                        : "border-white/15 text-mist"
+                        ? "border-transparent bg-gradient-to-br from-violet to-pink text-bark"
+                        : "border-vetiver/15 text-mist"
                     }`}
                   >
                     {done ? <Icon name="check" className="h-3 w-3" strokeWidth={3} /> : i + 1}
                   </span>
-                  <span className={`text-sm ${isCurrent ? "font-semibold text-white" : done ? "text-white/70" : "text-mist"}`}>
+                  <span className={`text-sm ${isCurrent ? "font-semibold text-bark" : done ? "text-bark/70" : "text-mist"}`}>
                     {step.label}
                   </span>
                   {isCurrent && <span className="chip chip-flame ml-auto">etapa atual</span>}
@@ -253,8 +287,8 @@ export default function OrderSuccess() {
         </div>
 
         <div className="mt-6 flex flex-col gap-2 sm:flex-row">
-          <Link to="/conta#pedidos" className="btn btn-ghost flex-1">
-            Ver meus pedidos
+          <Link to={loggedIn ? "/conta#pedidos" : "/entrar"} className="btn btn-ghost flex-1">
+            {loggedIn ? "Ver meus pedidos" : "Entrar na minha conta"}
           </Link>
           <Link to="/catalogo" className="btn btn-primary flex-1">
             Fazer novo pedido

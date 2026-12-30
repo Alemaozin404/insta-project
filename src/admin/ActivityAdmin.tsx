@@ -17,7 +17,7 @@ export default function ActivityAdmin() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="eyebrow mb-2">Auditoria</p>
           <h1 className="font-display text-2xl font-bold tracking-tight">Atividade administrativa</h1>
@@ -51,12 +51,14 @@ export default function ActivityAdmin() {
             <tbody>
               {data.logs.map((log) => (
                 <tr key={log.id}>
-                  <td className="whitespace-nowrap text-[0.7rem] text-mist">{dateTimeBR(log.created_at)}</td>
-                  <td className="font-medium">{log.action}</td>
-                  <td className="text-mist">{log.actor_email ?? "sistema"}</td>
-                  <td className="text-mist">{log.entity ?? "—"}</td>
-                  <td className="max-w-md truncate text-[0.68rem] text-mist" title={log.details ?? ""}>
-                    {log.details ?? "—"}
+                  <td data-label="Data" className="whitespace-nowrap text-[0.7rem] text-mist">{dateTimeBR(log.created_at)}</td>
+                  <td data-label="Ação" className="font-medium">{log.action}</td>
+                  <td data-label="Responsável" className="text-mist">{log.actor_email ?? "sistema"}</td>
+                  <td data-label="Entidade" className="text-mist">{log.entity ?? "—"}</td>
+                  <td data-label="Detalhes" className="text-[0.68rem] text-mist">
+                    <span className="block max-w-[22rem] truncate" title={log.details ?? ""}>
+                      {log.details ?? "—"}
+                    </span>
                   </td>
                 </tr>
               ))}

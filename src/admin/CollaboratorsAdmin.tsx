@@ -9,6 +9,7 @@ type Collaborator = {
   id: string;
   name: string;
   userId: string | null;
+  accountLinked: boolean;
   accountEmail: string | null;
   notes: string | null;
   status: string;
@@ -19,6 +20,8 @@ type Collaborator = {
   couponValue: number;
   couponDiscountLabel: string;
   couponStatus: string;
+  couponCategoryId: string | null;
+  couponChannel: string | null;
   createdAt: string;
   confirmedCents: number;
   confirmedOrders: number;
@@ -114,6 +117,7 @@ type Section = "colaboradores" | "afiliados" | "premios";
 
 export default function CollaboratorsAdmin() {
   const { data, loading, error, reload } = useAdminData<Center>("/admin/collaborators");
+  const catalog = useAdminData<{ categories: { id: string; name: string }[] }>("/admin/catalog");
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Collaborator | null>(null);
   const [viewing, setViewing] = useState<Collaborator | null>(null);
@@ -133,7 +137,7 @@ export default function CollaboratorsAdmin() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="eyebrow mb-2">Parcerias</p>
           <h1 className="font-display text-2xl font-bold tracking-tight">Colaboradores</h1>
@@ -155,7 +159,7 @@ export default function CollaboratorsAdmin() {
         </div>
       </div>
 
-      <div className="flex gap-1.5 overflow-x-auto">
+      <div className="flex flex-wrap gap-1.5 sm:flex-nowrap sm:overflow-x-auto">
         {(
           [
             { id: "colaboradores", label: "Colaboradores", icon: "users" },
@@ -168,8 +172,8 @@ export default function CollaboratorsAdmin() {
             onClick={() => setSection(item.id)}
             className={`flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition ${
               section === item.id
-                ? "bg-white text-ink"
-                : "border border-white/10 bg-white/5 text-white/70 hover:bg-white/10"
+                ? "bg-vetiver text-ink"
+                : "border border-vetiver/10 bg-vetiver/5 text-bark/70 hover:bg-vetiver/10"
             }`}
           >
             <Icon name={item.icon} className="h-3.5 w-3.5" /> {item.label}
@@ -216,6 +220,13 @@ export default function CollaboratorsAdmin() {
             />
           </div>
 
+          {data.collaborators.some((c) => !c.accountLinked) && (
+            <Alert tone="warning">
+              Colaboradores sem conta vinculada: o cupom deles fica bloqueado no checkout. Abra Editar, informe o
+              e-mail da conta do colaborador e salve.
+            </Alert>
+          )}
+
           {data.collaborators.length === 0 ? (
             <div className="card p-10 text-center">
               <p className="text-sm text-mist">Nenhum colaborador cadastrado ainda.</p>
@@ -238,47 +249,51 @@ export default function CollaboratorsAdmin() {
                     <th>Total a receber</th>
                     <th>Status</th>
                     <th>Mensagens</th>
-                    <th className="text-right">Ações</th>
+                    <th className="tbl-actions text-right">Ações</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.collaborators.map((collaborator) => (
                     <tr key={collaborator.id}>
-                      <td>
+                      <td data-label="Colaborador">
                         <p className="font-medium">{collaborator.name}</p>
                         {collaborator.accountEmail && (
                           <p className="text-[0.66rem] text-mist">{collaborator.accountEmail}</p>
                         )}
+                        {!collaborator.accountLinked && (
+                          <Chip tone="chip-flame">sem conta vinculada · cupom bloqueado</Chip>
+                        )}
                         {collaborator.notes && <p className="text-[0.66rem] text-mist">{collaborator.notes}</p>}
                       </td>
-                      <td>
+                      <td data-label="Cupom">
                         <p className="font-display font-semibold tracking-wider">{collaborator.couponCode}</p>
                         <p className="text-[0.66rem] text-mist">
                           {collaborator.couponDiscountLabel} de desconto
                           {collaborator.couponStatus !== "active" ? " · cupom inativo" : ""}
                         </p>
+                        <p className="text-[0.64rem] text-mist">{channelLabel(collaborator.couponChannel)}</p>
                         <CopyReferralLink code={collaborator.couponCode} />
                       </td>
-                      <td className="font-medium">{collaborator.commissionPercent}%</td>
-                      <td>
+                      <td data-label="Comissão" className="font-medium">{collaborator.commissionPercent}%</td>
+                      <td data-label="Pedidos">
                         {collaborator.confirmedOrders}
                         {collaborator.pendingOrders > 0 && (
                           <p className="text-[0.64rem] text-mist">{collaborator.pendingOrders} aguardando</p>
                         )}
                       </td>
-                      <td>{money(collaborator.confirmedSalesCents)}</td>
-                      <td>
+                      <td data-label="Vendas confirmadas">{money(collaborator.confirmedSalesCents)}</td>
+                      <td data-label="Total a receber">
                         <p className="font-semibold">{money(collaborator.confirmedCents)}</p>
                         {collaborator.pendingCents > 0 && (
                           <p className="text-[0.64rem] text-mist">+ {money(collaborator.pendingCents)} pendente</p>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Status">
                         <Chip tone={collaborator.status === "active" ? "chip-green" : "chip-muted"}>
                           {collaborator.status === "active" ? "ativo" : "inativo"}
                         </Chip>
                       </td>
-                      <td>
+                      <td data-label="Mensagens">
                         {collaborator.unreadMessages > 0 ? (
                           <>
                             <Chip tone="chip-flame">{collaborator.unreadMessages} não lida(s)</Chip>
@@ -293,7 +308,7 @@ export default function CollaboratorsAdmin() {
                           <p className="text-[0.64rem] text-mist">nenhuma enviada</p>
                         )}
                       </td>
-                      <td className="text-right">
+                      <td data-label="Ações" className="text-right">
                         <div className="flex justify-end gap-1.5">
                           <button className="btn btn-ghost btn-sm" onClick={() => setViewing(collaborator)}>
                             Extrato
@@ -360,7 +375,7 @@ export default function CollaboratorsAdmin() {
               </div>
 
               <div className="card overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/8 px-5 py-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-vetiver/8 px-5 py-3.5">
                   <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
                     <Icon name="chart" className="h-4 w-4 text-violet" /> Afiliados dos colaboradores
                   </h2>
@@ -387,25 +402,25 @@ export default function CollaboratorsAdmin() {
                       <tbody>
                         {data.affiliates.map((item) => (
                           <tr key={item.id}>
-                            <td>
+                            <td data-label="Afiliado">
                               <p className="font-medium">{item.name}</p>
                               <p className="text-[0.66rem] text-mist">{item.email}</p>
                               <p className="text-[0.64rem] text-mist">Código {item.code}</p>
                             </td>
-                            <td>
+                            <td data-label="Colaborador">
                               <p className="font-medium">{item.collaboratorName}</p>
                               <p className="text-[0.66rem] text-mist">Cupom {item.collaboratorCouponCode}</p>
                             </td>
-                            <td>
+                            <td data-label="Link">
                               <CopyAffiliateLink code={item.code} />
                             </td>
-                            <td>
+                            <td data-label="Vendas">
                               {item.confirmed.salesCount}
                               {item.pending.salesCount > 0 && (
                                 <p className="text-[0.64rem] text-mist">{item.pending.salesCount} aguardando</p>
                               )}
                             </td>
-                            <td>
+                            <td data-label="Lucro gerado pelo afiliado">
                               <p className="font-medium">{money(item.confirmed.generatedProfitCents)}</p>
                               {item.pending.generatedProfitCents > 0 && (
                                 <p className="text-[0.64rem] text-mist">
@@ -413,19 +428,19 @@ export default function CollaboratorsAdmin() {
                                 </p>
                               )}
                             </td>
-                            <td className="font-semibold">{item.couponsGranted}</td>
-                            <td>
+                            <td data-label="Cupons" className="font-semibold">{item.couponsGranted}</td>
+                            <td data-label="Prêmios">
                               <p className="font-semibold">{item.prizes.length}/5</p>
                               <p className="text-[0.64rem] text-mist">
                                 {item.prizes.filter((prize) => prize.status === "claimed").length} resgatado(s)
                               </p>
                             </td>
-                            <td>
+                            <td data-label="Status">
                               <Chip tone={item.status === "active" ? "chip-green" : "chip-muted"}>
                                 {item.status === "active" ? "ativo" : "inativo"}
                               </Chip>
                             </td>
-                            <td className="text-[0.7rem] text-mist">{dateTimeBR(item.createdAt)}</td>
+                            <td data-label="Criado em" className="text-[0.7rem] text-mist">{dateTimeBR(item.createdAt)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -484,15 +499,15 @@ export default function CollaboratorsAdmin() {
                     <tbody>
                       {data.awards.map((award) => (
                         <tr key={award.month}>
-                          <td className="first-letter:uppercase">{award.monthLabel}</td>
-                          <td className="font-medium">{award.collaboratorName}</td>
-                          <td>
+                          <td data-label="Mês" className="first-letter:uppercase">{award.monthLabel}</td>
+                          <td data-label="Vencedor" className="font-medium">{award.collaboratorName}</td>
+                          <td data-label="Valor vendido">
                             {money(award.salesCents)}
                             <p className="text-[0.64rem] text-mist">
                               {award.orders} {award.orders === 1 ? "pedido" : "pedidos"}
                             </p>
                           </td>
-                          <td>
+                          <td data-label="Cupom">
                             <p className="font-display font-semibold tracking-wider">{award.couponCode}</p>
                             <p className="text-[0.64rem] text-mist">
                               {award.collectedAt ? "cupom coletado" : "aguardando coleta"}
@@ -535,18 +550,18 @@ export default function CollaboratorsAdmin() {
                     <tbody>
                       {affiliatePrizeRows.map((prize) => (
                         <tr key={`${prize.affiliateId}-${prize.goal}`}>
-                          <td className="font-medium">{prize.affiliateName}</td>
-                          <td>{prize.collaboratorName}</td>
-                          <td>{prize.goal} vendas</td>
-                          <td>
+                          <td data-label="Afiliado" className="font-medium">{prize.affiliateName}</td>
+                          <td data-label="Colaborador">{prize.collaboratorName}</td>
+                          <td data-label="Meta">{prize.goal} vendas</td>
+                          <td data-label="Prêmio">
                             {prize.quantity.toLocaleString("pt-BR")} {PRIZE_LABELS[prize.type] ?? prize.type}
                           </td>
-                          <td>
+                          <td data-label="Status">
                             <Chip tone={prize.status === "claimed" ? "chip-green" : "chip-flame"}>
                               {prize.status === "claimed" ? "resgatado" : "liberado"}
                             </Chip>
                           </td>
-                          <td className="text-[0.7rem] text-mist">{dateTimeBR(prize.releasedAt)}</td>
+                          <td data-label="Liberado em" className="text-[0.7rem] text-mist">{dateTimeBR(prize.releasedAt)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -577,6 +592,7 @@ export default function CollaboratorsAdmin() {
 
       {creating && (
         <CollaboratorEditor
+          categories={catalog.data?.categories ?? []}
           onClose={() => setCreating(false)}
           onSaved={() => {
             setCreating(false);
@@ -588,6 +604,7 @@ export default function CollaboratorsAdmin() {
       {editing && (
         <CollaboratorEditor
           collaborator={editing}
+          categories={catalog.data?.categories ?? []}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -641,10 +658,12 @@ export default function CollaboratorsAdmin() {
 
 function CollaboratorEditor({
   collaborator,
+  categories = [],
   onClose,
   onSaved,
 }: {
   collaborator?: Collaborator;
+  categories?: { id: string; name: string }[];
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -657,6 +676,8 @@ function CollaboratorEditor({
     commissionPercent: String(collaborator?.commissionPercent ?? 5),
     status: collaborator?.status ?? "active",
     notes: collaborator?.notes ?? "",
+    categoryId: collaborator?.couponCategoryId ?? "",
+    channel: collaborator?.couponChannel ?? (collaborator ? "instagram" : "all"),
   });
 
   return (
@@ -682,6 +703,8 @@ function CollaboratorEditor({
                     commissionPercent: form.commissionPercent,
                     status: form.status,
                     notes: form.notes,
+                    categoryId: form.categoryId,
+                    channel: form.channel,
                   }
                 : {
                     name: form.name,
@@ -690,6 +713,7 @@ function CollaboratorEditor({
                     discountPercent: form.discountPercent,
                     commissionPercent: form.commissionPercent,
                     notes: form.notes,
+                    channel: form.channel,
                   };
               const ok = await save("save", () =>
                 api(`/admin/collaborators${collaborator ? `/${collaborator.id}` : ""}`, {
@@ -718,7 +742,7 @@ function CollaboratorEditor({
         <Field
           label="E-mail da conta"
           htmlFor="col-email"
-          hint="Opcional: a conta com este e-mail vê a aba Colaborador"
+          hint="Obrigatório: é o que impede o colaborador de usar o próprio cupom"
         >
           <Input
             id="col-email"
@@ -774,6 +798,29 @@ function CollaboratorEditor({
             </Select>
           </Field>
         )}
+        {collaborator && (
+          <Field label="Categoria permitida" htmlFor="col-cat" hint="Vazio = todas as categorias">
+            <Select id="col-cat" value={form.categoryId} onChange={(e) => setForm({ ...form, categoryId: e.target.value })}>
+              <option value="">Todas as categorias</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        <Field label="Funciona em" htmlFor="col-channel" hint="Onde o cupom pode ser usado">
+          <Select
+            id="col-channel"
+            value={form.channel}
+            onChange={(e) => setForm({ ...form, channel: e.target.value })}
+          >
+            <option value="all">Instagram e TikTok</option>
+            <option value="instagram">Apenas Instagram</option>
+            <option value="tiktok">Apenas TikTok</option>
+          </Select>
+        </Field>
         <div className="sm:col-span-2">
           <Field label="Observações internas" htmlFor="col-notes" hint="Opcional: contato, rede social, combinados">
             <Textarea
@@ -787,7 +834,7 @@ function CollaboratorEditor({
       </div>
 
       {!collaborator && (
-        <p className="mt-3 rounded-xl border border-white/8 bg-black/25 p-3 text-[0.72rem] leading-relaxed text-mist">
+        <p className="mt-3 rounded-xl border border-vetiver/8 bg-vetiver/5 p-3 text-[0.72rem] leading-relaxed text-mist">
           O cupom será criado como desconto percentual, sem limite total de usos, válido para qualquer cliente e sem
           restrição de primeira compra.
         </p>
@@ -856,7 +903,7 @@ function CollaboratorMessages({
       }
     >
       <div className="space-y-5">
-        <div className="space-y-3 rounded-xl border border-white/8 bg-black/20 p-4">
+        <div className="space-y-3 rounded-xl border border-vetiver/8 bg-vetiver/5 p-4">
           <Field label="Destinatário" htmlFor="msg-target">
             <Select
               id="msg-target"
@@ -927,7 +974,7 @@ function CollaboratorMessages({
           ) : (
             <div className="space-y-2">
               {data.messages.map((message) => (
-                <div key={message.id} className="rounded-xl border border-white/8 bg-black/20 p-3">
+                <div key={message.id} className="rounded-xl border border-vetiver/8 bg-vetiver/5 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-semibold">{message.title}</p>
                     <div className="flex items-center gap-2">
@@ -986,6 +1033,12 @@ function CollaboratorMessages({
 
     </Modal>
   );
+}
+
+function channelLabel(channel: string | null | undefined): string {
+  if (channel === "tiktok") return "Só TikTok";
+  if (channel === "all") return "Instagram e TikTok";
+  return "Só Instagram";
 }
 
 const PRIZE_LABELS: Record<string, string> = {
@@ -1065,9 +1118,9 @@ function CollaboratorDetail({ collaborator, onClose }: { collaborator: Collabora
         <AdminLoading rows={3} />
       ) : (
         <div className="space-y-4">
-          <div className="rounded-xl border border-white/8 bg-black/20 p-3">
+          <div className="rounded-xl border border-vetiver/8 bg-vetiver/5 p-3">
             <p className="text-[0.6rem] uppercase tracking-wider text-mist">Link de indicação</p>
-            <p className="mt-1 break-all text-[0.72rem] text-white/80">{referralLink(collaborator.couponCode)}</p>
+            <p className="mt-1 break-all text-[0.72rem] text-bark/80">{referralLink(collaborator.couponCode)}</p>
             <p className="mt-1 text-[0.64rem] text-mist">
               Quem abrir este link já entra no checkout com o cupom {collaborator.couponCode} aplicado.
             </p>
@@ -1075,17 +1128,17 @@ function CollaboratorDetail({ collaborator, onClose }: { collaborator: Collabora
           </div>
 
           <div className="grid gap-2 sm:grid-cols-3">
-            <div className="rounded-xl border border-white/8 bg-black/20 p-3">
+            <div className="rounded-xl border border-vetiver/8 bg-vetiver/5 p-3">
               <p className="text-[0.6rem] uppercase tracking-wider text-mist">Confirmado</p>
               <p className="mt-1 font-display text-lg font-bold">{money(data.collaborator.confirmedCents)}</p>
               <p className="text-[0.64rem] text-mist">{data.collaborator.confirmedOrders} pedidos</p>
             </div>
-            <div className="rounded-xl border border-white/8 bg-black/20 p-3">
+            <div className="rounded-xl border border-vetiver/8 bg-vetiver/5 p-3">
               <p className="text-[0.6rem] uppercase tracking-wider text-mist">Pendente</p>
               <p className="mt-1 font-display text-lg font-bold">{money(data.collaborator.pendingCents)}</p>
               <p className="text-[0.64rem] text-mist">{data.collaborator.pendingOrders} pedidos</p>
             </div>
-            <div className="rounded-xl border border-white/8 bg-black/20 p-3">
+            <div className="rounded-xl border border-vetiver/8 bg-vetiver/5 p-3">
               <p className="text-[0.6rem] uppercase tracking-wider text-mist">Vendas com cupom</p>
               <p className="mt-1 font-display text-lg font-bold">{money(data.collaborator.confirmedSalesCents)}</p>
               <p className="text-[0.64rem] text-mist">pedidos confirmados</p>
@@ -1095,7 +1148,7 @@ function CollaboratorDetail({ collaborator, onClose }: { collaborator: Collabora
           <div>
             <h3 className="mb-2 font-display text-sm font-semibold">Afiliados ({data.affiliates.length})</h3>
             {data.affiliates.length === 0 ? (
-              <p className="rounded-xl border border-white/8 bg-black/20 p-3 text-[0.72rem] text-mist">
+              <p className="rounded-xl border border-vetiver/8 bg-vetiver/5 p-3 text-[0.72rem] text-mist">
                 Nenhum afiliado cadastrado para este colaborador.
               </p>
             ) : (
@@ -1114,20 +1167,20 @@ function CollaboratorDetail({ collaborator, onClose }: { collaborator: Collabora
                   <tbody>
                     {data.affiliates.map((item) => (
                       <tr key={item.id}>
-                        <td>
+                        <td data-label="Afiliado">
                           <p className="font-medium">{item.name}</p>
                           <p className="text-[0.64rem] text-mist">{item.email}</p>
                         </td>
-                        <td>{item.confirmed.salesCount}</td>
-                        <td>{money(item.confirmed.generatedProfitCents)}</td>
-                        <td>{item.couponsGranted}</td>
-                        <td>
+                        <td data-label="Vendas">{item.confirmed.salesCount}</td>
+                        <td data-label="Lucro gerado">{money(item.confirmed.generatedProfitCents)}</td>
+                        <td data-label="Cupons">{item.couponsGranted}</td>
+                        <td data-label="Prêmios">
                           {item.prizes.length}/5
                           <p className="text-[0.64rem] text-mist">
                             {item.prizes.filter((prize) => prize.status === "claimed").length} resgatado(s)
                           </p>
                         </td>
-                        <td>
+                        <td data-label="Link">
                           <CopyAffiliateLink code={item.code} />
                         </td>
                       </tr>
@@ -1156,15 +1209,15 @@ function CollaboratorDetail({ collaborator, onClose }: { collaborator: Collabora
                 <tbody>
                   {data.commissions.map((item) => (
                     <tr key={item.id}>
-                      <td className="font-display font-semibold">#{item.orderCode}</td>
-                      <td>{item.customerName}</td>
-                      <td>{money(item.orderTotalCents)}</td>
-                      <td className="font-medium">
+                      <td data-label="Pedido" className="font-display font-semibold">#{item.orderCode}</td>
+                      <td data-label="Cliente">{item.customerName}</td>
+                      <td data-label="Total">{money(item.orderTotalCents)}</td>
+                      <td data-label="Comissão" className="font-medium">
                         {money(item.commissionCents)}
                         <p className="text-[0.62rem] text-mist">{item.percent}%</p>
                       </td>
-                      <td className="text-[0.72rem] text-mist">{item.orderStatusLabel}</td>
-                      <td className="text-[0.7rem] text-mist">{dateTimeBR(item.createdAt)}</td>
+                      <td data-label="Status" className="text-[0.72rem] text-mist">{item.orderStatusLabel}</td>
+                      <td data-label="Data" className="text-[0.7rem] text-mist">{dateTimeBR(item.createdAt)}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -7,6 +7,8 @@ import type { Category, PackageItem } from "@/lib/types";
 import { Icon } from "@/components/icons";
 import { Alert, Button, EmptyState, Skeleton } from "@/components/ui";
 import { useChannel } from "@/lib/channel";
+import OfferBanner from "@/components/OfferBanner";
+import { track } from "@/lib/track";
 
 type Sort = "recommended" | "price-asc" | "price-desc" | "popular";
 
@@ -30,12 +32,6 @@ export default function Catalog() {
   const [offersOnly, setOffersOnly] = useState(false);
   const [newOnly, setNewOnly] = useState(false);
   const [retrying, setRetrying] = useState(false);
-  // só ativamos a revelação por scroll quando o navegador suporta e o usuário
-  // não pediu menos movimento; caso contrário o conteúdo permanece visível
-  // (decidido no primeiro render para não piscar conteúdo escondido)
-  const [revealReady] = useState(
-    () => typeof IntersectionObserver !== "undefined",
-  );
   const [panelCompact, setPanelCompact] = useState(false);
   const firstCatPaint = useRef(true);
 
@@ -45,6 +41,10 @@ export default function Catalog() {
   useEffect(() => {
     if (boot) document.title = `Catálogo · ${boot.settings.platformName}`;
   }, [boot]);
+
+  useEffect(() => {
+    track("catalog_view", { path: "/catalogo" });
+  }, []);
 
   // recolhe o painel de filtros ao rolar para baixo, devolvendo espaço à lista
   useEffect(() => {
@@ -120,50 +120,6 @@ export default function Catalog() {
     return map;
   }, [categories]);
 
-  // revela cada seção assim que ela entra na tela (uma única vez por nó)
-  useEffect(() => {
-    if (!revealReady) return;
-    const nodes = Array.from(
-      document.querySelectorAll<HTMLElement>(".cine-root [data-reveal]:not(.is-in)"),
-    );
-    if (nodes.length === 0) return;
-
-    const reveal = (node: HTMLElement) => {
-      node.classList.add("is-in");
-      observer.unobserve(node);
-    };
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          reveal(entry.target as HTMLElement);
-        }
-      },
-      { rootMargin: "0px 0px 10% 0px", threshold: 0 },
-    );
-
-    nodes.forEach((node) => observer.observe(node));
-
-    // Fallback: se o observer não disparar para alguma seção (ex.: scroll
-    // rápido/arrasto), revela todas após 1,5s para evitar conteúdo invisível.
-    const fallback = window.setTimeout(() => {
-      nodes.forEach((node) => {
-        if (!node.classList.contains("is-in")) node.classList.add("is-in");
-      });
-      // Garante que os tiles individuais também fiquem visíveis.
-      document.querySelectorAll<HTMLElement>(".cine-tile").forEach((tile) => {
-        tile.style.opacity = "1";
-        tile.style.transform = "none";
-      });
-    }, 1500);
-
-    return () => {
-      observer.disconnect();
-      window.clearTimeout(fallback);
-    };
-  }, [revealReady, visible]);
-
   // ao trocar de categoria, conduz o olhar até a seção correspondente
   useEffect(() => {
     if (firstCatPaint.current) {
@@ -233,7 +189,7 @@ export default function Catalog() {
             <Icon name="warning" className="h-7 w-7 text-pink" />
           </div>
           <h1 className="display text-3xl">{texts["catalog.offline.title"]}</h1>
-          <p className="mt-4 text-white/70">{texts["catalog.offline.text"]}</p>
+          <p className="mt-4 text-bark/70">{texts["catalog.offline.text"]}</p>
           {error && <p className="mt-2 text-sm text-mist">{error}</p>}
           <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
             <Button loading={retrying} onClick={() => void retry()}>
@@ -256,7 +212,7 @@ export default function Catalog() {
   const filtersActive = Boolean(term) || offersOnly || newOnly || activeCat !== "all";
 
   return (
-    <div className={`cine-root ${revealReady ? "cine-reveal-ready" : ""}`}>
+    <div className="cine-root">
       <svg width="0" height="0" aria-hidden="true" style={{ position: "absolute" }}>
         <defs>
           <filter id="cineWater" x="-20%" y="-20%" width="140%" height="140%">
@@ -285,7 +241,7 @@ export default function Catalog() {
                 Catálogo oficial
               </p>
               <h1 className="cine-title">
-                <span className="block text-white">ESCOLHA</span>
+                <span className="block text-bark">ESCOLHA</span>
                 <span className="cine-title-soft block">O PODER.</span>
               </h1>
               <p className="cine-lead">
@@ -313,6 +269,8 @@ export default function Catalog() {
 
           <div className="cine-hairline" />
         </header>
+
+        <OfferBanner className="mb-5" />
 
         {!boot.settings.whatsappConfigured && (
           <div className="mb-5">
@@ -349,7 +307,7 @@ export default function Catalog() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
               <select
                 value={sort}
                 onChange={(e) => setSort(e.target.value as Sort)}
@@ -462,8 +420,8 @@ export default function Catalog() {
             }
           />
         ) : (
-          <div key={activeCat} className="cine-flow space-y-10 sm:space-y-12 cine-tab-enter">
-            {visible.map((cat, ci) => {
+          <div key={activeCat} className="cine-flow space-y-10 sm:space-y-12">
+            {visible.map((cat) => {
               const catTotal = cat.products.reduce((a, p) => a + p.packages.length, 0);
               const multiProduct = cat.products.length > 1;
 
@@ -471,7 +429,6 @@ export default function Catalog() {
                 <section
                   key={cat.id}
                   className="cine-cat"
-                  data-reveal
                   aria-labelledby={`cat-${cat.id}`}
                 >
                   <div className="cine-cat-head">
@@ -524,12 +481,12 @@ export default function Catalog() {
                               type="button"
                               onClick={() => {
                                 add(pkg.id, 1);
+                                track("add_to_cart", { packageId: pkg.id, categoryId: cat.id });
                                 toast(
                                   `${pkg.quantity.toLocaleString("pt-BR")} ${cat.name.toLowerCase()} no carrinho.`,
                                   "success",
                                 );
                               }}
-                              style={{ animationDelay: `${Math.min(ci * 4 + i, 6) * 55}ms` }}
                               className={`cine-tile ${pkg.isOffer ? "cine-tile-offer" : ""}`}
                               aria-label={
                                 inCart
@@ -602,7 +559,7 @@ export default function Catalog() {
         )}
 
         {/* CONVERSÃO */}
-        <section className="cine-cta" data-reveal>
+        <section className="cine-cta">
           <div>
             <p className="cine-cta-title">Quer economizar em todos os pedidos?</p>
             <p className="cine-cta-text">

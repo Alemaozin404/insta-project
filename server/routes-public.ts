@@ -44,6 +44,7 @@ import {
   type User,
 } from "./core";
 import { cachedInstagram, lookupInstagram } from "./instagram";
+import { bumpSiteVersion, getSiteVersion } from "./realtime";
 import { awardPayload, collectAward, currentAward } from "./collaborator-awards";
 
 export const api = new Hono();
@@ -187,7 +188,9 @@ api.get("/bootstrap", async (c) => {
   const sub = activeSubscription(user?.id);
   const settings = getSettings();
   return c.json({
+    version: getSiteVersion(),
     settings: {
+      appearance: settings.appearance === "classic" ? "classic" : "verde",
       platformName: settings.platform_name,
       logoUrl: settings.logo_url,
       faviconUrl: settings.favicon_url,
@@ -211,6 +214,8 @@ api.get("/bootstrap", async (c) => {
       checkoutNotice: settings.checkout_notice,
       terms: settings.terms_text,
       privacy: settings.privacy_text,
+      rulesTitle: settings.rules_title ?? "Regras e restrições",
+      rulesText: settings.rules_text ?? "",
     },
     catalog: buildCatalog(user),
     plans: plans().filter((p) => p.active).map(publicPlan),
@@ -270,14 +275,21 @@ api.post("/auth/register", async (c) => {
     throw new HttpError(409, "Já existe uma conta com este e-mail.");
   }
 
+  const referralCode = String(body.referralCode ?? body.ref ?? "").trim();
+  let referredBy: string | null = null;
+  if (referralCode) {
+    const referrer = one<{ id: string }>("SELECT id FROM profiles WHERE id = ?", referralCode);
+    if (referrer) referredBy = referrer.id;
+  }
+
   const id = uuid();
   const t = now();
   // Follower snapshot comes from the live lookup cache filled by /instagram/:handle.
   const snapshot = cachedInstagram(instagram);
   run(
     `INSERT INTO profiles (id, name, email, password_hash, instagram, role, status, instagram_changes,
-        instagram_changed_at, instagram_followers, instagram_checked_at, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, 'user', 'active', 1, ?, ?, ?, ?, ?)`,
+        instagram_changed_at, instagram_followers, instagram_checked_at, referred_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'user', 'active', 1, ?, ?, ?, ?, ?, ?)`,
     id,
     name,
     email,
@@ -286,6 +298,7 @@ api.post("/auth/register", async (c) => {
     t,
     snapshot?.followers ?? null,
     snapshot ? snapshot.fetchedAt : null,
+    referredBy,
     t,
     t,
   );
@@ -392,7 +405,8 @@ api.get("/collaborator/me", async (c) => {
   const row = one<any>(
     `SELECT col.id, col.name, col.status, col.commission_percent,
             cp.code AS coupon_code, cp.type AS coupon_type, cp.value AS coupon_value,
-            cp.status AS coupon_status, cp.description AS coupon_description, cp.ends_at
+            cp.status AS coupon_status, cp.description AS coupon_description, cp.ends_at,
+            cp.category_id AS coupon_category_id, cp.channel AS coupon_channel
        FROM collaborators col JOIN coupons cp ON cp.id = col.coupon_id
       WHERE col.user_id = ?`,
     user.id,
@@ -430,6 +444,8 @@ api.get("/collaborator/me", async (c) => {
       couponStatus: row.coupon_status,
       couponDescription: row.coupon_description,
       couponEndsAt: row.ends_at,
+      couponCategoryId: row.coupon_category_id ?? null,
+      couponChannel: row.coupon_channel ?? null,
       faturamentoCents: confirmed.cents,
       faturamentoOrders: confirmed.orders,
       pendingCents: pending.cents,
@@ -445,6 +461,25 @@ api.get("/collaborator/me", async (c) => {
       })),
     },
   });
+});
+
+api.patch("/collaborator/coupon", async (c) => {
+  const user = await requireUser(c);
+  const collab = one<{ id: string; coupon_id: string }>(
+    "SELECT id, coupon_id FROM collaborators WHERE user_id = ?",
+    user.id,
+  );
+  if (!collab) throw new HttpError(404, "Colaborador não encontrado.");
+  const b = await c.req.json().catch(() => ({}));
+  const catId = b?.categoryId === undefined ? undefined : (b.categoryId ? String(b.categoryId).trim() || null : null);
+  if (catId) {
+    const exists = one<{ id: string }>("SELECT id FROM catalog_categories WHERE id = ?", catId);
+    if (!exists) throw new HttpError(400, "Categoria inválida.");
+  }
+  if (catId !== undefined) {
+    run("UPDATE coupons SET category_id = ?, updated_at = ? WHERE id = ?", catId, now(), collab.coupon_id);
+  }
+  return c.json({ ok: true });
 });
 
 api.post("/collaborator/messages/:id/read", async (c) => {
@@ -476,13 +511,64 @@ api.post("/collaborator/award/collect", async (c) => {
   return c.json({ ok: true, couponCode: award.coupon_code });
 });
 
+const PROFILE_AVATARS = new Set(["folha", "sol", "lua", "estrela", "fogo", "onda", "coracao", "raio"]);
+
 api.patch("/auth/profile", async (c) => {
   const user = await requireUser(c);
   const body = await c.req.json().catch(() => ({}));
-  const name = str(body.name, 80);
-  if (name.length < 3) throw new HttpError(400, "Informe seu nome completo.");
-  run("UPDATE profiles SET name = ?, updated_at = ? WHERE id = ?", name, now(), user.id);
-  return c.json({ user: publicUser({ ...user, name }) });
+  const patch: {
+    name?: string;
+    nickname?: string | null;
+    bio?: string | null;
+    avatar?: string | null;
+    appearance?: "verde" | "classic" | null;
+  } = {};
+  if (body.name !== undefined) {
+    const name = str(body.name, 80);
+    if (name.length < 3) throw new HttpError(400, "Informe seu nome completo.");
+    patch.name = name;
+  }
+  if (body.nickname !== undefined) {
+    const nickname = str(body.nickname, 24).replace(/\s+/g, " ").trim();
+    if (nickname && (nickname.length < 2 || !/^[\p{L}\p{N} ._-]+$/u.test(nickname))) {
+      throw new HttpError(400, "Apelido inválido. Use de 2 a 24 letras, números, ponto, hífen ou sublinhado.");
+    }
+    patch.nickname = nickname || null;
+  }
+  if (body.bio !== undefined) {
+    const bio = str(body.bio, 160).trim();
+    patch.bio = bio || null;
+  }
+  if (body.avatar !== undefined) {
+    const avatar = body.avatar == null ? "" : String(body.avatar).trim();
+    if (avatar && !PROFILE_AVATARS.has(avatar)) throw new HttpError(400, "Avatar inválido.");
+    patch.avatar = avatar || null;
+  }
+  if (body.appearance !== undefined) {
+    const raw = body.appearance == null ? "" : String(body.appearance).trim();
+    if (raw && raw !== "verde" && raw !== "classic") throw new HttpError(400, "Aparência inválida.");
+    patch.appearance = raw === "verde" || raw === "classic" ? raw : null;
+  }
+  const fields: [keyof typeof patch, keyof typeof user][] = [
+    ["name", "name"],
+    ["nickname", "nickname"],
+    ["bio", "bio"],
+    ["avatar", "avatar"],
+    ["appearance", "appearance"],
+  ];
+  const sets: string[] = [];
+  const params: any[] = [];
+  for (const [key, column] of fields) {
+    if (patch[key] !== undefined && patch[key] !== ((user as any)[column] ?? null)) {
+      sets.push(`${column} = ?`);
+      params.push(patch[key]);
+    }
+  }
+  if (sets.length) {
+    run(`UPDATE profiles SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`, ...params, now(), user.id);
+    bumpSiteVersion();
+  }
+  return c.json({ user: publicUser({ ...user, ...patch }) });
 });
 
 api.patch("/auth/instagram", async (c) => {
@@ -516,6 +602,7 @@ api.patch("/auth/instagram", async (c) => {
     user.id,
   );
   audit(user, "profile.instagram", "profile", user.id, { from: user.instagram, to: instagram });
+  bumpSiteVersion();
   return c.json({ user: publicUser({ ...user, instagram, instagram_changes: changes }) });
 });
 
@@ -858,6 +945,7 @@ api.post("/orders", async (c) => {
     throw error;
   }
 
+  bumpSiteVersion();
   return c.json(
     {
       order: orderWithItems(id),
@@ -963,6 +1051,7 @@ api.post("/subscriptions", async (c) => {
     t,
   );
   audit(user, "subscription.request", "subscription", id, { plan: plan.slug });
+  bumpSiteVersion();
   return c.json(
     {
       ok: true,
@@ -1053,6 +1142,7 @@ api.post("/subscriptions/upgrade", async (c) => {
     upgradePrice,
     upfront,
   });
+  bumpSiteVersion();
 
   return c.json(
     {
@@ -1073,6 +1163,7 @@ api.post("/subscriptions/cancel", async (c) => {
   if (current.cancelled_at) throw new HttpError(400, "Esta assinatura já foi cancelada.");
   run("UPDATE subscriptions SET cancelled_at = ? WHERE id = ?", now(), current.id);
   audit(user, "subscription.cancel", "subscription", current.id);
+  bumpSiteVersion();
   return c.json({
     ok: true,
     message: "Assinatura cancelada. Os benefícios permanecem até o fim do período já contratado.",
@@ -1082,5 +1173,11 @@ api.post("/subscriptions/cancel", async (c) => {
 
 api.get("/public/terms", (c) => {
   const s = getSettings();
-  return c.json({ terms: s.terms_text, privacy: s.privacy_text, supportEmail: s.support_email });
+  return c.json({
+    terms: s.terms_text,
+    privacy: s.privacy_text,
+    rulesTitle: s.rules_title ?? "Regras e restrições",
+    rulesText: s.rules_text ?? "",
+    supportEmail: s.support_email,
+  });
 });

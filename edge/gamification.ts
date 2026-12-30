@@ -443,6 +443,19 @@ export async function awardAchievementsWithDb(db: Db, userId: string, defs: Achi
       if (result.changes > 0) {
         awarded.push(def.id);
         inserted = true;
+        try {
+          const { createNotificationWithDb } = await import("./notifications");
+          await createNotificationWithDb(db, {
+            userId,
+            type: "achievement",
+            title: "Conquista desbloqueada",
+            body: `${def.title} (+${decision.granted} XP)`,
+            link: "/gamificacao",
+            channel: null,
+          });
+        } catch {
+          /* ignore */
+        }
       }
     }
     if (!inserted) break;
@@ -501,7 +514,22 @@ export async function completeChallengesWithDb(db: Db, userId: string, settings:
       decision.granted,
       now(),
     );
-    if (result.changes > 0) completed.push(challenge.id);
+    if (result.changes > 0) {
+      completed.push(challenge.id);
+      try {
+        const { createNotificationWithDb } = await import("./notifications");
+        await createNotificationWithDb(db, {
+          userId,
+          type: "challenge",
+          title: "Desafio concluído",
+          body: `${challenge.title} (+${decision.granted} XP)`,
+          link: "/gamificacao",
+          channel: null,
+        });
+      } catch {
+        /* ignore */
+      }
+    }
   }
   return completed;
 }

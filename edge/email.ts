@@ -64,6 +64,67 @@ export function passwordResetEmail(name: string, link: string) {
   return { subject, html, text };
 }
 
+export function orderStatusEmail(name: string, code: string, statusLabel: string, link: string) {
+  const safeName = escapeHtml(name || "cliente");
+  const subject = `Pedido #${code}: ${statusLabel} — postsallay`;
+  const text = [
+    `Olá, ${name || "cliente"}.`,
+    "",
+    `Seu pedido #${code} mudou de status para: ${statusLabel}.`,
+    "Acompanhe os detalhes nesta página:",
+    link,
+    "",
+    "Se precisar falar com a equipe, responda este e-mail ou use o WhatsApp de atendimento no site.",
+  ].join("\n");
+  const html = `<!doctype html>
+<html lang="pt-BR"><body style="margin:0;padding:24px;background:#f6f7fb;font-family:Arial,Helvetica,sans-serif;color:#1f2330">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:12px;padding:28px">
+    <tr><td>
+      <h1 style="margin:0 0 16px;font-size:20px">Atualização do pedido #${escapeHtml(code)}</h1>
+      <p style="margin:0 0 12px;line-height:1.5">Olá, ${safeName}.</p>
+      <p style="margin:0 0 20px;line-height:1.5">Seu pedido mudou de status para <strong>${escapeHtml(statusLabel)}</strong>.</p>
+      <p style="margin:0 0 24px">
+        <a href="${escapeHtml(link)}" style="display:inline-block;background:#5b3df5;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:bold">Acompanhar pedido</a>
+      </p>
+      <p style="margin:0;font-size:13px;line-height:1.5;color:#5a6072">Se o botão não abrir, copie este endereço no navegador:<br><span style="word-break:break-all">${escapeHtml(link)}</span></p>
+    </td></tr>
+  </table>
+</body></html>`;
+  return { subject, html, text };
+}
+
+export function checkoutReminderEmail(name: string, link: string, summary: string) {
+  const safeName = escapeHtml(name || "cliente");
+  const subject = "Seu pedido está esperando — postsallay";
+  const text = [
+    `Olá, ${name || "cliente"}.`,
+    "",
+    "Você começou um pedido no postsallay e ele ficou esperando.",
+    summary,
+    "",
+    "Finalize pelo link abaixo:",
+    link,
+    "",
+    "Se você já concluiu, ignore este e-mail.",
+  ].join("\n");
+  const html = `<!doctype html>
+<html lang="pt-BR"><body style="margin:0;padding:24px;background:#f6f7fb;font-family:Arial,Helvetica,sans-serif;color:#1f2330">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:12px;padding:28px">
+    <tr><td>
+      <h1 style="margin:0 0 16px;font-size:20px">Seu pedido ficou esperando</h1>
+      <p style="margin:0 0 12px;line-height:1.5">Olá, ${safeName}.</p>
+      <p style="margin:0 0 16px;line-height:1.5">Você começou um pedido no postsallay e ainda não finalizou. Ele continua disponível:</p>
+      <pre style="margin:0 0 20px;padding:12px;border-radius:8px;background:#f2f3f8;font-size:13px;white-space:pre-wrap">${escapeHtml(summary)}</pre>
+      <p style="margin:0 0 24px">
+        <a href="${escapeHtml(link)}" style="display:inline-block;background:#5b3df5;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:bold">Continuar pedido</a>
+      </p>
+      <p style="margin:0;font-size:13px;line-height:1.5;color:#5a6072">Se o botão não abrir, copie este endereço no navegador:<br><span style="word-break:break-all">${escapeHtml(link)}</span></p>
+    </td></tr>
+  </table>
+</body></html>`;
+  return { subject, html, text };
+}
+
 export type SendResult = { ok: boolean; skipped?: boolean; status?: number; error?: string };
 
 /** Envia um e-mail pela Brevo. Nunca lança: o chamador decide o que fazer. */

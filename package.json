@@ -17,7 +17,8 @@
     "hono": "^4.13.23",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7"
+    "react-router-dom": "^7.18.7",
+    "web-push-neo": "^0.1.2"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

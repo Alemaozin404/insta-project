@@ -535,6 +535,7 @@ describe("política do link de redefinição", () => {
       );
     addProfile(RESET_USER, EMAIL, "user", "reset.user");
     addProfile(ADMIN, "reset.admin@postsallay.test", "superadmin", "reset.admin");
+    addProfile("t-collab-user", "parceiro@postsallay.test", "user", "parceiro");
     db.run(
       "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
       ADMIN_SESSION,
@@ -646,7 +647,7 @@ describe("política do link de redefinição", () => {
   test("colaborador cria cupom compartilhado e comissão entra no total confirmado", async () => {
     const created = await post(
       "http://127.0.0.1/api/admin/collaborators",
-      { name: "Parceiro Teste", code: "PARCEIRO5", discountPercent: 5, commissionPercent: 5 },
+      { name: "Parceiro Teste", code: "PARCEIRO5", discountPercent: 5, commissionPercent: 5, email: "parceiro@postsallay.test" },
       { cookie: `postsallay_session=${ADMIN_SESSION}` },
     );
     expect(created.status).toBe(201);
@@ -662,7 +663,7 @@ describe("política do link de redefinição", () => {
 
     const duplicate = await post(
       "http://127.0.0.1/api/admin/collaborators",
-      { name: "Outro", code: "PARCEIRO5", discountPercent: 5, commissionPercent: 5 },
+      { name: "Outro", code: "PARCEIRO5", discountPercent: 5, commissionPercent: 5, email: "parceiro@postsallay.test" },
       { cookie: `postsallay_session=${ADMIN_SESSION}` },
     );
     expect(duplicate.status).toBe(409);

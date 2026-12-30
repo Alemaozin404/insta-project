@@ -6,9 +6,9 @@ import { Icon } from "@/components/icons";
 const SEVERITY_STYLE: Record<Severity, string> = {
   critical: "border-pink/40 bg-pink/10 text-pink",
   high: "border-flame/40 bg-flame/10 text-flame",
-  medium: "border-[#ffc46b]/40 bg-[#ffc46b]/10 text-[#ffc46b]",
-  low: "border-white/15 bg-white/5 text-mist",
-  info: "border-white/15 bg-white/5 text-mist",
+  medium: "border-[#59431c]/40 bg-[#59431c]/10 text-[#59431c]",
+  low: "border-vetiver/15 bg-vetiver/5 text-mist",
+  info: "border-vetiver/15 bg-vetiver/5 text-mist",
 };
 
 const STATUS_LABEL: Record<Incident["status"], string> = {
@@ -92,7 +92,7 @@ export default function Diagnostico() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="eyebrow mb-2">Engenharia</p>
           <h1 className="font-display text-2xl font-bold tracking-tight">Diagnóstico (ADRE)</h1>
@@ -112,7 +112,7 @@ export default function Diagnostico() {
       </div>
 
       {message && (
-        <div className="rounded-xl border border-white/12 bg-white/5 px-4 py-2.5 text-xs text-white/85">{message}</div>
+        <div className="rounded-xl border border-vetiver/12 bg-vetiver/5 px-4 py-2.5 text-xs text-bark/85">{message}</div>
       )}
 
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -125,7 +125,7 @@ export default function Diagnostico() {
                   ? "border-green/40 bg-green/10 text-green"
                   : snapshot.health.level === "critical"
                     ? "border-pink/40 bg-pink/10 text-pink"
-                    : "border-[#ffc46b]/40 bg-[#ffc46b]/10 text-[#ffc46b]"
+                    : "border-[#59431c]/40 bg-[#59431c]/10 text-[#59431c]"
               }`}
             >
               {snapshot.health.score}
@@ -172,7 +172,7 @@ export default function Diagnostico() {
         </div>
 
         {active.length === 0 ? (
-          <p className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-6 text-center text-sm text-mist">
+          <p className="rounded-xl border border-vetiver/10 bg-vetiver/[0.03] px-4 py-6 text-center text-sm text-mist">
             Nenhum incidente ativo. Erros de JavaScript, promises, rede, recursos, desempenho e overflow aparecem aqui
             automaticamente.
           </p>
@@ -185,7 +185,7 @@ export default function Diagnostico() {
               const latest = incident.validations[incident.validations.length - 1];
               const wait = Math.max(0, Math.ceil((cooldownUntil - tick) / 1000));
               return (
-                <li key={incident.id} className="rounded-2xl border border-white/10 bg-black/20 p-4">
+                <li key={incident.id} className="rounded-2xl border border-vetiver/10 bg-vetiver/5 p-4">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className={`chip border ${SEVERITY_STYLE[incident.severity]}`}>{incident.severity}</span>
                     <span className="chip">{STATUS_LABEL[incident.status]}</span>
@@ -202,11 +202,11 @@ export default function Diagnostico() {
                     {incident.file ? ` · ${incident.file}${incident.line ? `:${incident.line}` : ""}` : ""}
                   </p>
 
-                  <div className="mt-3 rounded-xl border border-white/8 bg-white/[0.02] p-3">
+                  <div className="mt-3 rounded-xl border border-vetiver/8 bg-vetiver/[0.02] p-3">
                     <p className="text-[0.68rem] uppercase tracking-wider text-mist">
                       Causa · confiança {incident.rootCause.confidence}
                     </p>
-                    <p className="mt-1 text-xs leading-relaxed text-white/85">{incident.rootCause.statement}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-bark/85">{incident.rootCause.statement}</p>
                     <p className="mt-2 text-[0.7rem] leading-relaxed text-mist">
                       Esperado: {incident.expected}
                       <br />
@@ -215,11 +215,11 @@ export default function Diagnostico() {
                   </div>
 
                   <details className="mt-3 text-xs text-mist">
-                    <summary className="cursor-pointer select-none text-white/70">Evidências ({incident.evidence.length})</summary>
+                    <summary className="cursor-pointer select-none text-bark/70">Evidências ({incident.evidence.length})</summary>
                     <ul className="mt-2 space-y-1.5">
                       {incident.evidence.map((evidence, index) => (
-                        <li key={`${evidence.kind}-${index}`} className="rounded-lg bg-black/25 px-2.5 py-1.5">
-                          <span className="mr-1 text-[0.62rem] uppercase tracking-wider text-white/40">{evidence.kind}</span>
+                        <li key={`${evidence.kind}-${index}`} className="rounded-lg bg-vetiver/5 px-2.5 py-1.5">
+                          <span className="mr-1 text-[0.62rem] uppercase tracking-wider text-bark/40">{evidence.kind}</span>
                           <span className="whitespace-pre-wrap break-words text-[0.7rem]">{evidence.detail}</span>
                         </li>
                       ))}
@@ -228,8 +228,8 @@ export default function Diagnostico() {
                       <p className="mt-2 text-[0.7rem]">Dependências: {incident.dependencies.join(", ")}</p>
                     )}
                     {latest && (
-                      <div className="mt-2 rounded-lg border border-white/10 px-2.5 py-2">
-                        <p className="text-[0.68rem] text-white/70">
+                      <div className="mt-2 rounded-lg border border-vetiver/10 px-2.5 py-2">
+                        <p className="text-[0.68rem] text-bark/70">
                           Última validação: {latest.verdict} · {latest.checks.filter((check) => check.ok).length}/
                           {latest.checks.length} verificações OK
                         </p>
@@ -285,7 +285,7 @@ export default function Diagnostico() {
                   </div>
 
                   {promptOpen && (
-                    <pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-white/10 bg-black/35 p-3 text-[0.68rem] leading-relaxed text-white/80">
+                    <pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-vetiver/10 bg-vetiver/8 p-3 text-[0.68rem] leading-relaxed text-bark/80">
                       {prompt}
                     </pre>
                   )}
@@ -305,7 +305,7 @@ export default function Diagnostico() {
         {history.length === 0 ? (
           <p className="mt-3 text-xs text-mist">Nenhum incidente encerrado ainda.</p>
         ) : (
-          <div className="mt-3 overflow-x-auto">
+          <div className="tbl-plain mt-3 overflow-x-auto">
             <table className="w-full min-w-[560px] text-left text-[0.72rem]">
               <thead className="text-[0.62rem] uppercase tracking-wider text-mist">
                 <tr>
@@ -318,10 +318,10 @@ export default function Diagnostico() {
               <tbody className="divide-y divide-white/8">
                 {history.map((incident) => (
                   <tr key={incident.id}>
-                    <td className="max-w-[280px] truncate py-2 pr-3">{incident.title}</td>
-                    <td className="py-2 pr-3 text-mist">{incident.category}</td>
-                    <td className="py-2 pr-3">{STATUS_LABEL[incident.status]}</td>
-                    <td className="py-2 text-mist">{dt(incident.lastSeenAt)}</td>
+                    <td data-label="Incidente" className="max-w-[280px] truncate py-2 pr-3">{incident.title}</td>
+                    <td data-label="Categoria" className="py-2 pr-3 text-mist">{incident.category}</td>
+                    <td data-label="Status" className="py-2 pr-3">{STATUS_LABEL[incident.status]}</td>
+                    <td data-label="Última ocorrência" className="py-2 text-mist">{dt(incident.lastSeenAt)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -331,7 +331,7 @@ export default function Diagnostico() {
       </section>
 
       <section className="card p-4 text-[0.7rem] leading-relaxed text-mist">
-        <h2 className="font-display text-sm font-bold text-white">Limites e autonomia</h2>
+        <h2 className="font-display text-sm font-bold text-bark">Limites e autonomia</h2>
         <p className="mt-1">
           O ADRE detecta, investiga e gera o prompt — mas não altera arquivos. A correção exige autorização explícita e
           deve ser aplicada fora da aplicação, com diffs revisáveis. Validações exigem janela mínima de 5 s, verificações

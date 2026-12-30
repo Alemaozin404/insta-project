@@ -7,10 +7,14 @@ export default function Legal() {
   const { boot } = useApp();
   const { pathname } = useLocation();
   const isPrivacy = pathname.includes("privacidade");
+  const isRules = pathname.includes("regras");
 
   useEffect(() => {
-    if (boot) document.title = `${isPrivacy ? "Privacidade" : "Termos de uso"} · ${boot.settings.platformName}`;
-  }, [boot, isPrivacy]);
+    if (boot) {
+      const label = isRules ? "Regras e restrições" : isPrivacy ? "Privacidade" : "Termos de uso";
+      document.title = `${label} · ${boot.settings.platformName}`;
+    }
+  }, [boot, isPrivacy, isRules]);
 
   if (!boot) {
     return (
@@ -21,24 +25,45 @@ export default function Legal() {
     );
   }
 
-  const text = isPrivacy ? boot.settings.privacy : boot.settings.terms;
+  const title = isRules
+    ? boot.settings.rulesTitle || "Regras e restrições"
+    : isPrivacy
+      ? "Política de privacidade"
+      : "Termos de uso";
+  const text = isRules ? boot.settings.rulesText : isPrivacy ? boot.settings.privacy : boot.settings.terms;
+  const otherLinks = isRules
+    ? [
+        { to: "/termos", label: "Ler termos de uso" },
+        { to: "/privacidade", label: "Ler política de privacidade" },
+      ]
+    : isPrivacy
+      ? [
+          { to: "/termos", label: "Ler termos de uso" },
+          { to: "/regras", label: "Ler regras e restrições" },
+        ]
+      : [
+          { to: "/privacidade", label: "Ler política de privacidade" },
+          { to: "/regras", label: "Ler regras e restrições" },
+        ];
 
   return (
     <div className="container-x py-12 sm:py-16">
       <div className="mx-auto max-w-2xl">
         <p className="eyebrow mb-3">Institucional</p>
-        <h1 className="display text-3xl sm:text-4xl">
-          {isPrivacy ? "Política de privacidade" : "Termos de uso"}
-        </h1>
+        <h1 className="display text-3xl sm:text-4xl">{title}</h1>
         <div className="prose-cine mt-8 space-y-4 text-sm">
-          {text.split(/\n{2,}/).map((paragraph, i) => (
-            <p key={i}>{paragraph}</p>
-          ))}
+          {text?.trim() ? (
+            text.split(/\n{2,}/).map((paragraph, i) => <p key={i}>{paragraph}</p>)
+          ) : (
+            <p>Nenhuma regra cadastrada até o momento.</p>
+          )}
         </div>
         <div className="mt-10 flex flex-wrap gap-2">
-          <Link to={isPrivacy ? "/termos" : "/privacidade"} className="btn btn-ghost btn-sm">
-            {isPrivacy ? "Ler termos de uso" : "Ler política de privacidade"}
-          </Link>
+          {otherLinks.map((link) => (
+            <Link key={link.to} to={link.to} className="btn btn-ghost btn-sm">
+              {link.label}
+            </Link>
+          ))}
           <a href={`mailto:${boot.settings.supportEmail}`} className="btn btn-ghost btn-sm">
             Falar com o suporte
           </a>

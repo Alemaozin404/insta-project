@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { money, API_BASE } from "@/lib/api";
+import { money, API_BASE, api } from "@/lib/api";
 import { useToast } from "@/lib/store";
 import { Icon } from "@/components/icons";
 import { Alert, Button, Field, Input, Modal, Select, Textarea, Toggle } from "@/components/ui";
@@ -57,10 +57,19 @@ const ICONS = ["users", "heart", "play", "eye", "spark", "star", "zap", "crown"]
 
 export default function CatalogAdmin({ channel = "instagram" }: { channel?: "instagram" | "tiktok" }) {
   const { data, loading, error, reload } = useAdminData<CatalogData>("/admin/catalog");
+  const offersData = useAdminData<{ offers: { id: string; channel: string; name: string; percent: number; active: boolean }[] }>(
+    "/admin/offers",
+  );
   const { save, busy } = useSaver();
   const toast = useToast();
   const isTiktok = channel === "tiktok";
   const categories = (data?.categories ?? []).filter((c) => (c.channel ?? "instagram") === channel);
+
+  const [busyGeneral, setBusyGeneral] = useState(false);
+  const generalOffer = (offersData.data?.offers ?? []).find(
+    (o) => (o.channel ?? "instagram") === channel && o.name === "Desconto geral",
+  );
+  const generalPercent = generalOffer && generalOffer.active ? generalOffer.percent : 0;
 
   const [categoryModal, setCategoryModal] = useState<{ open: boolean; category?: Category }>({ open: false });
   const [productModal, setProductModal] = useState<{ open: boolean; product?: Product; categoryId?: string }>({
@@ -81,7 +90,7 @@ export default function CatalogAdmin({ channel = "instagram" }: { channel?: "ins
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="eyebrow mb-2">{isTiktok ? "Catálogo TikTok" : "Catálogo"}</p>
           <h1 className="font-display text-2xl font-bold tracking-tight">
@@ -109,6 +118,61 @@ export default function CatalogAdmin({ channel = "instagram" }: { channel?: "ins
         <AdminLoading rows={5} />
       ) : (
         <>
+          <AdminSection
+            title="Desconto geral"
+            description="Desconto aplicado a todos os serviços deste canal. Escolha o percentual ou desative."
+          >
+            <div className="flex flex-wrap items-center gap-3">
+              <Select
+                value={String(generalPercent)}
+                disabled={busyGeneral}
+                onChange={async (e) => {
+                  const p = Number(e.target.value);
+                  setBusyGeneral(true);
+                  try {
+                    if (p === 0) {
+                      if (generalOffer) {
+                        await api(`/admin/offers/${generalOffer.id}`, { method: "DELETE" });
+                      }
+                    } else if (generalOffer) {
+                      await api(`/admin/offers/${generalOffer.id}`, {
+                        method: "PATCH",
+                        body: { percent: p, active: true, weekdays: [] },
+                      });
+                    } else {
+                      await api("/admin/offers", {
+                        method: "POST",
+                        body: {
+                          name: "Desconto geral",
+                          description: "Desconto geral aplicado a todos os serviços.",
+                          channel,
+                          percent: p,
+                          weekdays: [],
+                          active: true,
+                        },
+                      });
+                    }
+                    await offersData.reload();
+                    await reload();
+                    toast("Desconto geral atualizado.", "success");
+                  } catch (err) {
+                    toast(err instanceof Error ? err.message : "Falha ao salvar.", "error");
+                  } finally {
+                    setBusyGeneral(false);
+                  }
+                }}
+              >
+                <option value="0">Desativado</option>
+                <option value="5">5%</option>
+                <option value="10">10%</option>
+                <option value="15">15%</option>
+                <option value="20">20%</option>
+                <option value="25">25%</option>
+              </Select>
+              {busyGeneral && <span className="text-xs text-mist">Salvando…</span>}
+            </div>
+          </AdminSection>
+
           {categories.length === 0 && (
             <AdminSection title="Nenhuma categoria" description="Crie a primeira categoria para montar o catálogo.">
               <Button onClick={() => setCategoryModal({ open: true })} icon="plus">
@@ -156,7 +220,7 @@ export default function CatalogAdmin({ channel = "instagram" }: { channel?: "ins
                 ) : (
                   <div className="space-y-4">
                     {category.products.map((product) => (
-                      <div key={product.id} className="rounded-2xl border border-white/8 bg-black/20 p-4">
+                      <div key={product.id} className="rounded-2xl border border-vetiver/8 bg-vetiver/5 p-4">
                         <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                           <div>
                             <div className="flex items-center gap-2">
@@ -203,43 +267,43 @@ export default function CatalogAdmin({ channel = "instagram" }: { channel?: "ins
                                 <th>Desc. planos</th>
                                 <th>Selos</th>
                                 <th>Status</th>
-                                <th className="text-right">Ações</th>
+                                <th className="tbl-actions text-right">Ações</th>
                               </tr>
                             </thead>
                             <tbody>
                               {product.packages.map((pkg) => (
                                 <tr key={pkg.id}>
-                                  <td className="font-semibold">{pkg.quantity.toLocaleString("pt-BR")}</td>
-                                  <td>{money(pkg.originalPriceCents)}</td>
-                                  <td>{pkg.promoPriceCents ? money(pkg.promoPriceCents) : "—"}</td>
-                                  <td>{pkg.costCents === null ? <span className="text-flame">não informado</span> : money(pkg.costCents)}</td>
-                                  <td>
+                                  <td data-label="Qtd." className="font-semibold">{pkg.quantity.toLocaleString("pt-BR")}</td>
+                                  <td data-label="Normal">{money(pkg.originalPriceCents)}</td>
+                                  <td data-label="Promo">{pkg.promoPriceCents ? money(pkg.promoPriceCents) : "—"}</td>
+                                  <td data-label="Custo">{pkg.costCents === null ? <span className="text-flame">não informado</span> : money(pkg.costCents)}</td>
+                                  <td data-label="Margem">
                                     {pkg.margin === null ? (
                                       <span className="text-mist">—</span>
                                     ) : (
-                                      <span className={pkg.margin < 20 ? "text-pink" : "text-emerald-300"}>
+                                      <span className={pkg.margin < 20 ? "text-pink" : "text-vetiver-dark"}>
                                         {pkg.margin.toFixed(1)}%
                                       </span>
                                     )}
                                   </td>
-                                  <td className="text-mist">
+                                  <td data-label="Desc. planos" className="text-mist">
                                     {pkg.essentialDiscount ?? "—"} / {pkg.premiumDiscount ?? "—"}
                                   </td>
-                                  <td>
+                                  <td data-label="Selos">
                                     <div className="flex flex-wrap gap-1">
                                       {pkg.isOffer && <span className="chip chip-flame !px-1.5 !py-0 !text-[0.55rem]">oferta</span>}
                                       {pkg.isNew && <span className="chip chip-violet !px-1.5 !py-0 !text-[0.55rem]">novo</span>}
                                       {pkg.popularity >= 40 && <span className="chip !px-1.5 !py-0 !text-[0.55rem]">popular</span>}
                                     </div>
                                   </td>
-                                  <td>
+                                  <td data-label="Status">
                                     {pkg.active ? (
                                       <span className="chip chip-green">ativo</span>
                                     ) : (
                                       <span className="chip chip-muted">inativo</span>
                                     )}
                                   </td>
-                                  <td>
+                                  <td data-label="Ações">
                                     <div className="flex justify-end gap-1.5">
                                       <button
                                         className="btn btn-ghost btn-sm"
@@ -676,8 +740,8 @@ function PackageEditor({
         <div className="flex items-start gap-2.5">
           <Icon name="warning" className="mt-0.5 h-4 w-4 shrink-0 text-flame" />
           <div className="flex-1">
-            <p className="text-[0.72rem] font-semibold text-[#ffe0c9]">Autorização para margem/desconto fora do limite</p>
-            <p className="mt-0.5 text-[0.68rem] leading-relaxed text-[#ffe0c9]/80">
+            <p className="text-[0.72rem] font-semibold text-[#59431c]">Autorização para margem/desconto fora do limite</p>
+            <p className="mt-0.5 text-[0.68rem] leading-relaxed text-[#59431c]/80">
               Use somente quando necessário. A ação fica registrada no log de atividade.
             </p>
             <div className="mt-2.5 space-y-2">

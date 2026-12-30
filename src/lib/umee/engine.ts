@@ -12,7 +12,7 @@ import { getUIE } from "@/lib/uie";
 import { umeeApi } from "./api";
 import type { Recognition, UmeeState } from "./types";
 
-const EXPLORABLE = /^\/(catalogo|planos|conta|termos|privacidade|progresso)?\/?$/;
+const EXPLORABLE = /^\/(catalogo|planos|conta|termos|privacidade|regras|progresso)?\/?$/;
 const BLOCKED = /^\/(admin|checkout|entrar|criar-conta|recuperar-senha|redefinir-senha)/;
 
 export function explorablePath(path: string): string | null {

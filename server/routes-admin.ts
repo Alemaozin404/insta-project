@@ -9,6 +9,7 @@ import {
   assertPassword,
   audit,
   backupCodesLeft,
+  basePrice,
   bool,
   buildCatalog,
   checkSecondFactor,
@@ -31,6 +32,35 @@ import {
 } from "./core";
 import { generateTotpSecret, otpauthUrl, verifyTotp } from "./totp";
 import { monthLabel, settlePendingMonths } from "./collaborator-awards";
+import { grantEventTicketsForOrder } from "./events";
+import { grantSorteCreditsForOrder, listSorteSlices, sorteProfitLocal } from "./sorte";
+import { isEventConfirmedStatus } from "./events-core";
+import {
+  SORTE_KIND_LABELS,
+  SORTE_PRIZE_KINDS,
+  SORTE_SETTING_CREDIT_CENTS,
+  SORTE_SETTING_PACKS,
+  formatSorteChance,
+  parseSorteCreditCents,
+  parseSorteCreditPacks,
+  parseSorteSubOfferCredits,
+  parseSorteSubOfferPercent,
+  sorteCreditConfig,
+  sorteSubOfferConfig,
+  SORTE_SETTING_SUB_OFFER_ENABLED,
+  SORTE_SETTING_SUB_OFFER_PERCENT,
+  SORTE_SETTING_SUB_OFFER_CREDITS,
+  isSorteFulfillmentStatus,
+  isSortePrizeKind,
+  isSorteQuantityKind,
+  sorteChance,
+  sorteOddsFromSlices,
+  sorteWeightTotal,
+  SORTE_FULFILLMENT_LABELS,
+  type SortePrizeKind,
+  type SorteSlice,
+} from "./sorte-core";
+import { bumpSiteVersion } from "./realtime";
 
 export const admin = new Hono<{ Variables: { adminUser: User } }>();
 
@@ -38,6 +68,16 @@ admin.use("*", async (c, next) => {
   const user = await requireAdmin(c);
   c.set("adminUser", user);
   await next();
+});
+
+admin.use("*", async (c, next) => {
+  await next();
+  if (["POST", "PATCH", "PUT", "DELETE"].includes(c.req.method)) {
+    const status = (c.res as any)?.status ?? 200;
+    if (status >= 200 && status < 400) {
+      bumpSiteVersion();
+    }
+  }
 });
 
 const actor = (c: any) => c.get("adminUser") as User;
@@ -216,10 +256,12 @@ admin.get("/profit", async (c) => {
   )!;
 
   const percent = reservePercent();
+  const taxesPercent = Math.max(0, Math.min(100, pricingRules().taxes_percent ?? 0));
   const salesCents = orderSales.total + subscriptionSales.total;
   const collaboratorCents = commission.total;
   const distributorCents = distributor.total;
   const reserveCents = Math.round((salesCents * percent) / 100);
+  const taxesCents = Math.round((salesCents * taxesPercent) / (100 + taxesPercent));
   const costsCents = collaboratorCents + distributorCents + reserveCents;
   const profitCents = salesCents - costsCents;
 
@@ -251,6 +293,8 @@ admin.get("/profit", async (c) => {
       distributorEstimatedCents: distributor.estimated,
       reserveCents,
       reservePercent: percent,
+      taxesCents,
+      taxesPercent,
     },
     profitCents,
     costsCents,
@@ -748,8 +792,8 @@ admin.post("/plans", async (c) => {
   if (!priceCents || priceCents <= 0) throw new HttpError(400, "Informe o preço do plano.");
   const id = uuid();
   run(
-    `INSERT INTO subscription_plans (id, slug, name, tagline, price_cents, period, discount_percent, insurance_percent, benefits, badge, highlight, active, archived, sort_order, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+    `INSERT INTO subscription_plans (id, slug, name, tagline, price_cents, period, discount_percent, insurance_percent, sorte_credits_month, benefits, badge, highlight, active, archived, sort_order, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
     id,
     slug,
     name,
@@ -758,6 +802,7 @@ admin.post("/plans", async (c) => {
     str(b.period, 20) || "monthly",
     int(b.discountPercent, 0),
     Math.max(0, Math.min(100, int(b.insurancePercent, 15))),
+    Math.max(0, Math.min(1000, int(b.sorteCreditsPerMonth, 0))),
     JSON.stringify(Array.isArray(b.benefits) ? b.benefits.map((x: any) => str(x, 200)).filter(Boolean) : []),
     str(b.badge, 40) || null,
     bool(b.highlight),
@@ -790,6 +835,9 @@ admin.patch("/plans/:id", async (c) => {
   if (b.period !== undefined) set("period", str(b.period, 20) || "monthly");
   if (b.discountPercent !== undefined) set("discount_percent", Math.max(0, Math.min(90, int(b.discountPercent))));
   if (b.insurancePercent !== undefined) set("insurance_percent", Math.max(0, Math.min(100, int(b.insurancePercent))));
+  if (b.sorteCreditsPerMonth !== undefined) {
+    set("sorte_credits_month", Math.max(0, Math.min(1000, int(b.sorteCreditsPerMonth))));
+  }
   if (b.benefits !== undefined) {
     set("benefits", JSON.stringify(Array.isArray(b.benefits) ? b.benefits.map((x: any) => str(x, 200)).filter(Boolean) : []));
   }
@@ -1060,6 +1108,12 @@ function collaboratorUserId(email: string, currentId?: string): string | null {
   return profile.id;
 }
 
+function couponChannel(raw: unknown): "instagram" | "tiktok" | "all" {
+  if (raw === "tiktok") return "tiktok";
+  if (raw === "all") return "all";
+  return "instagram";
+}
+
 function collaboratorPayload(row: any) {
   const totals = collaboratorTotals(row.id);
   const messages =
@@ -1072,6 +1126,7 @@ function collaboratorPayload(row: any) {
     id: row.id,
     name: row.name,
     userId: row.user_id ?? null,
+    accountLinked: !!row.user_id,
     accountEmail: row.account_email ?? null,
     notes: row.notes,
     status: row.status,
@@ -1082,6 +1137,8 @@ function collaboratorPayload(row: any) {
     couponValue: row.coupon_value,
     couponDiscountLabel: row.coupon_type === "fixed" ? toBRL(row.coupon_value) : `${row.coupon_value}%`,
     couponStatus: row.coupon_status,
+    couponCategoryId: row.coupon_category_id ?? null,
+    couponChannel: row.coupon_channel ?? null,
     createdAt: row.created_at,
     confirmedCents: totals.confirmedCents,
     confirmedOrders: totals.confirmedOrders,
@@ -1097,7 +1154,7 @@ function collaboratorPayload(row: any) {
 admin.get("/collaborators", async (c) => {
   const rows = q<any>(
     `SELECT col.*, cp.code AS coupon_code, cp.type AS coupon_type, cp.value AS coupon_value, cp.status AS coupon_status,
-            u.email AS account_email
+            cp.category_id AS coupon_category_id, cp.channel AS coupon_channel, u.email AS account_email
        FROM collaborators col JOIN coupons cp ON cp.id = col.coupon_id
        LEFT JOIN profiles u ON u.id = col.user_id
       ORDER BY col.created_at DESC`,
@@ -1150,7 +1207,7 @@ admin.get("/collaborators/:id", async (c) => {
   const id = c.req.param("id");
   const row = one<any>(
     `SELECT col.*, cp.code AS coupon_code, cp.type AS coupon_type, cp.value AS coupon_value, cp.status AS coupon_status,
-            u.email AS account_email
+            cp.category_id AS coupon_category_id, cp.channel AS coupon_channel, u.email AS account_email
        FROM collaborators col JOIN coupons cp ON cp.id = col.coupon_id
        LEFT JOIN profiles u ON u.id = col.user_id
       WHERE col.id = ?`,
@@ -1198,20 +1255,25 @@ admin.post("/collaborators", async (c) => {
     throw new HttpError(409, "Já existe um cupom com este código. Escolha outro código para o colaborador.");
   }
 
-  const userId = collaboratorUserId(str(b.email, 160));
+  // O vínculo com a conta é obrigatório: é o que impede o colaborador de usar o
+  // próprio cupom e de receber a própria comissão.
+  const email = str(b.email, 160).trim();
+  if (!email) throw new HttpError(400, "Informe o e-mail da conta do colaborador.");
+  const userId = collaboratorUserId(email);
   const couponId = uuid();
   const id = uuid();
   const t = now();
   const tx = db.transaction(() => {
     run(
       `INSERT INTO coupons (id, code, type, value, starts_at, ends_at, max_uses, max_uses_per_user, min_purchase_cents,
-        category_id, required_plan_id, eligible, requires_approval, first_purchase_only, status, description, campaign_name,
+        category_id, channel, required_plan_id, eligible, requires_approval, first_purchase_only, status, description, campaign_name,
         benefit_type, special_benefit, distribution, eligibility_json, created_at, updated_at)
-       VALUES (?, ?, 'percent', ?, NULL, NULL, NULL, 1000, 0, NULL, NULL, 'all', 0, 0, 'active', ?, 'Colaboradores',
+       VALUES (?, ?, 'percent', ?, NULL, NULL, NULL, 1000, 0, NULL, ?, NULL, 'all', 0, 0, 'active', ?, 'Colaboradores',
         'percent', NULL, NULL, '{}', ?, ?)`,
       couponId,
       code,
       discount,
+      couponChannel(b.channel),
       `Cupom do colaborador ${name}`,
       t,
       t,
@@ -1258,7 +1320,11 @@ admin.patch("/collaborators/:id", async (c) => {
     set("commission_percent", commission);
   }
   if (b.notes !== undefined) set("notes", str(b.notes, 300) || null);
-  if (b.email !== undefined) set("user_id", collaboratorUserId(str(b.email, 160), id));
+  if (b.email !== undefined) {
+    const email = str(b.email, 160).trim();
+    if (!email) throw new HttpError(400, "Informe o e-mail da conta do colaborador.");
+    set("user_id", collaboratorUserId(email, id));
+  }
   if (b.status !== undefined) {
     const status = b.status === "inactive" ? "inactive" : "active";
     set("status", status);
@@ -1266,6 +1332,13 @@ admin.patch("/collaborators/:id", async (c) => {
     if (coupon && !coupon.canceled_at && !coupon.suspended_at) {
       run("UPDATE coupons SET status = ? WHERE id = ?", status === "active" ? "active" : "inactive", coupon.id);
     }
+  }
+  if (b.categoryId !== undefined) {
+    const catId = b.categoryId ? String(b.categoryId).trim() || null : null;
+    run("UPDATE coupons SET category_id = ?, updated_at = ? WHERE id = ?", catId, now(), current.coupon_id);
+  }
+  if (b.channel !== undefined) {
+    run("UPDATE coupons SET channel = ?, updated_at = ? WHERE id = ?", couponChannel(b.channel), now(), current.coupon_id);
   }
   if (fields.length) {
     set("updated_at", now());
@@ -1653,6 +1726,7 @@ admin.delete("/users/:id", async (c) => {
     run("DELETE FROM gamification_preferences WHERE user_id = ?", id);
     run("DELETE FROM collaborator_commissions WHERE user_id = ?", id);
     run("DELETE FROM admin_logs WHERE user_id = ?", id);
+    run("DELETE FROM event_ticket_grants WHERE user_id = ?", id);
     // orders -> order_items
     const orderIds = q<{ id: string }>("SELECT id FROM orders WHERE user_id = ?", id).map((r) => r.id);
     for (const oid of orderIds) run("DELETE FROM order_items WHERE order_id = ?", oid);
@@ -1761,6 +1835,10 @@ admin.patch("/orders/:code", async (c) => {
     if (!ORDER_STATUSES.includes(b.status)) throw new HttpError(400, "Status inválido.");
     run("UPDATE orders SET status = ?, updated_at = ? WHERE id = ?", b.status, now(), order.id);
     audit(actor(c), "order.status", "order", order.id, { from: order.status, to: b.status });
+    if (isEventConfirmedStatus(b.status)) {
+      grantEventTicketsForOrder({ id: order.id, user_id: order.user_id, total_cents: order.total_cents });
+      grantSorteCreditsForOrder({ id: order.id, user_id: order.user_id });
+    }
   }
   if (b.notes !== undefined) {
     const notes = str(b.notes, 2000);
@@ -1776,6 +1854,8 @@ admin.delete("/orders/:code", async (c) => {
   if (!order) throw new HttpError(404, "Pedido não encontrado.");
   // Redemptions store the order id without a foreign key, so clear them with the order.
   run("DELETE FROM coupon_redemptions WHERE order_id = ?", order.id);
+  run("DELETE FROM event_ticket_grants WHERE order_id = ?", order.id);
+  run("DELETE FROM sorte_credits WHERE order_id = ?", order.id);
   run("DELETE FROM orders WHERE id = ?", order.id);
   audit(actor(c), "order.delete", "order", order.id, {
     code: order.code,
@@ -1783,6 +1863,310 @@ admin.delete("/orders/:code", async (c) => {
     totalCents: order.total_cents,
     customerEmail: order.customer_email,
   });
+  return c.json({ ok: true });
+});
+
+/* ---------------------------- lucro individual ---------------------------- */
+
+// Visão somente leitura: preço de venda, custo do distribuidor, margem e lucro
+// líquido por unidade de cada pacote do catálogo, mais o painel do jogo Sorte.
+admin.get("/unit-profit", async (c) => {
+  const categories = q<any>("SELECT * FROM catalog_categories WHERE active = 1 ORDER BY sort_order, name");
+  const products = q<any>("SELECT * FROM catalog_products WHERE active = 1 ORDER BY sort_order, name");
+  const packages = q<any>("SELECT * FROM catalog_packages WHERE active = 1 ORDER BY quantity, sort_order");
+  const rules = pricingRules();
+  const taxesPercent = Math.max(0, Math.min(100, Number(rules.taxes_percent ?? 0)));
+
+  const channels: Record<"instagram" | "tiktok", any[]> = { instagram: [], tiktok: [] };
+  for (const channel of ["instagram", "tiktok"] as const) {
+    for (const cat of categories) {
+      const catProducts = products
+        .filter((p) => p.category_id === cat.id)
+        .map((p) => {
+          const catPackages = packages
+            .filter((pkg) => pkg.product_id === p.id)
+            .map((pkg) => {
+              const salePriceCents = basePrice(pkg);
+              const cost = pkg.cost_cents === null || pkg.cost_cents === undefined ? null : Number(pkg.cost_cents);
+              const extraFeeCents = Number(pkg.extra_fee_cents ?? 0);
+              const netProfitCents = cost === null ? null : salePriceCents - cost - extraFeeCents;
+              const marginPercent =
+                netProfitCents === null || salePriceCents <= 0
+                  ? null
+                  : Math.round((netProfitCents / salePriceCents) * 1000) / 10;
+              return {
+                id: pkg.id,
+                quantity: pkg.quantity,
+                salePriceCents,
+                salePrice: toBRL(salePriceCents),
+                normalPriceCents: pkg.original_price_cents,
+                normalPrice: toBRL(pkg.original_price_cents),
+                offerApplied: false,
+                distributorCostCents: cost,
+                distributorCost: cost === null ? null : toBRL(cost),
+                extraFeeCents,
+                extraFee: toBRL(extraFeeCents),
+                netProfitCents,
+                netProfit: netProfitCents === null ? null : toBRL(netProfitCents),
+                marginPercent,
+              };
+            });
+          return { id: p.id, name: p.name, packages: catPackages };
+        })
+        .filter((p) => p.packages.length > 0);
+      if (catProducts.length > 0) {
+        channels[channel].push({ id: cat.id, name: cat.name, products: catProducts });
+      }
+    }
+  }
+
+  return c.json({ channels, taxesPercent, offer: null, sorte: sorteProfitLocal() });
+});
+
+/* ---------------------------------- sorte --------------------------------- */
+
+const SORTE_WINNING_KINDS = "('seguidores','curtidas','visualizacoes','secreto')";
+
+admin.get("/sorte", async (c) => {
+  const rows = q<any>(
+    `SELECT s.id, s.prize_key, s.prize_kind, s.prize_label, s.fulfillment_status, s.fulfilled_at,
+            s.admin_note, s.created_at, p.name AS user_name, p.email AS user_email,
+            p.instagram AS user_instagram
+       FROM sorte_spins s JOIN profiles p ON p.id = s.user_id
+      WHERE s.prize_kind IN ${SORTE_WINNING_KINDS}
+      ORDER BY s.created_at DESC LIMIT 300`,
+  );
+  const summary = one<any>(
+    `SELECT COUNT(*) AS total,
+            COALESCE(SUM(CASE WHEN fulfillment_status = 'pending' THEN 1 ELSE 0 END), 0) AS pending,
+            COALESCE(SUM(CASE WHEN fulfillment_status = 'delivered' THEN 1 ELSE 0 END), 0) AS delivered,
+            COALESCE(SUM(CASE WHEN prize_kind = 'secreto' THEN 1 ELSE 0 END), 0) AS secret
+       FROM sorte_spins WHERE prize_kind IN ${SORTE_WINNING_KINDS}`,
+  );
+  const secretRows = q<any>("SELECT * FROM sorte_secret_prizes ORDER BY slot");
+  const slices = listSorteSlices();
+  const totalWeight = sorteWeightTotal(slices);
+  const settings = getSettings();
+  const creditConfig = sorteCreditConfig(settings);
+  const subOfferConfig = sorteSubOfferConfig(settings);
+  const recentRows = q<any>(
+    `SELECT s.id, s.prize_key, s.prize_kind, s.prize_label, s.fulfillment_status, s.created_at,
+            p.name AS user_name, p.email AS user_email
+       FROM sorte_spins s JOIN profiles p ON p.id = s.user_id
+      ORDER BY s.created_at DESC LIMIT 100`,
+  );
+  return c.json({
+    summary: {
+      total: Number(summary?.total ?? 0),
+      pending: Number(summary?.pending ?? 0),
+      delivered: Number(summary?.delivered ?? 0),
+      secret: Number(summary?.secret ?? 0),
+    },
+    game: {
+      slices: slices.map((slice, position) => {
+        const chance = sorteChance(slice.weight, totalWeight);
+        return {
+          id: slice.id,
+          position,
+          kind: slice.kind,
+          kindLabel: SORTE_KIND_LABELS[slice.kind],
+          label: slice.label,
+          short: slice.short,
+          amount: slice.amount,
+          weight: slice.weight,
+          chance,
+          chanceLabel: formatSorteChance(chance),
+        };
+      }),
+      totalWeight,
+      odds: sorteOddsFromSlices(slices),
+      kinds: SORTE_PRIZE_KINDS.map((value) => ({ value, label: SORTE_KIND_LABELS[value] })),
+      credits: {
+        creditCents: creditConfig.creditCents,
+        creditPrice: toBRL(creditConfig.creditCents),
+        packs: creditConfig.packs,
+      },
+      subOffer: {
+        enabled: subOfferConfig.enabled,
+        percent: subOfferConfig.percent,
+        credits: subOfferConfig.credits,
+      },
+    },
+    recentSpins: recentRows.map((row) => ({
+      id: row.id,
+      prizeKey: row.prize_key,
+      kind: row.prize_kind,
+      label: row.prize_label,
+      status: row.fulfillment_status ?? "pending",
+      createdAt: row.created_at,
+      userName: row.user_name,
+      userEmail: row.user_email,
+    })),
+    statuses: Object.entries(SORTE_FULFILLMENT_LABELS).map(([value, label]) => ({ value, label })),
+    secretPrizes: [1, 2, 3].map((slot) => {
+      const row = secretRows.find((item) => Number(item.slot) === slot);
+      return {
+        slot,
+        label: row?.label ?? "",
+        description: row?.description ?? "",
+        updatedAt: row?.updated_at ?? null,
+      };
+    }),
+    spins: rows.map((row) => ({
+      id: row.id,
+      prizeKey: row.prize_key,
+      kind: row.prize_kind,
+      label: row.prize_label,
+      status: row.fulfillment_status ?? "pending",
+      statusLabel:
+        SORTE_FULFILLMENT_LABELS[row.fulfillment_status as keyof typeof SORTE_FULFILLMENT_LABELS] ?? "A entregar",
+      note: row.admin_note ?? null,
+      createdAt: row.created_at,
+      fulfilledAt: row.fulfilled_at ?? null,
+      userName: row.user_name,
+      userEmail: row.user_email,
+      userInstagram: row.user_instagram ?? null,
+    })),
+  });
+});
+
+admin.patch("/sorte/spins/:id", async (c) => {
+  const b = await bodyOf(c);
+  const id = c.req.param("id");
+  const spin = one<any>("SELECT * FROM sorte_spins WHERE id = ?", id);
+  if (!spin) throw new HttpError(404, "Giro não encontrado.");
+  if (!isSorteFulfillmentStatus(b.status)) throw new HttpError(400, "Status inválido.");
+  const note = b.note !== undefined ? str(b.note, 500) : spin.admin_note;
+  const fulfilledAt = b.status === "delivered" ? spin.fulfilled_at ?? now() : null;
+  run(
+    "UPDATE sorte_spins SET fulfillment_status = ?, fulfilled_at = ?, admin_note = ? WHERE id = ?",
+    b.status,
+    fulfilledAt,
+    note ?? null,
+    id,
+  );
+  audit(actor(c), "sorte.spin.status", "sorte_spin", id, { from: spin.fulfillment_status, to: b.status });
+  return c.json({ ok: true });
+});
+
+admin.put("/sorte/secret-prizes", async (c) => {
+  const b = await bodyOf(c);
+  const slots = Array.isArray(b.slots) ? b.slots : [];
+  for (const slot of [1, 2, 3]) {
+    const item = slots.find((entry: any) => Number(entry?.slot) === slot);
+    if (!item) continue;
+    const label = str(item.label, 120);
+    if (!label) throw new HttpError(400, "Informe o nome do prêmio secreto.");
+    const description = item.description !== undefined ? str(item.description, 500) : null;
+    run(
+      `INSERT INTO sorte_secret_prizes (slot, label, description, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(slot) DO UPDATE SET label = excluded.label, description = excluded.description, updated_at = excluded.updated_at`,
+      slot,
+      label,
+      description ?? null,
+      now(),
+    );
+  }
+  audit(actor(c), "sorte.secret.update", "sorte_secret_prize", undefined, { slots: slots.length });
+  return c.json({ ok: true });
+});
+
+admin.put("/sorte/wheel", async (c) => {
+  const b = await bodyOf(c);
+  const raw = Array.isArray(b.slices) ? b.slices : null;
+  if (!raw) throw new HttpError(400, "Envie a lista de fatias da roleta.");
+  if (raw.length < 1) throw new HttpError(400, "A roleta precisa de pelo menos 1 fatia.");
+  if (raw.length > 200) throw new HttpError(400, "A roleta aceita no máximo 200 fatias.");
+  const usedIds = new Set<string>();
+  const slices: SorteSlice[] = raw.map((item: any, index: number) => {
+    const n = index + 1;
+    const kind = String(item?.kind ?? "");
+    if (!isSortePrizeKind(kind)) throw new HttpError(400, `Tipo de prêmio inválido na fatia ${n}.`);
+    const label = str(item?.label, 80);
+    if (!label) throw new HttpError(400, `Informe o nome do prêmio na fatia ${n}.`);
+    const short = str(item?.short, 24) || label.slice(0, 12);
+    const weight = Number(item?.weight);
+    if (!Number.isFinite(weight) || weight < 0 || weight > 1e9) {
+      throw new HttpError(400, `Probabilidade inválida na fatia ${n}. Use um número maior ou igual a zero.`);
+    }
+    let amount: number | null = null;
+    if (isSorteQuantityKind(kind as SortePrizeKind)) {
+      const parsed = Number(item?.amount);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        throw new HttpError(400, `Informe a quantidade do prêmio na fatia ${n}.`);
+      }
+      amount = Math.trunc(parsed);
+    }
+    let id = str(item?.id, 64) || uuid();
+    while (usedIds.has(id)) id = uuid();
+    usedIds.add(id);
+    return { id, kind: kind as SortePrizeKind, label, short, amount, weight };
+  });
+  if (!(sorteWeightTotal(slices) > 0)) {
+    throw new HttpError(400, "A soma das probabilidades precisa ser maior que zero.");
+  }
+  const t = now();
+  db.transaction(() => {
+    run("DELETE FROM sorte_prizes");
+    slices.forEach((slice, position) => {
+      run(
+        "INSERT INTO sorte_prizes (id, position, kind, label, short, amount, weight, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        slice.id,
+        position,
+        slice.kind,
+        slice.label,
+        slice.short,
+        slice.amount,
+        slice.weight,
+        t,
+        t,
+      );
+    });
+  })();
+  audit(actor(c), "sorte.wheel.update", "sorte_prizes", undefined, { count: slices.length });
+  return c.json({ ok: true, count: slices.length });
+});
+
+admin.put("/sorte/credits", async (c) => {
+  const b = await bodyOf(c);
+  const creditCents = parseSorteCreditCents(b.creditCents);
+  if (creditCents === null) {
+    throw new HttpError(400, "Informe o preço de 1 giro entre R$ 0,01 e R$ 10.000,00.");
+  }
+  const packs = parseSorteCreditPacks(b.packs);
+  if (!packs) {
+    throw new HttpError(400, "Informe de 1 a 8 pacotes, com quantidades inteiras de 1 a 1000 giros.");
+  }
+  saveSettings({
+    [SORTE_SETTING_CREDIT_CENTS]: String(creditCents),
+    [SORTE_SETTING_PACKS]: packs.join(","),
+  });
+  audit(actor(c), "sorte.credits.update", "platform_settings", undefined, { creditCents, packs });
+  return c.json({ ok: true, creditCents, packs });
+});
+
+admin.put("/sorte/sub-offer", async (c) => {
+  const b = await bodyOf(c);
+  const enabled = b.enabled === true || b.enabled === 1 || b.enabled === "1";
+  const percent = parseSorteSubOfferPercent(b.percent);
+  if (percent === null) throw new HttpError(400, "Informe o desconto da oferta entre 1% e 90%.");
+  const credits = parseSorteSubOfferCredits(b.credits);
+  if (credits === null) throw new HttpError(400, "Informe de 1 a 1000 créditos na oferta.");
+  saveSettings({
+    [SORTE_SETTING_SUB_OFFER_ENABLED]: enabled ? "1" : "0",
+    [SORTE_SETTING_SUB_OFFER_PERCENT]: String(percent),
+    [SORTE_SETTING_SUB_OFFER_CREDITS]: String(credits),
+  });
+  audit(actor(c), "sorte.suboffer.update", "platform_settings", undefined, { enabled, percent, credits });
+  return c.json({ ok: true, enabled, percent, credits });
+});
+
+admin.delete("/sorte/spins/:id", async (c) => {
+  const id = c.req.param("id");
+  const spin = one<any>("SELECT * FROM sorte_spins WHERE id = ?", id);
+  if (!spin) throw new HttpError(404, "Giro não encontrado.");
+  run("DELETE FROM sorte_spins WHERE id = ?", id);
+  audit(actor(c), "sorte.spin.delete", "sorte_spin", id, { prizeKey: spin.prize_key, userId: spin.user_id });
   return c.json({ ok: true });
 });
 
@@ -1911,6 +2295,7 @@ admin.put("/settings", async (c) => {
   const b = await bodyOf(c);
   const allowed = new Set([
     "platform_name",
+    "appearance",
     "logo_url",
     "favicon_url",
     "color_primary",
@@ -1932,6 +2317,8 @@ admin.put("/settings", async (c) => {
     "seo_description",
     "terms_text",
     "privacy_text",
+    "rules_title",
+    "rules_text",
     "checkout_notice",
     "show_reset_link",
   ]);

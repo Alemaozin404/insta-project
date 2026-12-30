@@ -1,15 +1,318 @@
-/* Aba TikTok: mesmo layout e funções, com a paleta da marca TikTok. */
+/* Aba TikTok: mesmo layout e funções, com a paleta e a estética da marca TikTok.
+   A aba Instagram mantém o tema original (cinema/violeta). */
+
+/* ---------- variáveis ---------- */
 html[data-channel="tiktok"] {
-  --color-violet: #25f4ee;
-  --color-pink: #fe2c55;
-  --color-flame: #ff5c8a;
+  --color-ink: #ebe9e2;
+  --color-ink-2: #f4f3ef;
+  --color-plum: #ebe9e2;
+  --color-violet: #5a6b4f;
+  --color-pink: #47573e;
+  --color-flame: #47573e;
+  --color-mist: #4d5649;
+  --font-display: "TikTok Sans", "Proxima Nova", "Helvetica Neue", Arial, ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "TikTok Sans", "Proxima Nova", "Helvetica Neue", Arial, ui-sans-serif, system-ui, sans-serif;
 }
 
+/* fundo preto puro com brilhos neon nos cantos */
 html[data-channel="tiktok"] body {
+  background-color: #ebe9e2;
   background-image:
-    radial-gradient(1200px 500px at 10% -10%, rgba(37, 244, 238, 0.14), transparent 60%),
-    radial-gradient(900px 500px at 100% 0%, rgba(254, 44, 85, 0.16), transparent 60%);
+    radial-gradient(1100px 420px at 8% -8%, rgba(90, 107, 79, 0.18), transparent 62%),
+    radial-gradient(900px 420px at 96% 2%, rgba(71, 87, 62, 0.2), transparent 62%);
 }
+
+html[data-channel="tiktok"] body::before {
+  background:
+    radial-gradient(70rem 40rem at 12% -10%, rgba(90, 107, 79, 0.16), transparent 60%),
+    radial-gradient(55rem 35rem at 92% 4%, rgba(71, 87, 62, 0.16), transparent 62%);
+}
+
+html[data-channel="tiktok"] body::after {
+  opacity: 0.18;
+  background-image:
+    linear-gradient(to right, rgba(90, 107, 79, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(71, 87, 62, 0.05) 1px, transparent 1px);
+}
+
+html[data-channel="tiktok"] ::selection {
+  background: rgba(71, 87, 62, 0.45);
+  color: #2a3225;
+}
+
+html[data-channel="tiktok"] :focus-visible {
+  outline: 2px solid #5a6b4f;
+  outline-offset: 2px;
+}
+
+html[data-channel="tiktok"] ::-webkit-scrollbar-track {
+  background: #f4f3ef;
+}
+html[data-channel="tiktok"] ::-webkit-scrollbar-thumb {
+  background: #d5d9cb;
+}
+html[data-channel="tiktok"] ::-webkit-scrollbar-thumb:hover {
+  background: #b9c0ab;
+}
+
+/* ---------- componentes ---------- */
+
+/* botão primário: gradiente ciano -> vermelho, brilho neon */
+html[data-channel="tiktok"] .btn-primary {
+  color: #2a3225;
+  border-color: rgba(90, 107, 79, 0.272);
+  background-image: linear-gradient(112deg, #5a6b4f 0%, #47573e 100%);
+  background-size: 220% 100%;
+  background-position: 0% 50%;
+  box-shadow:
+    0 16px 38px -20px rgba(71, 87, 62, 0.9),
+    0 8px 22px -18px rgba(90, 107, 79, 0.8),
+    inset 0 1px 0 rgba(90, 107, 79, 0.47);
+}
+html[data-channel="tiktok"] .btn-primary:hover:not(:disabled) {
+  background-position: 100% 50%;
+  transform: translateY(-2px);
+  box-shadow:
+    0 22px 52px -22px rgba(71, 87, 62, 0.95),
+    0 10px 26px -18px rgba(90, 107, 79, 0.9),
+    inset 0 1px 0 rgba(90, 107, 79, 0.56);
+}
+html[data-channel="tiktok"] .btn-primary::before {
+  background:
+    radial-gradient(closest-side, rgba(90, 107, 79, 0.524), transparent 72%) 18% 32% / 42% 58% no-repeat,
+    radial-gradient(closest-side, rgba(71, 87, 62, 0.65), transparent 72%) 78% 68% / 48% 62% no-repeat,
+    radial-gradient(closest-side, rgba(90, 107, 79, 0.55), transparent 72%) 50% 50% / 60% 80% no-repeat;
+}
+
+/* card: fundo preto translúcido, borda neon no hover */
+html[data-channel="tiktok"] .card {
+  border-color: rgba(90, 107, 79, 0.164);
+  background: linear-gradient(160deg, rgba(90, 107, 79, 0.11), rgba(90, 107, 79, 0.042));
+}
+html[data-channel="tiktok"] .card-hover:hover {
+  border-color: rgba(90, 107, 79, 0.45);
+  box-shadow: 0 30px 70px -40px rgba(71, 87, 62, 0.9), 0 0 0 1px rgba(90, 107, 79, 0.15);
+  transform: translateY(-3px);
+}
+
+/* glass */
+html[data-channel="tiktok"] .glass {
+  background: linear-gradient(155deg, rgba(90, 107, 79, 0.128), rgba(90, 107, 79, 0.047));
+  border-color: rgba(90, 107, 79, 0.182);
+}
+
+/* texto gradiente */
+html[data-channel="tiktok"] .grad-text {
+  background: linear-gradient(96deg, #5a6b4f 0%, #47573e 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* nav link ativo */
+html[data-channel="tiktok"] .nav-link[data-active="true"]::after {
+  background: linear-gradient(90deg, #5a6b4f, #47573e);
+}
+html[data-channel="tiktok"] .nav-link:hover,
+html[data-channel="tiktok"] .nav-link[data-active="true"] {
+  color: #2a3225;
+}
+
+/* modal: fundo preto, borda neon */
+html[data-channel="tiktok"] .modal-backdrop {
+  background:
+    radial-gradient(60rem 30rem at 50% 0%, rgba(90, 107, 79, 0.14), transparent 70%),
+    rgba(43, 51, 37, 0.38);
+}
+html[data-channel="tiktok"] .modal-panel {
+  border-color: rgba(90, 107, 79, 0.22);
+  background: linear-gradient(168deg, rgba(255, 255, 255, 0.99), rgba(235, 233, 226, 0.99));
+  box-shadow:
+    0 40px 120px -30px rgba(71, 87, 62, 0.5),
+    0 0 0 1px rgba(90, 107, 79, 0.08),
+    inset 0 1px 0 rgba(90, 107, 79, 0.128);
+}
+
+/* chips */
+html[data-channel="tiktok"] .chip-violet {
+  border-color: rgba(90, 107, 79, 0.45);
+  background: rgba(90, 107, 79, 0.14);
+  color: #2f6b4f;
+}
+html[data-channel="tiktok"] .chip-pink {
+  border-color: rgba(71, 87, 62, 0.45);
+  background: rgba(71, 87, 62, 0.16);
+  color: #6b5227;
+}
+
+/* hero title gradient */
+html[data-channel="tiktok"] .hero-title-gradient {
+  background-image: linear-gradient(
+    94deg,
+    #2a3225 0%,
+    #2a3225 34%,
+    rgba(90, 107, 79, 0.9) 62%,
+    #47573e 82%,
+    #47573e 100%
+  );
+}
+
+/* campos */
+html[data-channel="tiktok"] .field {
+  background: #ffffff;
+  border-color: rgba(90, 107, 79, 0.236);
+  color: #2a3225;
+}
+html[data-channel="tiktok"] .field::placeholder {
+  color: rgba(138, 138, 138, 0.75);
+}
+html[data-channel="tiktok"] .field:focus {
+  border-color: rgba(90, 107, 79, 0.7);
+  box-shadow: 0 0 0 3px rgba(90, 107, 79, 0.18);
+  background: #ffffff;
+}
+
+/* tabela */
+html[data-channel="tiktok"] .tbl th {
+  color: #6b7164;
+  border-bottom-color: rgba(90, 107, 79, 0.164);
+}
+html[data-channel="tiktok"] .tbl td {
+  border-bottom-color: rgba(90, 107, 79, 0.11);
+}
+html[data-channel="tiktok"] .tbl tbody tr:hover td {
+  background: rgba(90, 107, 79, 0.04);
+}
+
+/* eyebrow */
+html[data-channel="tiktok"] .eyebrow {
+  color: #6b7164;
+}
+
+/* stat accent */
+html[data-channel="tiktok"] .cine-stat-accent .cine-stat-value {
+  background: linear-gradient(96deg, #5a6b4f, #47573e);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* ---------- extras tiktok ---------- */
+
+/* borda luminosa animada (para cards em destaque) */
+html[data-channel="tiktok"] .tt-neon-rim {
+  position: relative;
+  isolation: isolate;
+}
+html[data-channel="tiktok"] .tt-neon-rim::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(from 0deg, #5a6b4f, #47573e, #47573e, #5a6b4f);
+  -webkit-mask: linear-gradient(#ebe9e2 0 0) content-box, linear-gradient(#ebe9e2 0 0);
+  mask: linear-gradient(#ebe9e2 0 0) content-box, linear-gradient(#ebe9e2 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  opacity: 0.7;
+}
+@keyframes ttRim {
+  to { filter: hue-rotate(360deg); }
+}
+
+/* badge "ao vivo" estilo tiktok */
+html[data-channel="tiktok"] .tt-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  background: #47573e;
+  color: #2a3225;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  box-shadow: 0 0 18px -4px rgba(71, 87, 62, 0.9);
+}
+html[data-channel="tiktok"] .tt-live-badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+/* botão de ação circular (curtir/compartilhar) */
+html[data-channel="tiktok"] .tt-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 999px;
+  border: 1px solid rgba(90, 107, 79, 0.272);
+  background: rgba(90, 107, 79, 0.128);
+  color: #2a3225;
+  transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+}
+html[data-channel="tiktok"] .tt-action-btn:hover {
+  transform: scale(1.08);
+  border-color: rgba(90, 107, 79, 0.6);
+  background: rgba(90, 107, 79, 0.14);
+  color: #5a6b4f;
+}
+
+/* barra de progresso neon */
+html[data-channel="tiktok"] .tt-progress {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(90, 107, 79, 0.236);
+  overflow: hidden;
+}
+html[data-channel="tiktok"] .tt-progress > span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #5a6b4f, #47573e);
+  box-shadow: 0 0 12px rgba(71, 87, 62, 0.7);
+}
+
+/* título de seção estilo tiktok (negrito, tracking apertado) */
+html[data-channel="tiktok"] .tt-section-title {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  background: linear-gradient(96deg, #fff 0%, #5a6b4f 60%, #47573e 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* shimmer neon */
+html[data-channel="tiktok"] .tt-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+html[data-channel="tiktok"] .tt-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(90, 107, 79, 0.25), rgba(71, 87, 62, 0.25), transparent);
+}
+
+/* redução de movimento */
+@media (prefers-reduced-motion: reduce) {
+  html[data-channel="tiktok"] .tt-neon-rim::before,
+  html[data-channel="tiktok"] .tt-live-badge::before {
+    animation: none !important;
+  }
+}
+
+/* ---------- classes utilitárias tiktok (mantidas) ---------- */
 
 .tt-switch {
   display: inline-flex;
@@ -18,9 +321,9 @@ html[data-channel="tiktok"] body {
   height: 2.5rem;
   padding: 0 0.9rem;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.05);
-  color: #fff;
+  border: 1px solid rgba(90, 107, 79, 0.272);
+  background: rgba(90, 107, 79, 0.11);
+  color: #2a3225;
   font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -29,13 +332,13 @@ html[data-channel="tiktok"] body {
 }
 
 .tt-switch:hover {
-  border-color: rgba(37, 244, 238, 0.6);
-  background: rgba(37, 244, 238, 0.12);
+  border-color: rgba(90, 107, 79, 0.6);
+  background: rgba(90, 107, 79, 0.12);
 }
 
 .tt-switch-on {
-  border-color: rgba(254, 44, 85, 0.55);
-  background: linear-gradient(120deg, rgba(37, 244, 238, 0.18), rgba(254, 44, 85, 0.22));
+  border-color: rgba(71, 87, 62, 0.55);
+  background: linear-gradient(120deg, rgba(90, 107, 79, 0.18), rgba(71, 87, 62, 0.22));
 }
 
 .tt-cta {
@@ -49,22 +352,22 @@ html[data-channel="tiktok"] body {
   font-size: 0.82rem;
   font-weight: 800;
   letter-spacing: 0.06em;
-  color: #fff;
-  background: linear-gradient(120deg, #25f4ee 0%, #fe2c55 100%);
-  box-shadow: 0 18px 50px -18px rgba(254, 44, 85, 0.8);
+  color: #2a3225;
+  background: linear-gradient(120deg, #5a6b4f 0%, #47573e 100%);
+  box-shadow: 0 18px 50px -18px rgba(71, 87, 62, 0.8);
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
 .tt-cta:hover {
   transform: translateY(-1px);
-  box-shadow: 0 22px 60px -16px rgba(37, 244, 238, 0.7);
+  box-shadow: 0 22px 60px -16px rgba(90, 107, 79, 0.7);
 }
 
 .tt-banner {
   position: relative;
   overflow: hidden;
   border-radius: 1.5rem;
-  border: 1px solid rgba(37, 244, 238, 0.28);
-  background: linear-gradient(120deg, rgba(37, 244, 238, 0.12), rgba(254, 44, 85, 0.14) 60%, rgba(12, 8, 23, 0.6));
+  border: 1px solid rgba(90, 107, 79, 0.28);
+  background: linear-gradient(120deg, rgba(90, 107, 79, 0.12), rgba(71, 87, 62, 0.14) 60%, rgba(255, 255, 255, 0.6));
   padding: 1rem 1.1rem;
 }

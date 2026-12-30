@@ -33,6 +33,11 @@ type OrderDetail = {
     subtotal: string;
     planDiscount: string;
     couponDiscount: string;
+    offerDiscount: string;
+    offerDiscountCents: number;
+    offerPercent: number | null;
+    offerName: string | null;
+    channel: string;
     planName: string | null;
     planDiscountPercent: number;
     couponCode: string | null;
@@ -74,7 +79,7 @@ export default function OrdersAdmin() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="eyebrow mb-2">Operação</p>
           <h1 className="font-display text-2xl font-bold tracking-tight">Pedidos</h1>
@@ -130,25 +135,25 @@ export default function OrdersAdmin() {
                 <th>Total</th>
                 <th>Status</th>
                 <th>Data</th>
-                <th className="text-right">Ações</th>
+                <th className="tbl-actions text-right">Ações</th>
               </tr>
             </thead>
             <tbody>
               {data.orders.map((order) => (
                 <tr key={order.id}>
-                  <td className="font-display font-semibold">#{order.code}</td>
-                  <td>
+                  <td data-label="Código" className="font-display font-semibold">#{order.code}</td>
+                  <td data-label="Cliente">
                     <p className="font-medium">{order.customerName}</p>
                     <p className="text-[0.66rem] text-mist">{order.customerEmail}</p>
                   </td>
-                  <td className="text-mist">@{order.instagram}</td>
-                  <td>{order.items}</td>
-                  <td className="font-medium">{order.total}</td>
-                  <td>
+                  <td data-label="Instagram" className="text-mist">@{order.instagram}</td>
+                  <td data-label="Itens">{order.items}</td>
+                  <td data-label="Total" className="font-medium">{order.total}</td>
+                  <td data-label="Status">
                     <Chip tone={STATUS_TONE[order.status]}>{order.statusLabel}</Chip>
                   </td>
-                  <td className="text-[0.7rem] text-mist">{dateTimeBR(order.createdAt)}</td>
-                  <td className="text-right">
+                  <td data-label="Data" className="text-[0.7rem] text-mist">{dateTimeBR(order.createdAt)}</td>
+                  <td data-label="Ações" className="text-right">
                     <div className="flex justify-end gap-1.5">
                       <button className="btn btn-ghost btn-sm" onClick={() => setSelected(order.code)}>
                         Abrir
@@ -276,6 +281,13 @@ function OrderDetailModal({
             <span className="chip chip-muted">{data.order.customerEmail}</span>
             {data.order.planName && <span className="chip chip-violet">Plano {data.order.planName}</span>}
             {data.order.couponCode && <span className="chip chip-flame">Cupom {data.order.couponCode}</span>}
+            {data.order.offerName && (
+              <span className="chip chip-flame">
+                {data.order.offerName}
+                {data.order.offerPercent ? ` · ${data.order.offerPercent}%` : ""}
+              </span>
+            )}
+            <span className="chip chip-muted">{data.order.channel === "tiktok" ? "TikTok" : "Instagram"}</span>
           </div>
 
           <div className="tbl-wrap">
@@ -291,24 +303,32 @@ function OrderDetailModal({
               <tbody>
                 {data.items.map((item) => (
                   <tr key={item.id}>
-                    <td>
+                    <td data-label="Serviço">
                       <p className="font-medium">{item.category_name}</p>
                       <p className="text-[0.66rem] text-mist">{item.product_name}</p>
                     </td>
-                    <td>{item.quantity.toLocaleString("pt-BR")}</td>
-                    <td>{item.unitFinal}</td>
-                    <td className="font-medium">{item.lineTotal}</td>
+                    <td data-label="Quantidade">{item.quantity.toLocaleString("pt-BR")}</td>
+                    <td data-label="Unitário">{item.unitFinal}</td>
+                    <td data-label="Total" className="font-medium">{item.lineTotal}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
 
-          <div className="grid gap-2 rounded-xl border border-white/8 bg-black/20 p-3 text-xs sm:grid-cols-2">
+          <div className="grid gap-2 rounded-xl border border-vetiver/8 bg-vetiver/5 p-3 text-xs sm:grid-cols-2">
             <p className="flex justify-between">
               <span className="text-mist">Subtotal</span>
               <span>{data.order.subtotal}</span>
             </p>
+            {(data.order.offerDiscountCents ?? 0) > 0 && (
+              <p className="flex justify-between">
+                <span className="text-mist">
+                  Desconto da oferta{data.order.offerPercent ? ` (${data.order.offerPercent}%)` : ""} — já incluído no subtotal
+                </span>
+                <span>−{data.order.offerDiscount}</span>
+              </p>
+            )}
             <p className="flex justify-between">
               <span className="text-mist">Desconto do plano</span>
               <span>−{data.order.planDiscount}</span>
@@ -349,7 +369,7 @@ function OrderDetailModal({
                 <CopyBtn value={data.order.whatsappMessage} label="Copiar" />
               </div>
             </div>
-            <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-xl border border-white/8 bg-black/30 p-3 text-[0.72rem] leading-relaxed text-white/75">
+            <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-xl border border-vetiver/8 bg-vetiver/6 p-3 text-[0.72rem] leading-relaxed text-bark/75">
               {data.order.whatsappMessage}
             </pre>
             <p className="mt-2 flex items-center gap-1.5 text-[0.68rem] text-mist">

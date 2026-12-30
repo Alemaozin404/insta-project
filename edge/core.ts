@@ -91,23 +91,159 @@ export function normalizeChannel(value: unknown): Channel {
   return String(value ?? "").toLowerCase() === "tiktok" ? "tiktok" : "instagram";
 }
 
-// Oferta de fim de semana do TikTok: 15% de desconto automático, só no sábado
-// e no domingo (horário de Brasília, UTC-3, sem horário de verão).
+// Ofertas automáticas por canal (ex.: 15% OFF no TikTok todo sábado e
+// domingo). A regra vem do banco, editável no painel, não do código.
 const BRASILIA_UTC_OFFSET_MS = 3 * 60 * 60 * 1000;
+
+export type ChannelOfferRow = {
+  id: string;
+  channel: string;
+  name: string;
+  description: string | null;
+  percent: number;
+  starts_at: string | null;
+  ends_at: string | null;
+  weekdays: string | null;
+  active: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ChannelOfferState = {
+  id: string;
+  name: string;
+  description: string | null;
+  percent: number;
+  active: boolean;
+  endsAt: string | null;
+  nextStartsAt: string | null;
+  weekdays: number[];
+};
+
+export function parseOfferWeekdays(raw: string | null | undefined): number[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return Array.from(new Set(parsed.map((d) => Number(d)).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))).sort();
+  } catch {
+    return [];
+  }
+}
+
+function brDayStartMs(ms: number): number {
+  const local = new Date(ms - BRASILIA_UTC_OFFSET_MS);
+  return Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) + BRASILIA_UTC_OFFSET_MS;
+}
+
+function brWeekday(ms: number): number {
+  return new Date(ms - BRASILIA_UTC_OFFSET_MS).getUTCDay();
+}
+
+function offerEndFromMs(weekdays: number[], endsMs: number | null, startMs: number): number | null {
+  if (weekdays.length === 0) return endsMs;
+  const dayStart = brDayStartMs(startMs);
+  for (let k = 1; k <= 15; k += 1) {
+    const nextDay = dayStart + k * 86400_000;
+    if (!weekdays.includes(brWeekday(nextDay))) {
+      return endsMs !== null && endsMs < nextDay ? endsMs : nextDay;
+    }
+  }
+  return endsMs;
+}
+
+/** Avalia uma oferta numa data: ativa agora? quando termina? quando volta? */
+export function evaluateOffer(row: ChannelOfferRow, at: Date = new Date()) {
+  const percent = Math.max(0, Math.min(90, Math.round(Number(row.percent) || 0)));
+  const weekdays = parseOfferWeekdays(row.weekdays);
+  const startsMs = row.starts_at ? Date.parse(row.starts_at) : null;
+  const endsMs = row.ends_at ? Date.parse(row.ends_at) : null;
+  const nowMs = at.getTime();
+  const validRange = (ms: number) =>
+    (startsMs === null || !Number.isFinite(startsMs) || ms >= startsMs) &&
+    (endsMs === null || !Number.isFinite(endsMs) || ms < endsMs) &&
+    (weekdays.length === 0 || weekdays.includes(brWeekday(ms)));
+
+  if (Number(row.active) === 1 && percent > 0 && validRange(nowMs)) {
+    const endMs = offerEndFromMs(weekdays, endsMs !== null && Number.isFinite(endsMs) ? endsMs : null, nowMs);
+    return {
+      percent,
+      weekdays,
+      active: true as const,
+      endsAt: endMs !== null ? new Date(endMs).toISOString() : null,
+      nextStartsAt: null as string | null,
+    };
+  }
+
+  if (Number(row.active) !== 1 || percent <= 0) {
+    return { percent, weekdays, active: false as const, endsAt: null, nextStartsAt: null };
+  }
+
+  const todayStart = brDayStartMs(nowMs);
+  for (let k = 0; k <= 30; k += 1) {
+    const dayStart = todayStart + k * 86400_000;
+    const candidate = Math.max(dayStart, nowMs, startsMs !== null && Number.isFinite(startsMs) ? startsMs : 0);
+    if (candidate >= dayStart + 86400_000) continue;
+    if (weekdays.length > 0 && !weekdays.includes(brWeekday(dayStart))) continue;
+    if (endsMs !== null && Number.isFinite(endsMs) && candidate >= endsMs) continue;
+    const endMs = offerEndFromMs(weekdays, endsMs !== null && Number.isFinite(endsMs) ? endsMs : null, candidate);
+    return {
+      percent,
+      weekdays,
+      active: false as const,
+      endsAt: endMs !== null ? new Date(endMs).toISOString() : null,
+      nextStartsAt: new Date(candidate).toISOString(),
+    };
+  }
+  return { percent, weekdays, active: false as const, endsAt: null, nextStartsAt: null };
+}
+
+/** Oferta automática que vale para o canal agora, ou a próxima a começar. */
+export async function channelOfferWithDb(
+  db: Db,
+  channel: Channel,
+  at: Date = new Date(),
+): Promise<ChannelOfferState | null> {
+  const rows = await db.all<ChannelOfferRow>(
+    "SELECT * FROM channel_offers WHERE channel = ? AND active = 1 ORDER BY created_at DESC",
+    channel,
+  );
+  if (rows.length === 0) return null;
+  const evaluated = rows.map((row) => ({ row, ...evaluateOffer(row, at) }));
+  const active = evaluated.find((e) => e.active);
+  const chosen = active ?? evaluated
+    .filter((e) => e.nextStartsAt)
+    .sort((a, b) => Date.parse(a.nextStartsAt!) - Date.parse(b.nextStartsAt!))[0];
+  if (!chosen) return null;
+  return {
+    id: chosen.row.id,
+    name: chosen.row.name,
+    description: chosen.row.description,
+    percent: chosen.percent,
+    active: chosen.active,
+    endsAt: chosen.endsAt,
+    nextStartsAt: chosen.nextStartsAt,
+    weekdays: chosen.weekdays,
+  };
+}
+
+/** Compatibilidade: oferta de fim de semana do TikTok (sábado e domingo). */
 export function isTikTokWeekendOfferActive(at: Date = new Date()): boolean {
   const day = new Date(at.getTime() - BRASILIA_UTC_OFFSET_MS).getUTCDay();
   return day === 0 || day === 6;
 }
 
-/** Aplica a oferta de fim de semana do TikTok sem gravar no banco: o preço
-    normal vira o "de" riscado e o preço com 15% de desconto vira o atual. */
+/** Aplica a oferta do canal sem gravar no banco: o preço normal vira o "de"
+    riscado e o preço com o percentual da oferta vira o atual. */
 export function applyChannelOffer<T extends PackageRow>(
   pkg: T,
   channel: Channel,
-  weekend: boolean = isTikTokWeekendOfferActive(),
+  percent: number = 0,
 ): T {
-  if (channel !== "tiktok" || !weekend || !pkg.active) return pkg;
-  const offerPrice = Math.round((pkg.original_price_cents * 85) / 100);
+  if (channel !== "tiktok" || !pkg.active) return pkg;
+  const p = Math.max(0, Math.min(90, Math.round(Number(percent) || 0)));
+  if (p <= 0) return pkg;
+  const offerPrice = Math.round((pkg.original_price_cents * (100 - p)) / 100);
   if (offerPrice <= 0 || offerPrice >= pkg.original_price_cents) return pkg;
   return { ...pkg, promo_price_cents: offerPrice, is_offer: 1 };
 }
@@ -118,7 +254,7 @@ export async function buildCatalogWithDb(
   knownSub?: Subscription | null,
   channel: Channel = "instagram",
 ) {
-  const [sub, categories, products, packages] = await Promise.all([
+  const [sub, categories, products, packages, offer] = await Promise.all([
     knownSub === undefined ? activeSubscriptionWithDb(db, user?.id) : Promise.resolve(knownSub),
     db.all<any>(
       "SELECT * FROM catalog_categories WHERE active = 1 AND (COALESCE(channel, 'instagram') = ? OR channel = 'all') ORDER BY sort_order, name",
@@ -126,8 +262,9 @@ export async function buildCatalogWithDb(
     ),
     db.all<any>("SELECT * FROM catalog_products WHERE active = 1 ORDER BY sort_order, name"),
     db.all<PackageRow>("SELECT * FROM catalog_packages WHERE active = 1 ORDER BY quantity, sort_order"),
+    channelOfferWithDb(db, channel),
   ]);
-
+  const offerPercent = offer?.active ? offer.percent : 0;
   return categories.map((cat) => ({
     id: cat.id,
     slug: cat.slug,
@@ -147,7 +284,7 @@ export async function buildCatalogWithDb(
         packages: packages
           .filter((pkg) => pkg.product_id === p.id)
           .map((pkg) => {
-            const eff = applyChannelOffer(pkg, channel);
+            const eff = applyChannelOffer(pkg, channel, offerPercent);
             const { base, final, discountPercent, discountCents } = pricePackage(eff, sub);
             return {
               id: eff.id,
@@ -276,6 +413,10 @@ export type User = {
   instagram_changed_at: string | null;
   instagram_followers?: number | null;
   instagram_checked_at?: string | null;
+  nickname?: string | null;
+  bio?: string | null;
+  avatar?: string | null;
+  appearance?: string | null;
   created_at: string;
 };
 
@@ -284,6 +425,10 @@ export const publicUser = (u: User) => ({
   name: u.name,
   email: u.email,
   instagram: u.instagram,
+  nickname: u.nickname ?? null,
+  bio: u.bio ?? null,
+  avatar: u.avatar ?? null,
+  appearance: u.appearance === "classic" || u.appearance === "verde" ? u.appearance : null,
   role: u.role,
   status: u.status,
   instagramChanges: u.instagram_changes,
@@ -310,6 +455,17 @@ export type Subscription = {
   plan_name: string;
   plan_slug: string;
   plan_delivery_hours?: number | null;
+  channel_preference?: string | null;
+  channel_preference_status?: string | null;
+  channel_preference_prev?: string | null;
+  preference_prompt?: string | null;
+  preference_updated_at?: string | null;
+  personal_network?: string | null;
+  personal_mode?: string | null;
+  personal_package_id?: string | null;
+  personal_addons?: string | null;
+  personal_details?: string | null;
+  personal_description?: string | null;
 };
 
 export async function activeSubscriptionWithDb(db: Db, userId: string | null | undefined): Promise<Subscription | null> {
@@ -352,6 +508,7 @@ export type Plan = {
   discount_percent: number;
   insurance_percent: number | null;
   delivery_hours: number | null;
+  sorte_credits_month: number | null;
   benefits: string;
   badge: string | null;
   highlight: number;
@@ -416,11 +573,38 @@ export function publicPlan(p: Plan) {
     discountPercent: p.discount_percent,
     insurancePercent: p.insurance_percent ?? 15,
     deliveryHours: deliveryHoursForPlan(p),
+    sorteCreditsPerMonth: Math.max(0, Math.floor(Number(p.sorte_credits_month ?? 0))),
     benefits,
     badge: p.badge,
     highlight: !!p.highlight,
     active: !!p.active,
   };
+}
+
+/** Pacotes dos planos no canal TikTok. No Instagram vale a tabela do banco. */
+export const TIKTOK_PLAN_OVERRIDES: Record<string, { priceCents: number; benefits: string[] }> = {
+  essencial: {
+    priceCents: 4499,
+    benefits: ["100 seguidores", "500 curtidas", "5.000 visualizações", "2 giros grátis na Sorte por mês"],
+  },
+  premium: {
+    priceCents: 9990,
+    benefits: ["500 seguidores", "500 curtidas", "10.000 visualizações", "5 giros grátis na Sorte por mês"],
+  },
+};
+
+export function planForChannel(plan: Plan, channel: Channel): Plan {
+  const override = channel === "tiktok" ? TIKTOK_PLAN_OVERRIDES[plan.slug] : undefined;
+  if (!override) return plan;
+  return { ...plan, price_cents: override.priceCents, benefits: JSON.stringify(override.benefits) };
+}
+
+export function planPriceCents(
+  plan: { slug: string; price_cents: number },
+  channel: Channel,
+): number {
+  const override = channel === "tiktok" ? TIKTOK_PLAN_OVERRIDES[plan.slug] : undefined;
+  return override ? override.priceCents : plan.price_cents;
 }
 
 export type PricingRules = {
@@ -585,9 +769,9 @@ export async function activePromotionsWithDb(db: Db, channel: Channel = "instagr
     "SELECT * FROM promotions WHERE status = 'active' AND (COALESCE(channel, 'instagram') = ? OR channel = 'all') ORDER BY created_at DESC",
     channel,
   );
-  const weekend = isTikTokWeekendOfferActive();
   return rows.filter((p) => {
-    if (p.id === TIKTOK_WEEKEND_PROMO_ID && (channel !== "tiktok" || !weekend)) return false;
+    // O banner de fim de semana agora vem da oferta automática (channel_offers).
+    if (p.id === TIKTOK_WEEKEND_PROMO_ID) return false;
     return withinWindow(p.starts_at, p.ends_at);
   });
 }

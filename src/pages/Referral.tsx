@@ -147,7 +147,7 @@ export function AffiliateJoin() {
           Seja afiliado de {info.collaboratorName}
         </h1>
         <p className="mt-3 text-sm leading-relaxed text-mist">
-          Divulgue seu link, aplique o cupom <strong className="text-white">{info.couponCode}</strong> ({info.discountLabel} de
+          Divulgue seu link, aplique o cupom <strong className="text-bark">{info.couponCode}</strong> ({info.discountLabel} de
           desconto) e receba 5% do lucro do colaborador nas vendas que você gerar.
         </p>
 
@@ -166,7 +166,7 @@ export function AffiliateJoin() {
         ) : (
           <div className="mt-6">
             <p className="text-[0.75rem] text-mist">
-              Você vai entrar com a conta <strong className="text-white">{boot.user.email}</strong>.
+              Você vai entrar com a conta <strong className="text-bark">{boot.user.email}</strong>.
             </p>
             <Button className="mt-4" block loading={joining} icon="users" onClick={() => void join()}>
               Quero ser afiliado

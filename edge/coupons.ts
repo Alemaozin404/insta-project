@@ -110,13 +110,28 @@ async function cartRecoveryForWithDb(db: Db, userId: string, startedAt: string |
     return { hours, unlocked: false, coupon: available };
   }
 
-  await db.run(
+  const inserted = await db.run(
     "INSERT OR IGNORE INTO coupon_grants (id, coupon_id, user_id, status, issued_at) VALUES (?, ?, ?, 'available', ?)",
     uuid(),
     coupon.id,
     userId,
     now(),
   );
+  if (inserted.changes > 0) {
+    try {
+      const { createNotificationWithDb } = await import("./notifications");
+      await createNotificationWithDb(db, {
+        userId,
+        type: "cart",
+        title: "Cupom liberado para seu carrinho",
+        body: `Seu carrinho está parado há mais de 2 dias. Use ${coupon.code} para ${coupon.value}% de desconto.`,
+        link: "/checkout",
+        channel: null,
+      });
+    } catch {
+      /* ignore */
+    }
+  }
   return {
     hours,
     unlocked: true,
@@ -199,13 +214,28 @@ export async function grantLevelCouponsWithDb(
       if (remainingIssues(coupon, counts) === 0) continue;
     }
 
-    await db.run(
+    const inserted = await db.run(
       "INSERT OR IGNORE INTO coupon_grants (id, coupon_id, user_id, status, issued_at) VALUES (?, ?, ?, 'available', ?)",
       uuid(),
       coupon.id,
       userId,
       now(),
     );
+    if (inserted.changes > 0) {
+      try {
+        const { createNotificationWithDb } = await import("./notifications");
+        await createNotificationWithDb(db, {
+          userId,
+          type: "coupon",
+          title: "Cupom liberado",
+          body: `${coupon.code} (${coupon.value}%) está disponível na sua conta.`,
+          link: "/cupons",
+          channel: coupon.channel === "tiktok" ? "tiktok" : "instagram",
+        });
+      } catch {
+        /* ignore */
+      }
+    }
   }
 }
 
@@ -258,7 +288,23 @@ export async function grantLevelRewardCouponsWithDb(db: Db, userId: string): Pro
       t,
       milestone,
     );
-    if (granted.changes === 0) await db.run("DELETE FROM coupons WHERE id = ?", couponId);
+    if (granted.changes === 0) {
+      await db.run("DELETE FROM coupons WHERE id = ?", couponId);
+    } else {
+      try {
+        const { createNotificationWithDb } = await import("./notifications");
+        await createNotificationWithDb(db, {
+          userId,
+          type: "coupon",
+          title: "Recompensa de nível liberada",
+          body: `${tier.value}% de desconto — recompensa de nível ${milestone} (${tier.rarity}).`,
+          link: "/cupons",
+          channel: null,
+        });
+      } catch {
+        /* ignore */
+      }
+    }
   }
 }
 
@@ -342,29 +388,33 @@ export async function couponsMineWithDb(
 
 export async function cartTouchWithDb(db: Db, userId: string, active: boolean) {
   if (!active) {
-    await db.run("DELETE FROM cart_activity WHERE user_id = ?", userId);
-    return { ok: true, hours: 0, unlocked: false, coupon: null };
+    const deleted = await db.run("DELETE FROM cart_activity WHERE user_id = ?", userId);
+    return { ok: true, hours: 0, unlocked: false, coupon: null, changed: (deleted.changes ?? 0) > 0 };
   }
 
   let activity = await db.first<{ started_at: string }>(
     "SELECT started_at FROM cart_activity WHERE user_id = ?",
     userId,
   );
+  let changed = false;
   if (!activity) {
     const t = now();
-    await db.run(
+    const inserted = await db.run(
       "INSERT OR IGNORE INTO cart_activity (user_id, started_at, updated_at) VALUES (?, ?, ?)",
       userId,
       t,
       t,
     );
+    changed = (inserted.changes ?? 0) > 0;
     activity = await db.first<{ started_at: string }>("SELECT started_at FROM cart_activity WHERE user_id = ?", userId);
   } else {
+    // Atualiza updated_at apenas se houver itens; considera mudança real
+    // quando o carrinho passa de vazio para com itens (tratado acima).
     await db.run("UPDATE cart_activity SET updated_at = ? WHERE user_id = ?", now(), userId);
   }
 
   const recovery = await cartRecoveryForWithDb(db, userId, activity?.started_at ?? null);
-  return { ok: true, ...recovery };
+  return { ok: true, ...recovery, changed: changed || !!recovery.unlocked };
 }
 
 /* --------- compatibilidade com chamadas antigas (gamification.ts) --------- */

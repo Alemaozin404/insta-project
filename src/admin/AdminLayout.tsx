@@ -1,28 +1,80 @@
-import { useEffect, useState } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { Suspense, useEffect, useState } from "react";
+import { Link, Outlet, useLocation } from "react-router-dom";
 import { useApp } from "@/lib/store";
 import { Icon, LogoMark } from "@/components/icons";
 import { Button, Skeleton } from "@/components/ui";
 
-const NAV = [
-  { to: "/admin", label: "Visão geral", icon: "chart", end: true },
-  { to: "/admin/catalogo", label: "Catálogo", icon: "box" },
-  { to: "/admin/tiktok", label: "TikTok", icon: "play" },
-  { to: "/admin/precos", label: "Preços e margens", icon: "tag" },
-  { to: "/admin/planos", label: "Planos", icon: "crown" },
-  { to: "/admin/cupons", label: "Cupons", icon: "gift" },
-  { to: "/admin/colaboradores", label: "Colaboradores", icon: "heart" },
-  { to: "/admin/lucro", label: "Lucro do mês", icon: "trending" },
-  { to: "/admin/ofertas", label: "Ofertas e pop-ups", icon: "megaphone" },
-  { to: "/admin/pedidos", label: "Pedidos", icon: "cart" },
-  { to: "/admin/assinaturas", label: "Assinaturas", icon: "card" },
-  { to: "/admin/usuarios", label: "Usuários", icon: "users" },
-  { to: "/admin/seguranca", label: "Segurança (2FA)", icon: "shield" },
-  { to: "/admin/configuracoes", label: "Configurações", icon: "settings" },
-  { to: "/admin/atividade", label: "Atividade", icon: "clock" },
-  { to: "/admin/diagnostico", label: "Diagnóstico (ADRE)", icon: "shield" },
-  { to: "/admin/gamificacao", label: "Gamificação (UMEE)", icon: "crown" },
+type NavItem = { to: string; label: string; icon: string };
+type NavSection = { title: string; items: NavItem[] };
+
+const NAV: NavSection[] = [
+  {
+    title: "Principal",
+    items: [
+      { to: "/admin", label: "Dashboard", icon: "layoutDashboard" },
+      { to: "/admin/agente", label: "Agente", icon: "bot" },
+    ],
+  },
+  {
+    title: "Vendas",
+    items: [
+      { to: "/admin/catalogo", label: "Catálogo", icon: "storefront" },
+      { to: "/admin/tiktok", label: "TikTok", icon: "play" },
+      { to: "/admin/precos", label: "Preços", icon: "tag" },
+      { to: "/admin/planos", label: "Planos", icon: "creditCard" },
+      { to: "/admin/cupons", label: "Cupons", icon: "coupon" },
+      { to: "/admin/colaboradores", label: "Colaboradores", icon: "groups" },
+      { to: "/admin/pedidos", label: "Pedidos", icon: "receipt" },
+      { to: "/admin/ofertas", label: "Ofertas", icon: "megaphone" },
+    ],
+  },
+  {
+    title: "Assinantes",
+    items: [
+      { to: "/admin/assinaturas", label: "Assinaturas", icon: "users" },
+      { to: "/admin/usuarios", label: "Usuários", icon: "person" },
+    ],
+  },
+  {
+    title: "Jogo",
+    items: [
+      { to: "/admin/sorte", label: "Sorte", icon: "gift" },
+      { to: "/admin/gamificacao", label: "Gamificação", icon: "crown" },
+    ],
+  },
+  {
+    title: "Análises",
+    items: [
+      { to: "/admin/lucro", label: "Lucro", icon: "trendingUp" },
+      { to: "/admin/lucro-individual", label: "Lucro individual", icon: "barChart" },
+      { to: "/admin/simulacao", label: "Simulação", icon: "calculator" },
+      { to: "/admin/metricas", label: "Métricas", icon: "chartLine" },
+      { to: "/admin/atividade", label: "Atividade", icon: "activity" },
+    ],
+  },
+  {
+    title: "Marketing",
+    items: [
+      { to: "/admin/ofertas-automaticas", label: "Ofertas automáticas", icon: "zap" },
+      { to: "/admin/checkout", label: "Checkout parado", icon: "clock" },
+      { to: "/admin/notificacoes", label: "Notificações", icon: "notification" },
+    ],
+  },
+  {
+    title: "Sistema",
+    items: [
+      { to: "/admin/configuracoes", label: "Configurações", icon: "settings" },
+      { to: "/admin/seguranca", label: "Segurança", icon: "shield" },
+      { to: "/admin/diagnostico", label: "Diagnóstico", icon: "bug" },
+      { to: "/admin/backup", label: "Backup", icon: "backup" },
+    ],
+  },
 ];
+
+function isItemActive(pathname: string, to: string): boolean {
+  if (to === "/admin") return pathname === "/admin";
+  return pathname === to || pathname.startsWith(`${to}/`);
+}
 
 export default function AdminLayout() {
   const { boot, loading } = useApp();
@@ -52,7 +104,9 @@ export default function AdminLayout() {
             A API do postsallay não está acessível neste momento.
           </p>
           <div className="mt-5">
-            <Link to="/" className="btn btn-ghost">Voltar ao site</Link>
+            <Link to="/" className="btn btn-ghost">
+              Voltar ao site
+            </Link>
           </div>
         </div>
       </div>
@@ -85,20 +139,29 @@ export default function AdminLayout() {
   }
 
   const nav = (
-    <nav className="flex flex-col gap-0.5">
-      <p className="mb-1 px-2.5 text-[0.56rem] font-semibold uppercase tracking-[0.22em] text-white/35">
-        Gestão
-      </p>
-      {NAV.map((item) => (
-        <NavLink
-          key={item.to}
-          to={item.to}
-          end={item.end}
-          className={({ isActive }) => `admin-nav-link ${isActive ? "is-active" : ""}`}
-        >
-          <Icon name={item.icon} className="admin-nav-icon h-4 w-4 shrink-0" />
-          {item.label}
-        </NavLink>
+    <nav className="flex flex-col gap-3" aria-label="Menu administrativo">
+      {NAV.map((section) => (
+        <div key={section.title}>
+          <p className="admin-nav-title mb-1 px-2.5 text-[0.56rem] font-semibold uppercase tracking-[0.22em] text-mist">
+            {section.title}
+          </p>
+          <div className="flex flex-col gap-0.5">
+            {section.items.map((item) => {
+              const active = isItemActive(location.pathname, item.to);
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className={`admin-nav-link ${active ? "is-active" : ""}`}
+                  aria-current={active ? "page" : undefined}
+                >
+                  <Icon name={item.icon} className="admin-nav-icon h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
       ))}
     </nav>
   );
@@ -106,11 +169,7 @@ export default function AdminLayout() {
   return (
     <div className="admin-shell min-h-screen">
       <span className="admin-ambient" aria-hidden="true" />
-      <header className="sticky top-0 z-50 border-b border-white/8 bg-ink/85 backdrop-blur-xl">
-        <span
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-violet/60 to-transparent"
-          aria-hidden="true"
-        />
+      <header className="sticky top-0 z-50 border-b border-vetiver/10 bg-paper/85 backdrop-blur-xl">
         <div className="container-x flex h-16 items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <LogoMark className="h-7 w-7" />
@@ -118,20 +177,28 @@ export default function AdminLayout() {
               <p className="font-display text-[0.8rem] font-extrabold tracking-[0.18em]">
                 {boot?.settings.platformName ?? "postsallay"}
               </p>
-              <p className="text-[0.6rem] uppercase tracking-[0.16em] text-flame">Painel administrativo</p>
+              <p className="text-[0.6rem] uppercase tracking-[0.16em] text-flame">
+                Painel administrativo
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Link to="/" className="btn btn-ghost btn-sm hidden sm:inline-flex">
-              <Icon name="external" className="h-3.5 w-3.5" /> Ver site
-            </Link>
-            <Link to="/conta" className="chip max-w-[9rem] truncate" title={`${user.name} · ${user.role}`}>
-              {user.name.split(" ")[0]} · {user.role === "superadmin" ? "superadmin" : "admin"}
-            </Link>
+            <div className="hidden items-center gap-2 sm:flex">
+              <Link to="/" className="btn btn-ghost btn-sm">
+                <Icon name="external" className="h-3.5 w-3.5" /> Ver site
+              </Link>
+              <span
+                className="chip max-w-[16rem] truncate"
+                title={`${user.name} · ${user.role}`}
+              >
+                {user.name.split(" ")[0]} · {user.role === "superadmin" ? "superadmin" : "admin"}
+              </span>
+            </div>
             <button
               onClick={() => setOpen((v) => !v)}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/5 md:hidden"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-vetiver/15 bg-vetiver/5 md:hidden"
               aria-label="Menu do painel"
+              aria-expanded={open}
             >
               <Icon name={open ? "close" : "menu"} className="h-4 w-4" />
             </button>
@@ -140,14 +207,17 @@ export default function AdminLayout() {
       </header>
 
       <div className="container-x flex gap-6 py-6">
-        <aside className="hidden w-44 shrink-0 md:block lg:w-56">
+        <aside className="hidden w-48 shrink-0 md:block lg:w-56">
           <div className="admin-nav-panel sticky top-24">{nav}</div>
         </aside>
 
         {open && (
           <div className="fixed inset-0 z-60 md:hidden">
-            <div className="absolute inset-0 bg-ink/85 backdrop-blur-md" onClick={() => setOpen(false)} />
-            <div className="absolute inset-y-0 left-0 w-72 border-r border-white/10 bg-gradient-to-b from-[#120b22] to-[#08050f] p-3">
+            <div
+              className="absolute inset-0 bg-ink/60 backdrop-blur-sm"
+              onClick={() => setOpen(false)}
+            />
+            <div className="absolute inset-y-0 left-0 w-72 overflow-y-auto border-r border-vetiver/10 bg-paper p-3">
               <div className="mb-3 flex justify-end">
                 <Button variant="ghost" size="sm" onClick={() => setOpen(false)} icon="close">
                   Fechar
@@ -158,8 +228,21 @@ export default function AdminLayout() {
           </div>
         )}
 
-        <main key={location.pathname} className="min-w-0 flex-1 overflow-x-clip" style={{ animation: "floatIn .3s ease both" }}>
-          <Outlet />
+        <main
+          key={location.pathname}
+          className="admin-main min-w-0 flex-1 overflow-x-clip"
+          style={{ animation: "floatIn .3s ease both" }}
+        >
+          <Suspense
+            fallback={
+              <div className="space-y-3" role="status" aria-label="Carregando">
+                <Skeleton className="h-10 w-56" />
+                <Skeleton className="h-64 w-full rounded-2xl" />
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

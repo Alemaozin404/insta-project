@@ -131,4 +131,9 @@ export const postsallay_GUIDES: Record<string, Guide> = {
     explanation: "O texto de privacidade descreve quais dados são usados no cadastro, pedidos e atendimento.",
     steps: ["Leia o texto completo nesta página."],
   },
+  "/regras": {
+    title: "Regras e restrições",
+    explanation: "As regras mostram o que é permitido e o que é proibido ao usar a plataforma.",
+    steps: ["Leia as regras completas nesta página."],
+  },
 };

@@ -7,6 +7,7 @@
 
 import { Hono } from "hono";
 import { one, q, run, uuid, now, db } from "./db";
+import { bumpSiteVersion } from "./realtime";
 import { levelFor, xpToReach } from "./gamification-core";
 import { HttpError, audit, requireAdmin, requireUser, type User } from "./core";
 import {
@@ -597,24 +598,28 @@ couponUser.post("/cart/touch", async (c) => {
   // A data de início é sempre do servidor; qualquer data enviada pelo cliente é ignorada.
 
   if (!active) {
-    run("DELETE FROM cart_activity WHERE user_id = ?", user.id);
-    return c.json({ ok: true, hours: 0, unlocked: false, coupon: null });
+    const del = run("DELETE FROM cart_activity WHERE user_id = ?", user.id);
+    if (del.changes > 0) bumpSiteVersion();
+    return c.json({ ok: true, hours: 0, unlocked: false, coupon: null, changed: del.changes > 0 });
   }
 
   let activity = one<{ started_at: string }>("SELECT started_at FROM cart_activity WHERE user_id = ?", user.id);
+  let changed = false;
   if (!activity) {
     // Primeiro contato: quem marca o início é o servidor, não o navegador.
-    run(
+    const ins = run(
       "INSERT OR IGNORE INTO cart_activity (user_id, started_at, updated_at) VALUES (?, ?, ?)",
       user.id,
       now(),
       now(),
     );
+    changed = ins.changes > 0;
     activity = one<{ started_at: string }>("SELECT started_at FROM cart_activity WHERE user_id = ?", user.id);
   } else {
     run("UPDATE cart_activity SET updated_at = ? WHERE user_id = ?", now(), user.id);
   }
 
   const recovery = cartRecoveryFor(user.id, activity?.started_at ?? null);
-  return c.json({ ok: true, ...recovery });
+  if (changed || recovery.unlocked) bumpSiteVersion();
+  return c.json({ ok: true, ...recovery, changed: changed || !!recovery.unlocked });
 });

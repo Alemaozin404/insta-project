@@ -3,6 +3,10 @@ export type PublicUser = {
   name: string;
   email: string;
   instagram: string | null;
+  nickname: string | null;
+  bio: string | null;
+  avatar: string | null;
+  appearance: "verde" | "classic" | null;
   role: "user" | "admin" | "superadmin";
   status: "active" | "blocked";
   instagramChanges: number;
@@ -11,6 +15,7 @@ export type PublicUser = {
 };
 
 export type Settings = {
+  appearance: "verde" | "classic";
   platformName: string;
   logoUrl: string;
   faviconUrl: string;
@@ -34,6 +39,8 @@ export type Settings = {
   checkoutNotice: string;
   terms: string;
   privacy: string;
+  rulesTitle: string;
+  rulesText: string;
 };
 
 export type PackageItem = {
@@ -86,6 +93,8 @@ export type PlanView = {
   insurancePercent: number;
   /** Prazo de entrega em horas definido no painel de planos. */
   deliveryHours: number;
+  /** Giros grátis na Sorte creditados todo mês pelo plano. */
+  sorteCreditsPerMonth: number;
   benefits: string[];
   badge: string | null;
   highlight: boolean;
@@ -117,9 +126,33 @@ export type Promotion = {
   endsAt: string | null;
 };
 
+export type NotificationItem = {
+  id: string;
+  type: string;
+  title: string;
+  body: string | null;
+  link: string | null;
+  channel: string | null;
+  read: boolean;
+  createdAt: string;
+};
+
+export type ChannelOffer = {
+  id: string;
+  name: string;
+  description: string | null;
+  percent: number;
+  active: boolean;
+  endsAt: string | null;
+  nextStartsAt: string | null;
+  weekdays: number[];
+};
+
 export type Bootstrap = {
+  version?: string;
   settings: Settings;
   catalog: Category[];
+  offer?: ChannelOffer | null;
   plans: PlanView[];
   faq: { q: string; a: string }[];
   promotions: Promotion[];
@@ -146,6 +179,15 @@ export type Bootstrap = {
     planId: string;
     discountPercent: number;
     periodEnd: string | null;
+    channelPreference?: "instagram" | "tiktok" | null;
+    channelPreferenceStatus?: string | null;
+    channelPreferencePrev?: "instagram" | "tiktok" | null;
+    preferencePrompt?: "initial" | "renewal" | null;
+    preferenceUpdatedAt?: string | null;
+    personalNetwork?: "instagram" | "tiktok" | null;
+    personalMode?: string | null;
+    personalDescription?: string | null;
+    isPersonal?: boolean;
   } | null;
 };
 
@@ -168,7 +210,7 @@ export type OrderView = {
   status: string;
   statusLabel: string;
   customerName: string;
-  customerEmail: string;
+  customerEmail?: string;
   instagram: string;
   channel?: "instagram" | "tiktok";
   subtotal: string;
@@ -177,15 +219,19 @@ export type OrderView = {
   planDiscountCents: number;
   couponDiscount: string;
   couponDiscountCents: number;
+  offerDiscount?: string;
+  offerDiscountCents?: number;
+  offerPercent?: number | null;
+  offerName?: string | null;
   discountCents: number;
   subscriptionDiscountPercent: number;
   planName: string | null;
   couponCode: string | null;
   total: string;
   totalCents: number;
-  notes: string | null;
-  whatsappMessage: string;
-  whatsappSentAt: string | null;
+  notes?: string | null;
+  whatsappMessage?: string;
+  whatsappSentAt?: string | null;
   createdAt: string;
   /** Prazo de entrega em horas e o limite calculado a partir da criação. */
   deliveryHours?: number;
@@ -207,6 +253,15 @@ export type SubscriptionPayload = {
     periodEnd: string | null;
     nextRenewalAt: string | null;
     cancelledAt: string | null;
+    channelPreference?: "instagram" | "tiktok" | null;
+    channelPreferenceStatus?: string | null;
+    channelPreferencePrev?: "instagram" | "tiktok" | null;
+    preferencePrompt?: "initial" | "renewal" | null;
+    preferenceUpdatedAt?: string | null;
+    personalNetwork?: "instagram" | "tiktok" | null;
+    personalMode?: string | null;
+    personalDescription?: string | null;
+    isPersonal?: boolean;
   };
   pending: null | {
     id: string;
@@ -217,6 +272,10 @@ export type SubscriptionPayload = {
     price: string;
     status: string;
     createdAt: string;
+    personalNetwork?: "instagram" | "tiktok" | null;
+    personalMode?: string | null;
+    personalDescription?: string | null;
+    isPersonal?: boolean;
     payments: { id: string; amount: string; amountCents: number; kind: string; status: string; dueAt: string | null }[];
   };
   history: {
@@ -240,4 +299,55 @@ export type SubscriptionPayload = {
     paidAt: string | null;
     createdAt: string;
   }[];
+};
+
+export type EventChannel = "instagram" | "tiktok";
+
+export type EventPool = {
+  tickets: number;
+  participants: number;
+};
+
+export type EventPrize = {
+  label: string;
+  options: Array<"curtidas" | "visualizacoes" | "seguidores">;
+};
+
+export type EventCard = {
+  key: string;
+  label: string;
+  date: string;
+  endsAt: string;
+  prize: EventPrize;
+  pools: Record<EventChannel, EventPool>;
+  myTickets: Record<EventChannel, number>;
+};
+
+export type EventPendingTicket = {
+  id: string;
+  orderCode: string;
+  tickets: number;
+  totalCents: number;
+  total: string;
+  createdAt: string;
+};
+
+export type EventTicketHistoryItem = {
+  id: string;
+  orderCode: string;
+  tickets: number;
+  channel: EventChannel | null;
+  eventKey: string | null;
+  eventLabel: string | null;
+  createdAt: string;
+  chosenAt: string | null;
+};
+
+export type EventsPayload = {
+  now: string;
+  nextEvent: EventCard;
+  upcoming: EventCard[];
+  pending: EventPendingTicket[];
+  pendingTickets: number;
+  history: EventTicketHistoryItem[];
 };

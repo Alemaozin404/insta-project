@@ -46,9 +46,9 @@ function Toggle({
   hint: string;
 }) {
   return (
-    <div className="flex items-start justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3">
+    <div className="flex items-start justify-between gap-3 rounded-xl border border-vetiver/10 bg-vetiver/[0.03] px-3.5 py-3">
       <div>
-        <p className="text-xs font-medium text-white/90">{label}</p>
+        <p className="text-xs font-medium text-bark/90">{label}</p>
         <p className="mt-0.5 text-[0.68rem] leading-relaxed text-mist">{hint}</p>
       </div>
       <button
@@ -57,11 +57,11 @@ function Toggle({
         aria-label={label}
         onClick={() => onChange(!checked)}
         className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full border transition ${
-          checked ? "border-violet/60 bg-violet/70" : "border-white/15 bg-white/10"
+          checked ? "border-violet/60 bg-violet/70" : "border-vetiver/15 bg-vetiver/10"
         }`}
       >
         <span
-          className={`absolute top-0.5 h-4.5 w-4.5 rounded-full bg-white transition-all ${checked ? "left-[1.35rem]" : "left-0.5"}`}
+          className={`absolute top-0.5 h-4.5 w-4.5 rounded-full bg-vetiver transition-all ${checked ? "left-[1.35rem]" : "left-0.5"}`}
           style={{ height: 18, width: 18 }}
         />
       </button>
@@ -75,8 +75,8 @@ function AchievementCard({ achievement }: { achievement: UmeeAchievement }) {
     <div
       className={`group relative overflow-hidden rounded-2xl border p-3.5 transition ${
         achievement.unlocked
-          ? "border-violet/40 bg-gradient-to-br from-violet/20 via-plum/40 to-transparent shadow-[0_20px_50px_-30px_rgba(129,46,255,.95)]"
-          : "border-white/10 bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.04]"
+          ? "border-violet/40 bg-gradient-to-br from-violet/20 via-plum/40 to-transparent shadow-[0_20px_50px_-30px_rgba(90,107,79,.95)]"
+          : "border-vetiver/10 bg-vetiver/[0.02] hover:border-vetiver/20 hover:bg-vetiver/[0.04]"
       }`}
     >
       {achievement.unlocked && (
@@ -86,8 +86,8 @@ function AchievementCard({ achievement }: { achievement: UmeeAchievement }) {
         <span
           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ring-1 transition ${
             achievement.unlocked
-              ? "bg-gradient-to-br from-violet to-pink text-white ring-white/25 shadow-[0_10px_24px_-14px_rgba(241,47,155,.95)]"
-              : "bg-white/6 text-white/35 ring-white/5 group-hover:text-white/55"
+              ? "bg-gradient-to-br from-violet to-pink text-bark ring-vetiver/25 shadow-[0_10px_24px_-14px_rgba(71,87,62,.95)]"
+              : "bg-vetiver/6 text-bark/35 ring-vetiver/5 group-hover:text-bark/55"
           }`}
         >
           <Icon name={achievement.unlocked ? "crown" : "lock"} className="h-4 w-4" />
@@ -103,7 +103,7 @@ function AchievementCard({ achievement }: { achievement: UmeeAchievement }) {
             {secret ? "Continue explorando para descobrir." : achievement.description}
           </p>
           {!secret && (
-            <p className={`mt-1 text-[0.62rem] uppercase tracking-wider ${achievement.unlocked ? "text-[#d9c2ff]" : "text-white/35"}`}>
+            <p className={`mt-1 text-[0.62rem] uppercase tracking-wider ${achievement.unlocked ? "text-[#3f4d39]" : "text-bark/35"}`}>
               {achievement.unlocked
                 ? `Desbloqueada em ${dateTimeBR(achievement.unlockedAt)}`
                 : `${achievement.target} ${METRIC_LABEL[achievement.metric] ?? achievement.metric}`}
@@ -122,11 +122,11 @@ function ChallengeRow({ challenge }: { challenge: UmeeChallenge }) {
     <div
       className={`relative overflow-hidden rounded-2xl border p-3.5 transition ${
         challenge.completed
-          ? "border-[#5ee7b0]/30 bg-gradient-to-br from-[#5ee7b0]/10 via-transparent to-transparent"
-          : "border-white/10 bg-white/[0.02] hover:border-white/20"
+          ? "border-[#2f6b4f]/30 bg-gradient-to-br from-[#2f6b4f]/10 via-transparent to-transparent"
+          : "border-vetiver/10 bg-vetiver/[0.02] hover:border-vetiver/20"
       }`}
     >
-      {challenge.completed && <span className="absolute inset-y-0 left-0 w-[2px] bg-gradient-to-b from-[#5ee7b0] to-violet" />}
+      {challenge.completed && <span className="absolute inset-y-0 left-0 w-[2px] bg-gradient-to-b from-[#2f6b4f] to-violet" />}
       <div className="flex flex-wrap items-center gap-2">
         <span className="chip">{KIND_LABEL[challenge.kind] ?? challenge.kind}</span>
         {challenge.completed && <span className="chip chip-green">Concluído</span>}
@@ -137,12 +137,12 @@ function ChallengeRow({ challenge }: { challenge: UmeeChallenge }) {
       <p className="mt-1.5 text-sm font-semibold">{challenge.title}</p>
       {challenge.description && <p className="mt-0.5 text-[0.7rem] leading-relaxed text-mist">{challenge.description}</p>}
       <div className="mt-2.5 flex items-center gap-3">
-        <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-white/8 ring-1 ring-inset ring-white/5">
+        <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-vetiver/8 ring-1 ring-inset ring-vetiver/5">
           <div
             className={`h-full rounded-full transition-all ${
               challenge.completed
-                ? "bg-gradient-to-r from-[#5ee7b0] to-[#a6ffd8]"
-                : "bg-gradient-to-r from-violet via-[#b04dff] to-pink shadow-[0_0_14px_rgba(241,47,155,.5)]"
+                ? "bg-gradient-to-r from-[#2f6b4f] to-[#2f6b4f]"
+                : "bg-gradient-to-r from-violet via-[#5a6b4f] to-pink shadow-[0_0_14px_rgba(71,87,62,.5)]"
             }`}
             style={{ width: `${challenge.completed ? 100 : pct}%` }}
           />
@@ -240,32 +240,32 @@ export default function ProgressPage() {
           <span className="pointer-events-none absolute -right-16 -top-24 h-52 w-52 rounded-full bg-violet/25 blur-3xl" />
           <span className="pointer-events-none absolute -left-12 bottom-0 h-36 w-36 rounded-full bg-pink/15 blur-3xl" />
           <div className="relative flex items-center gap-4">
-            <div className="relative flex h-[4.5rem] w-[4.5rem] shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-violet via-[#c04dff] to-pink p-[2px] shadow-[0_20px_46px_-20px_rgba(241,47,155,.85)]">
-              <div className="flex h-full w-full flex-col items-center justify-center rounded-[0.95rem] bg-[#120b22]">
-                <span className="text-[0.48rem] font-semibold uppercase tracking-[0.2em] text-white/40">Nível</span>
-                <span className="font-display text-2xl font-extrabold leading-none text-white">{state.progress.level}</span>
+            <div className="relative flex h-[4.5rem] w-[4.5rem] shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-violet via-[#5a6b4f] to-pink p-[2px] shadow-[0_20px_46px_-20px_rgba(71,87,62,.85)]">
+              <div className="flex h-full w-full flex-col items-center justify-center rounded-[0.95rem] bg-paper-2">
+                <span className="text-[0.48rem] font-semibold uppercase tracking-[0.2em] text-bark/40">Nível</span>
+                <span className="font-display text-2xl font-extrabold leading-none text-bark">{state.progress.level}</span>
               </div>
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-[0.62rem] uppercase tracking-wider text-white/45">Progresso do nível</p>
+              <p className="text-[0.62rem] uppercase tracking-wider text-bark/45">Progresso do nível</p>
               <p className="font-display text-lg font-bold leading-tight">
                 {state.progress.level >= 100 ? "Nível máximo alcançado" : `Faltam ${state.progress.nextLevelXp - state.progress.xp} XP para o nível ${state.progress.level + 1}`}
               </p>
-              <div className="relative mt-2.5 h-2.5 overflow-hidden rounded-full bg-white/8 ring-1 ring-inset ring-white/5">
+              <div className="relative mt-2.5 h-2.5 overflow-hidden rounded-full bg-vetiver/8 ring-1 ring-inset ring-vetiver/5">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-violet via-[#b04dff] to-pink shadow-[0_0_18px_rgba(241,47,155,.6)] transition-all"
+                  className="h-full rounded-full bg-gradient-to-r from-violet via-[#5a6b4f] to-pink shadow-[0_0_18px_rgba(71,87,62,.6)] transition-all"
                   style={{ width: `${state.progress.progressPct}%` }}
                 />
               </div>
               <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[0.68rem]">
                 <span className="text-mist">
-                  <strong className="font-semibold text-white/85 tabular-nums">{state.progress.xpIntoTier}</strong>
+                  <strong className="font-semibold text-bark/85 tabular-nums">{state.progress.xpIntoTier}</strong>
                   <span className="tabular-nums"> / {state.progress.xpTier} XP neste nível</span>
                 </span>
                 <span className="chip chip-violet !px-2 !py-0 !text-[0.6rem] tabular-nums">{state.progress.progressPct}%</span>
               </div>
               <p className="mt-1 text-[0.64rem] text-mist">
-                Total acumulado: <strong className="font-semibold text-white/80 tabular-nums">{state.progress.xp} XP</strong>
+                Total acumulado: <strong className="font-semibold text-bark/80 tabular-nums">{state.progress.xp} XP</strong>
               </p>
             </div>
           </div>
@@ -274,9 +274,9 @@ export default function ProgressPage() {
             {state.categories.map((category) => (
               <div
                 key={category.id}
-                className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 transition hover:border-violet/35 hover:bg-violet/[0.08]"
+                className="rounded-xl border border-vetiver/10 bg-vetiver/[0.03] px-3 py-2.5 transition hover:border-violet/35 hover:bg-violet/[0.08]"
               >
-                <p className="text-[0.58rem] uppercase tracking-[0.14em] text-white/40">
+                <p className="text-[0.58rem] uppercase tracking-[0.14em] text-bark/40">
                   {CATEGORY_LABEL[category.id] ?? category.id}
                 </p>
                 <p className="mt-1 flex items-baseline gap-1">
@@ -289,7 +289,7 @@ export default function ProgressPage() {
         </div>
 
         <div className="card space-y-2 p-5">
-          <p className="text-[0.62rem] uppercase tracking-wider text-white/45">Preferências</p>
+          <p className="text-[0.62rem] uppercase tracking-wider text-bark/45">Preferências</p>
           <Toggle
             checked={state.preferences.enabled}
             label="Gamificação"
@@ -302,7 +302,7 @@ export default function ProgressPage() {
             hint="Avisos discretos ao desbloquear conquistas ou concluir desafios."
             onChange={(value) => void engine?.setPreferences({ notifications: value })}
           />
-          <p className="rounded-xl border border-white/8 bg-black/20 px-3.5 py-2.5 text-[0.68rem] leading-relaxed text-mist">
+          <p className="rounded-xl border border-vetiver/8 bg-vetiver/5 px-3.5 py-2.5 text-[0.68rem] leading-relaxed text-mist">
             {state.enabled
               ? `Limite diário de ${state.dailyCap} XP para descobertas · ${state.dailyExplorePoints} XP usados hoje.`
               : "A gamificação está desativada para sua conta. Nenhuma nova recompensa será concedida."}
@@ -313,7 +313,7 @@ export default function ProgressPage() {
       <section className="mt-4 card p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-start gap-3">
-            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet/30 to-pink/20 text-[#d9c2ff] ring-1 ring-white/10">
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet/30 to-pink/20 text-[#3f4d39] ring-1 ring-vetiver/10">
               <Icon name="spark" className="h-4 w-4" />
             </span>
             <div>
@@ -333,33 +333,33 @@ export default function ProgressPage() {
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <div>
             <div className="flex items-baseline justify-between gap-2">
-              <p className="text-[0.62rem] uppercase tracking-wider text-white/45">Hoje</p>
+              <p className="text-[0.62rem] uppercase tracking-wider text-bark/45">Hoje</p>
               <p className="text-[0.68rem] text-mist">
                 {state.economy.dailyUsed}/{state.economy.dailyCap} XP · restam {state.economy.dailyRemaining}
               </p>
             </div>
-            <div className="mt-1 h-2 overflow-hidden rounded-full bg-white/8">
+            <div className="mt-1 h-2 overflow-hidden rounded-full bg-vetiver/8">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-violet to-pink"
                 style={{ width: `${state.economy.dailyCap > 0 ? Math.min(100, Math.round((state.economy.dailyUsed / state.economy.dailyCap) * 100)) : 0}%` }}
               />
             </div>
-            <p className="mt-1 text-[0.62rem] text-white/35">renova em {dateTimeBR(state.economy.dailyResetsAt)}</p>
+            <p className="mt-1 text-[0.62rem] text-bark/35">renova em {dateTimeBR(state.economy.dailyResetsAt)}</p>
           </div>
           <div>
             <div className="flex items-baseline justify-between gap-2">
-              <p className="text-[0.62rem] uppercase tracking-wider text-white/45">Semana</p>
+              <p className="text-[0.62rem] uppercase tracking-wider text-bark/45">Semana</p>
               <p className="text-[0.68rem] text-mist">
                 {state.economy.weeklyUsed}/{state.economy.weeklyCap} XP · restam {state.economy.weeklyRemaining}
               </p>
             </div>
-            <div className="mt-1 h-2 overflow-hidden rounded-full bg-white/8">
+            <div className="mt-1 h-2 overflow-hidden rounded-full bg-vetiver/8">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-violet to-pink"
                 style={{ width: `${state.economy.weeklyCap > 0 ? Math.min(100, Math.round((state.economy.weeklyUsed / state.economy.weeklyCap) * 100)) : 0}%` }}
               />
             </div>
-            <p className="mt-1 text-[0.62rem] text-white/35">renova em {dateTimeBR(state.economy.weeklyResetsAt)}</p>
+            <p className="mt-1 text-[0.62rem] text-bark/35">renova em {dateTimeBR(state.economy.weeklyResetsAt)}</p>
           </div>
         </div>
 
@@ -428,16 +428,16 @@ export default function ProgressPage() {
         {state.history.length === 0 ? (
           <p className="card mt-3 px-4 py-6 text-center text-xs text-mist">Nada registrado ainda.</p>
         ) : (
-          <ul className="mt-3 divide-y divide-white/8 rounded-2xl border border-white/10 bg-white/[0.02]">
+          <ul className="mt-3 divide-y divide-white/8 rounded-2xl border border-vetiver/10 bg-vetiver/[0.02]">
             {state.history.map((entry, index) => (
-              <li key={`${entry.at}-${index}`} className="flex items-center gap-3 px-4 py-2.5 transition hover:bg-white/[0.03]">
+              <li key={`${entry.at}-${index}`} className="flex items-center gap-3 px-4 py-2.5 transition hover:bg-vetiver/[0.03]">
                 <span
                   className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset ${
                     entry.kind === "achievement"
-                      ? "bg-violet/20 text-[#d9c2ff] ring-violet/25"
+                      ? "bg-violet/20 text-[#3f4d39] ring-violet/25"
                       : entry.kind === "challenge"
-                        ? "bg-[#5ee7b0]/12 text-[#5ee7b0] ring-[#5ee7b0]/20"
-                        : "bg-white/6 text-white/55 ring-white/5"
+                        ? "bg-[#2f6b4f]/12 text-[#2f6b4f] ring-[#2f6b4f]/20"
+                        : "bg-vetiver/6 text-bark/55 ring-vetiver/5"
                   }`}
                 >
                   <Icon name={entry.kind === "achievement" ? "crown" : entry.kind === "challenge" ? "checkCircle" : "spark"} className="h-3.5 w-3.5" />

@@ -84,7 +84,7 @@ export default function SecurityAdmin() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="eyebrow mb-2">Segurança</p>
           <h1 className="font-display text-2xl font-bold tracking-tight">App autenticador</h1>
@@ -104,13 +104,13 @@ export default function SecurityAdmin() {
       ) : (
         <>
           <div
-            className={`card p-5 ${data.enabled ? "border-emerald-400/25" : "border-flame/30"}`}
+            className={`card p-5 ${data.enabled ? "border-vetiver/25" : "border-flame/30"}`}
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex items-start gap-3">
                 <span
                   className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
-                    data.enabled ? "bg-emerald-400/15 text-emerald-300" : "bg-flame/15 text-[#ffe0c9]"
+                    data.enabled ? "bg-vetiver/15 text-vetiver-dark" : "bg-flame/15 text-[#59431c]"
                   }`}
                 >
                   <Icon name={data.enabled ? "shield" : "lock"} className="h-5 w-5" />
@@ -157,7 +157,7 @@ export default function SecurityAdmin() {
               title="1. Adicione a conta no app autenticador"
               description="Google Authenticator, Authy, 1Password, Microsoft Authenticator ou qualquer app TOTP."
             >
-              <ol className="space-y-3 text-[0.78rem] leading-relaxed text-white/80">
+              <ol className="space-y-3 text-[0.78rem] leading-relaxed text-bark/80">
                 <li>
                   Abra o app e escolha <strong>Adicionar conta → Inserir chave de configuração</strong>.
                 </li>
@@ -167,16 +167,16 @@ export default function SecurityAdmin() {
                 <li>
                   Chave (base32):
                   <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                    <code className="break-all rounded-lg bg-black/35 px-2.5 py-1.5 text-[0.72rem] tracking-widest text-white">
+                    <code className="break-all rounded-lg bg-vetiver/8 px-2.5 py-1.5 text-[0.72rem] tracking-widest text-bark">
                       {setup.secret}
                     </code>
                     <CopyButton value={setup.secret} label="Copiar chave" />
                   </div>
                 </li>
                 <li className="text-[0.7rem] text-mist">
-                  Alternativa: copie o endereço <code className="text-white/80">otpauth://</code> e abra no app.
+                  Alternativa: copie o endereço <code className="text-bark/80">otpauth://</code> e abra no app.
                   <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                    <code className="max-w-full break-all rounded-lg bg-black/35 px-2.5 py-1.5 text-[0.62rem] text-white/70">
+                    <code className="max-w-full break-all rounded-lg bg-vetiver/8 px-2.5 py-1.5 text-[0.62rem] text-bark/70">
                       {setup.otpauthUrl}
                     </code>
                     <CopyButton value={setup.otpauthUrl} label="Copiar link" />
@@ -224,7 +224,7 @@ export default function SecurityAdmin() {
                 {backupCodes.map((backup) => (
                   <code
                     key={backup}
-                    className="rounded-lg border border-white/10 bg-black/30 px-2.5 py-2 text-center text-[0.75rem] tracking-wider"
+                    className="rounded-lg border border-vetiver/10 bg-vetiver/6 px-2.5 py-2 text-center text-[0.75rem] tracking-wider"
                   >
                     {backup}
                   </code>
@@ -242,17 +242,17 @@ export default function SecurityAdmin() {
           <AdminSection title="Como funciona" description="Sem dependência de serviços externos.">
             <ul className="space-y-2 text-[0.74rem] leading-relaxed text-mist">
               <li className="flex gap-2">
-                <span className="text-[#5ee7b0]">•</span>
+                <span className="text-[#2f6b4f]">•</span>
                 O código é gerado localmente no seu app a partir de uma chave secreta guardada no servidor (TOTP,
                 SHA-1, 6 dígitos, 30 segundos).
               </li>
               <li className="flex gap-2">
-                <span className="text-[#5ee7b0]">•</span>
+                <span className="text-[#2f6b4f]">•</span>
                 Depois da senha, o login retorna apenas um ticket de 5 minutos: a sessão só nasce com o código
                 correto, limitado a 5 tentativas.
               </li>
               <li className="flex gap-2">
-                <span className="text-[#5ee7b0]">•</span>
+                <span className="text-[#2f6b4f]">•</span>
                 Códigos de recuperação são guardados com hash SHA-256 e consumidos ao serem usados.
               </li>
             </ul>

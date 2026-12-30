@@ -2,6 +2,13 @@ import type { ReactNode } from "react";
 
 const paths: Record<string, ReactNode> = {
   spark: <path d="M12 3v4M12 17v4M3 12h4M17 12h4M6.3 6.3l2.8 2.8M14.9 14.9l2.8 2.8M17.7 6.3l-2.8 2.8M9.1 14.9l-2.8 2.8" />,
+  home: (
+    <>
+      <path d="m3 10.5 9-7.5 9 7.5" />
+      <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+      <path d="M9.5 21v-6h5v6" />
+    </>
+  ),
   users: (
     <>
       <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
@@ -106,6 +113,18 @@ const paths: Record<string, ReactNode> = {
     </>
   ),
   external: <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3" />,
+  share: (
+    <>
+      <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7" />
+      <path d="m16 6-4-4-4 4M12 2v13" />
+    </>
+  ),
+  link: (
+    <>
+      <path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.8 1.8" />
+      <path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.8-1.8" />
+    </>
+  ),
   clock: (
     <>
       <circle cx="12" cy="12" r="9" />
@@ -212,9 +231,9 @@ export function LogoMark({ className = "h-9 w-9" }: { className?: string }) {
     <span className={`relative inline-flex items-center justify-center overflow-hidden rounded-xl ${className}`}>
       <span
         className="absolute inset-0"
-        style={{ background: "conic-gradient(from 200deg at 50% 50%, #812EFF, #F12F9B, #FF7B35, #812EFF)" }}
+        style={{ background: "conic-gradient(from 200deg at 50% 50%, #5a6b4f, #47573e, #8a9a72, #5a6b4f)" }}
       />
-      <svg viewBox="0 0 24 24" className="relative h-[52%] w-[52%] text-white" fill="currentColor" aria-hidden="true">
+      <svg viewBox="0 0 24 24" className="relative h-[52%] w-[52%] text-bark" fill="currentColor" aria-hidden="true">
         <path d="M8 5.5v13l10-6.5z" />
       </svg>
     </span>

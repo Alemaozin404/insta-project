@@ -6,6 +6,7 @@ import { Icon, WhatsAppIcon } from "@/components/icons";
 import { Alert, Button, EmptyState, Field, Input, Modal, Skeleton } from "@/components/ui";
 import { clearReferral, readReferral, readReferralAffiliate } from "@/lib/referral";
 import { useChannel } from "@/lib/channel";
+import { track } from "@/lib/track";
 
 type Preview = {
   ok: boolean;
@@ -16,6 +17,10 @@ type Preview = {
   couponDiscount?: string;
   couponCode?: string | null;
   couponHint?: string | null;
+  offerName?: string | null;
+  offerPercent?: number;
+  offerDiscount?: string;
+  offerDiscountCents?: number;
   total?: string;
   totalCents?: number;
   insuranceCents?: number;
@@ -101,6 +106,25 @@ export default function Checkout() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemsKey, appliedCoupon, boot?.user?.id, insurance]);
 
+  // Registra a chegada ao checkout: se o pedido não for criado, o admin pode
+  // retomar o cliente com um lembrete.
+  const userId = boot?.user?.id ?? null;
+  useEffect(() => {
+    if (!userId || items.length === 0) return;
+    const timer = window.setTimeout(() => {
+      void api("/checkout/touch", {
+        method: "POST",
+        body: { items, channel: isTiktok ? "tiktok" : "instagram" },
+      }).catch(() => {});
+    }, 700);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, itemsKey, isTiktok]);
+
+  useEffect(() => {
+    track("checkout_view", { path: "/checkout" });
+  }, []);
+
   const confirm = async () => {
     if (!boot?.user) {
       navigate(`/entrar?next=${encodeURIComponent("/checkout")}`);
@@ -129,6 +153,7 @@ export default function Checkout() {
       );
       clear();
       clearReferral();
+      void refresh();
       navigate(`/pedido/${res.order.code}`, {
         replace: true,
         state: { whatsappUrl: res.whatsappUrl },
@@ -208,7 +233,7 @@ export default function Checkout() {
       <div className="container-x py-20">
         <div className="mx-auto max-w-md text-center">
           <h1 className="display text-3xl">Checkout indisponível</h1>
-          <p className="mt-4 text-white/70">
+          <p className="mt-4 text-bark/70">
             A API do postsallay não está acessível neste momento. Tente novamente em instantes.
           </p>
           <Link to="/" className="btn btn-primary mt-6">Voltar ao início</Link>
@@ -244,7 +269,7 @@ export default function Checkout() {
   return (
     <div className="container-x py-10 sm:py-14">
       <div className="mb-8">
-        <Link to="/catalogo" className="mb-4 inline-flex items-center gap-1.5 text-xs text-mist hover:text-white">
+        <Link to="/catalogo" className="mb-4 inline-flex items-center gap-1.5 text-xs text-mist hover:text-bark">
           <Icon name="chevronRight" className="h-3.5 w-3.5 rotate-180" /> Continuar comprando
         </Link>
         <h1 className="display text-3xl sm:text-4xl">
@@ -265,7 +290,7 @@ export default function Checkout() {
               {lines.map((line) => (
                 <li key={line.pkg.id} className="flex items-center justify-between gap-3 py-3">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-[0.7rem] font-bold">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-vetiver/10 bg-vetiver/5 text-[0.7rem] font-bold">
                       {line.qty}×
                     </div>
                     <div>
@@ -340,9 +365,9 @@ export default function Checkout() {
               Sem plano ativo, podem ocorrer quedas em uma porcentagem dos pedidos. O seguro de reposição cobre a
                              reposição caso ocorra queda, custando {preview?.insurancePercent ?? 15}% do valor do pedido.
             </p>
-            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 p-3">
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-vetiver/10 bg-vetiver/5 p-3">
               <div className="flex items-center gap-3">
-                <Icon name="shield" className="h-4 w-4 text-[#9df3cd]" />
+                <Icon name="shield" className="h-4 w-4 text-[#2f6b4f]" />
                 <div>
                   <p className="text-[0.8rem] font-semibold">
                     Adicionar seguro de reposição{" "}
@@ -355,7 +380,7 @@ export default function Checkout() {
                 type="checkbox"
                 checked={insurance}
                 onChange={(e) => setInsurance(e.target.checked)}
-                className="h-4 w-4 accent-[#9df3cd]"
+                className="h-4 w-4 accent-[#2f6b4f]"
                 aria-label="Adicionar seguro de reposição"
               />
             </label>
@@ -397,7 +422,7 @@ export default function Checkout() {
               )}
             </div>
             {preview?.couponCode && (
-              <p className="mt-3 flex items-center gap-1.5 text-[0.72rem] text-[#9df3cd]">
+              <p className="mt-3 flex items-center gap-1.5 text-[0.72rem] text-[#2f6b4f]">
                 <Icon name="checkCircle" className="h-3.5 w-3.5" /> Cupom {preview.couponCode} aplicado:
                 {" "}
                 {preview.couponDiscount} de desconto
@@ -436,14 +461,22 @@ export default function Checkout() {
                   <dt className="text-mist">Subtotal</dt>
                   <dd>{preview?.subtotal ?? "—"}</dd>
                 </div>
+                {(preview?.offerDiscountCents ?? 0) > 0 && (
+                  <div className="flex justify-between text-[#2f6b4f]">
+                    <dt>
+                      {preview?.offerName || "Oferta automática"} ({preview?.offerPercent ?? 0}%)
+                    </dt>
+                    <dd>−{preview?.offerDiscount} incluído</dd>
+                  </div>
+                )}
                 {(preview?.planDiscountPercent ?? 0) > 0 && (
-                  <div className="flex justify-between text-[#9df3cd]">
+                  <div className="flex justify-between text-[#2f6b4f]">
                     <dt>Plano {preview?.planName} ({preview?.planDiscountPercent}%)</dt>
                     <dd>−{preview?.planDiscount}</dd>
                   </div>
                 )}
                 {preview?.couponCode && (
-                  <div className="flex justify-between text-[#9df3cd]">
+                  <div className="flex justify-between text-[#2f6b4f]">
                     <dt>Cupom {preview.couponCode}</dt>
                     <dd>−{preview?.couponDiscount}</dd>
                   </div>
@@ -460,7 +493,7 @@ export default function Checkout() {
                     <dd>Sem plano ativo</dd>
                   </div>
                 )}
-                <div className="mt-3 flex items-end justify-between border-t border-white/8 pt-3">
+                <div className="mt-3 flex items-end justify-between border-t border-vetiver/8 pt-3">
                   <dt className="text-sm text-mist">Total</dt>
                   <dd className="font-display text-2xl font-bold">{preview?.total ?? "—"}</dd>
                 </div>
@@ -473,8 +506,8 @@ export default function Checkout() {
               </dl>
             )}
 
-            <div className="mt-3 rounded-xl border border-white/8 bg-white/5 p-2.5 text-[0.66rem] leading-relaxed text-mist">
-              <p className="font-semibold text-white/85">Prazo de entrega: até {deliveryHours} horas</p>
+            <div className="mt-3 rounded-xl border border-vetiver/8 bg-vetiver/5 p-2.5 text-[0.66rem] leading-relaxed text-mist">
+              <p className="font-semibold text-bark/85">Prazo de entrega: até {deliveryHours} horas</p>
               <p className="mt-0.5">
                 {planSlug
                   ? "Prazo do seu plano, contado depois da confirmação do pagamento."
@@ -489,7 +522,7 @@ export default function Checkout() {
             </div>
 
             <div className="mt-4 rounded-xl border border-flame/25 bg-flame/8 p-3">
-              <p className="text-[0.7rem] leading-relaxed text-[#ffe0c9]">
+              <p className="text-[0.7rem] leading-relaxed text-[#59431c]">
                 {boot.settings.checkoutNotice}
               </p>
             </div>

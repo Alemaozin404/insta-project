@@ -86,7 +86,7 @@ export default function CampaignsAdmin({ channel = "instagram" }: { channel?: "i
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="eyebrow mb-2">{isTiktok ? "Campanhas TikTok" : "Campanhas"}</p>
           <h1 className="font-display text-2xl font-bold tracking-tight">
@@ -129,7 +129,7 @@ export default function CampaignsAdmin({ channel = "instagram" }: { channel?: "i
             key={id}
             onClick={() => setTab(id)}
             className={`flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition ${
-              tab === id ? "bg-white text-ink" : "border border-white/10 bg-white/5 text-white/70 hover:bg-white/10"
+              tab === id ? "bg-vetiver text-ink" : "border border-vetiver/10 bg-vetiver/5 text-bark/70 hover:bg-vetiver/10"
             }`}
           >
             <Icon name={icon} className="h-3.5 w-3.5" /> {label}
@@ -217,29 +217,29 @@ export default function CampaignsAdmin({ channel = "instagram" }: { channel?: "i
                     <th>Frequência</th>
                     <th>Prioridade</th>
                     <th>Status</th>
-                    <th className="text-right">Ações</th>
+                    <th className="tbl-actions text-right">Ações</th>
                   </tr>
                 </thead>
                 <tbody>
                   {popupList.map((popup) => (
                     <tr key={popup.id}>
-                      <td>
+                      <td data-label="Título">
                         <p className="font-medium">{popup.title}</p>
                         <p className="text-[0.66rem] text-mist">{popup.description}</p>
                       </td>
-                      <td className="text-mist">{POPUP_TYPES.find(([v]) => v === popup.type)?.[1] ?? popup.type}</td>
-                      <td className="text-mist">{AUDIENCES.find(([v]) => v === popup.audience)?.[1] ?? popup.audience}</td>
-                      <td className="text-[0.7rem] text-mist">
+                      <td data-label="Tipo" className="text-mist">{POPUP_TYPES.find(([v]) => v === popup.type)?.[1] ?? popup.type}</td>
+                      <td data-label="Público" className="text-mist">{AUDIENCES.find(([v]) => v === popup.audience)?.[1] ?? popup.audience}</td>
+                      <td data-label="Período" className="text-[0.7rem] text-mist">
                         {popup.starts_at ? dateBR(popup.starts_at) : "—"} → {popup.ends_at ? dateBR(popup.ends_at) : "—"}
                       </td>
-                      <td className="text-mist">{FREQUENCIES.find(([v]) => v === popup.frequency)?.[1] ?? popup.frequency}</td>
-                      <td>{popup.priority}</td>
-                      <td>
+                      <td data-label="Frequência" className="text-mist">{FREQUENCIES.find(([v]) => v === popup.frequency)?.[1] ?? popup.frequency}</td>
+                      <td data-label="Prioridade">{popup.priority}</td>
+                      <td data-label="Status">
                         <span className={popup.status === "active" ? "chip chip-green" : "chip chip-muted"}>
                           {popup.status === "active" ? "ativo" : "inativo"}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Ações">
                         <div className="flex justify-end gap-1.5">
                           <button className="btn btn-ghost btn-sm" onClick={() => setPopupForm({ open: true, item: popup })}>
                             Editar

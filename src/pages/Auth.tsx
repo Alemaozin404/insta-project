@@ -51,13 +51,13 @@ function AuthShell({
                   "@ do Instagram salvo na conta",
                   "Pedidos enviados ao WhatsApp com todos os dados",
                 ]).map((p) => (
-                  <li key={p} className="flex items-start gap-2.5 text-sm text-white/75">
-                    <Icon name="check" className="mt-0.5 h-4 w-4 shrink-0 text-[#5ee7b0]" strokeWidth={2.5} />
+                  <li key={p} className="flex items-start gap-2.5 text-sm text-bark/75">
+                    <Icon name="check" className="mt-0.5 h-4 w-4 shrink-0 text-[#2f6b4f]" strokeWidth={2.5} />
                     {p}
                   </li>
                 ))}
               </ul>
-              <div className="mt-8 rounded-2xl border border-white/8 bg-black/25 p-4">
+              <div className="mt-8 rounded-2xl border border-vetiver/8 bg-vetiver/5 p-4">
                 <p className="text-[0.7rem] leading-relaxed text-mist">
                   Os dados de acesso são protegidos com hash Argon2id e sessões em cookie httpOnly. Nunca
                   compartilhamos sua senha.
@@ -153,7 +153,7 @@ export function LoginPage() {
       footer={
         <>
           Ainda não tem conta?{" "}
-          <Link to="/criar-conta" className="font-semibold text-[#d9c2ff] hover:underline">
+          <Link to="/criar-conta" className="font-semibold text-[#3f4d39] hover:underline">
             Criar conta
           </Link>
         </>
@@ -164,7 +164,7 @@ export function LoginPage() {
           {error && <Alert tone="danger">{error}</Alert>}
           <div className="rounded-2xl border border-violet/25 bg-violet/8 p-3.5">
             <p className="flex items-center gap-2 text-[0.78rem] font-semibold">
-              <Icon name="shield" className="h-4 w-4 text-[#d9c2ff]" /> Verificação em duas etapas
+              <Icon name="shield" className="h-4 w-4 text-[#3f4d39]" /> Verificação em duas etapas
             </p>
             <p className="mt-1 text-[0.7rem] leading-relaxed text-mist">
               Abra o app autenticador desta conta e informe o código de 6 dígitos. Você também pode usar um código de
@@ -194,7 +194,7 @@ export function LoginPage() {
               setCode("");
               setError(null);
             }}
-            className="w-full text-center text-xs text-mist hover:text-white"
+            className="w-full text-center text-xs text-mist hover:text-bark"
           >
             Voltar para e-mail e senha
           </button>
@@ -232,7 +232,7 @@ export function LoginPage() {
             <button
               type="button"
               onClick={() => setShow((v) => !v)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-mist hover:text-white"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-mist hover:text-bark"
               aria-label={show ? "Ocultar senha" : "Mostrar senha"}
             >
               <Icon name="eye" className="h-4 w-4" />
@@ -241,7 +241,7 @@ export function LoginPage() {
         </Field>
 
         <div className="flex justify-end">
-          <Link to="/recuperar-senha" className="text-xs text-mist hover:text-white">
+          <Link to="/recuperar-senha" className="text-xs text-mist hover:text-bark">
             Esqueci minha senha
           </Link>
         </div>
@@ -300,7 +300,9 @@ export function RegisterPage() {
     }
     setLoading(true);
     try {
-      await api("/auth/register", { method: "POST", body: form });
+      let referralCode = "";
+      try { referralCode = localStorage.getItem("postsallay_referral_user") || ""; } catch {}
+      await api("/auth/register", { method: "POST", body: { ...form, referralCode } });
       await refresh();
       toast("Conta criada com sucesso.", "success");
       navigate(next || "/catalogo", { replace: true });
@@ -324,7 +326,7 @@ export function RegisterPage() {
       footer={
         <>
           Já tem conta?{" "}
-          <Link to="/entrar" className="font-semibold text-[#d9c2ff] hover:underline">
+          <Link to="/entrar" className="font-semibold text-[#3f4d39] hover:underline">
             Entrar
           </Link>
         </>
@@ -385,7 +387,7 @@ export function RegisterPage() {
             <button
               type="button"
               onClick={() => setShow((v) => !v)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-mist hover:text-white"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-mist hover:text-bark"
               aria-label={show ? "Ocultar senha" : "Mostrar senha"}
             >
               <Icon name="eye" className="h-4 w-4" />
@@ -398,9 +400,9 @@ export function RegisterPage() {
                 className={`h-1 flex-1 rounded-full transition ${
                   form.password && strength > i
                     ? strength >= 3
-                      ? "bg-emerald-400"
+                      ? "bg-vetiver"
                       : "bg-flame"
-                    : "bg-white/10"
+                    : "bg-vetiver/10"
                 }`}
               />
             ))}
@@ -424,15 +426,15 @@ export function RegisterPage() {
             type="checkbox"
             checked={accepted}
             onChange={(e) => setAccepted(e.target.checked)}
-            className="mt-0.5 h-4 w-4 shrink-0 accent-[#812EFF]"
+            className="mt-0.5 h-4 w-4 shrink-0 accent-[#5a6b4f]"
           />
           <span>
             Li e aceito os{" "}
-            <Link to="/termos" className="text-white underline">
+            <Link to="/termos" className="text-bark underline">
               termos de uso
             </Link>{" "}
             e a{" "}
-            <Link to="/privacidade" className="text-white underline">
+            <Link to="/privacidade" className="text-bark underline">
               política de privacidade
             </Link>
             .
@@ -483,7 +485,7 @@ export function ForgotPage() {
       title="Recuperar senha"
       subtitle="Informe seu e-mail para gerar um link de redefinição."
       footer={
-        <Link to="/entrar" className="font-semibold text-[#d9c2ff] hover:underline">
+        <Link to="/entrar" className="font-semibold text-[#3f4d39] hover:underline">
           Voltar para o login
         </Link>
       }
@@ -492,7 +494,7 @@ export function ForgotPage() {
         <div className="space-y-4">
           <Alert tone="success">{result.message}</Alert>
           {result.resetUrl ? (
-            <div className="rounded-2xl border border-white/10 bg-black/25 p-4">
+            <div className="rounded-2xl border border-vetiver/10 bg-vetiver/5 p-4">
               <p className="text-[0.72rem] leading-relaxed text-mist">
                 O envio de e-mail ainda não está configurado e o link local está habilitado nesta instalação. Ele
                 expira em 1 hora e só funciona uma vez.
@@ -502,13 +504,13 @@ export function ForgotPage() {
               </Link>
             </div>
           ) : (
-            <div className="rounded-2xl border border-white/10 bg-black/25 p-4 text-xs leading-relaxed text-mist">
+            <div className="rounded-2xl border border-vetiver/10 bg-vetiver/5 p-4 text-xs leading-relaxed text-mist">
               <p>
                 Por segurança, o link não é exibido aqui. O envio automático de e-mail ainda não está
                 configurado nesta instalação.
               </p>
               <p className="mt-2">
-                Peça ao administrador um link de redefinição em <strong className="text-white">Usuários</strong> no
+                Peça ao administrador um link de redefinição em <strong className="text-bark">Usuários</strong> no
                 painel, ou fale com o atendimento pelo e-mail de suporte.
               </p>
             </div>

@@ -116,6 +116,10 @@ export type User = {
   instagram_changed_at: string | null;
   instagram_followers?: number | null;
   instagram_checked_at?: string | null;
+  nickname?: string | null;
+  bio?: string | null;
+  avatar?: string | null;
+  appearance?: string | null;
   created_at: string;
 };
 
@@ -124,6 +128,10 @@ export const publicUser = (u: User) => ({
   name: u.name,
   email: u.email,
   instagram: u.instagram,
+  nickname: u.nickname ?? null,
+  bio: u.bio ?? null,
+  avatar: u.avatar ?? null,
+  appearance: u.appearance === "classic" || u.appearance === "verde" ? u.appearance : null,
   role: u.role,
   status: u.status,
   instagramChanges: u.instagram_changes,
@@ -463,6 +471,7 @@ export type Plan = {
   period: string;
   discount_percent: number;
   insurance_percent: number;
+  sorte_credits_month: number | null;
   benefits: string;
   badge: string | null;
   highlight: number;
@@ -538,6 +547,7 @@ export function publicPlan(p: Plan) {
     period: p.period,
     discountPercent: p.discount_percent,
     insurancePercent: p.insurance_percent ?? 15,
+    sorteCreditsPerMonth: Math.max(0, Math.floor(Number(p.sorte_credits_month ?? 0))),
     benefits,
     badge: p.badge,
     highlight: !!p.highlight,
@@ -802,6 +812,21 @@ export function validateCoupon(
   if (coupon.suspended_at || coupon.status === "suspended") throw new HttpError(400, "Este cupom está suspenso no momento.");
   if (coupon.starts_at && coupon.starts_at > now()) throw new HttpError(400, "Este cupom ainda não está válido.");
   if (coupon.ends_at && coupon.ends_at < now()) throw new HttpError(400, "Este cupom expirou.");
+
+  // O cupom do colaborador só vale com a conta dele vinculada. Assim ele nunca
+  // consegue usar o próprio cupom.
+  const couponOwner = one<{ user_id: string | null }>(
+    "SELECT user_id FROM collaborators WHERE coupon_id = ? LIMIT 1",
+    coupon.id,
+  );
+  if (couponOwner) {
+    if (!couponOwner.user_id) {
+      throw new HttpError(400, "Este cupom está bloqueado até o colaborador vincular a conta dele.");
+    }
+    if (couponOwner.user_id === user.id) {
+      throw new HttpError(400, "Você não pode usar o seu próprio cupom de colaborador.");
+    }
+  }
 
   // Cupons distribuídos pela administração só valem para quem recebeu uma liberação.
   if (coupon.distribution) {

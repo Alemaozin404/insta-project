@@ -111,7 +111,7 @@ export function InstagramLive({
 
   if (!stats && error) {
     return (
-      <div className="mt-2 rounded-xl border border-flame/25 bg-flame/8 px-3 py-2.5 text-[0.7rem] leading-relaxed text-[#ffe0c9]">
+      <div className="mt-2 rounded-xl border border-flame/25 bg-flame/8 px-3 py-2.5 text-[0.7rem] leading-relaxed text-[#59431c]">
         {error}
         <button
           type="button"
@@ -128,15 +128,15 @@ export function InstagramLive({
 
   if (!stats.available) {
     return (
-      <div className="mt-2 rounded-xl border border-white/10 bg-black/25 px-3 py-2.5">
-        <p className="flex items-center gap-1.5 text-[0.72rem] font-semibold text-white/80">
+      <div className="mt-2 rounded-xl border border-vetiver/10 bg-vetiver/5 px-3 py-2.5">
+        <p className="flex items-center gap-1.5 text-[0.72rem] font-semibold text-bark/80">
           <Icon name="instagram" className="h-3.5 w-3.5" /> @{stats.username} · seguidores indisponíveis agora
         </p>
         <p className="mt-1 text-[0.68rem] leading-relaxed text-mist">{stats.message}</p>
         <button
           type="button"
           onClick={() => setAttempt((v) => v + 1)}
-          className="mt-1.5 text-[0.68rem] font-semibold text-[#d9c2ff] underline"
+          className="mt-1.5 text-[0.68rem] font-semibold text-[#3f4d39] underline"
         >
           Consultar de novo
         </button>
@@ -152,19 +152,19 @@ export function InstagramLive({
         <img
           src={stats.profilePicUrl}
           alt={`Foto de @${stats.username}`}
-          className="h-10 w-10 rounded-full border border-white/15 object-cover"
+          className="h-10 w-10 rounded-full border border-vetiver/15 object-cover"
           referrerPolicy="no-referrer"
         />
       ) : (
-        <span className="flex h-10 w-10 items-center justify-center rounded-full border border-white/12 bg-black/30">
-          <Icon name="instagram" className="h-4 w-4 text-[#d9c2ff]" />
+        <span className="flex h-10 w-10 items-center justify-center rounded-full border border-vetiver/12 bg-vetiver/6">
+          <Icon name="instagram" className="h-4 w-4 text-[#3f4d39]" />
         </span>
       )}
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1.5 truncate text-[0.72rem] font-semibold">
           @{stats.username}
           {stats.verified && (
-            <span title="Perfil verificado" className="text-[#5ab8ff]">
+            <span title="Perfil verificado" className="text-[#3f5a4a]">
               ✔
             </span>
           )}
@@ -187,8 +187,7 @@ export function InstagramLive({
         </p>
       </div>
       <span className="relative flex h-2 w-2 shrink-0" title="Atualização automática">
-        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400/70" />
-        <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+        <span className="relative inline-flex h-2 w-2 rounded-full bg-vetiver" />
       </span>
     </div>
   );

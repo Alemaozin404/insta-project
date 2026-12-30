@@ -1,16 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useApp, useCart, useToast } from "@/lib/store";
-import { money } from "@/lib/api";
+import { api, money } from "@/lib/api";
 import type { Popup } from "@/lib/types";
 import { Icon, InstagramIcon, LogoMark, TikTokIcon, WhatsAppIcon } from "./icons";
 import { useChannel } from "@/lib/channel";
 import { Alert, Button } from "./ui";
+import { UserAvatar } from "./UserAvatar";
 import { CinemaPopup } from "./CinemaPopup";
+import SubscriptionPreferenceModal from "./SubscriptionPreferenceModal";
+import EventTicketPopup from "./EventTicketPopup";
+import CookieNotice from "./CookieNotice";
+import FestiveBanner from "./FestiveBanner";
 import { PaugeAssistant } from "@/lib/pauge";
-import { UmeeHost } from "@/lib/umee";
+import { UmeeHost } from "@/lib/umee/ui";
 import { saveReferral, saveReferralAffiliate } from "@/lib/referral";
+import { track } from "@/lib/track";
+import { subscribeToPush } from "@/lib/push";
 
 /* ---------------------------------- header --------------------------------- */
 
@@ -54,6 +61,12 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
   }, [location.pathname, boot]);
   const navigate = useNavigate();
 
+  // Medição simples: visita por rota e visita ao catálogo.
+  useEffect(() => {
+    track("page_view", { path: location.pathname });
+    if (location.pathname.startsWith("/catalogo")) track("catalog_view", { path: location.pathname });
+  }, [location.pathname]);
+
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
     onScroll();
@@ -85,39 +98,105 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
   const user = boot?.user;
   const isAdmin = user?.role === "admin" || user?.role === "superadmin";
 
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [unread, setUnread] = useState(0);
+  const [notifPermission, setNotifPermission] = useState<string>(() =>
+    typeof window !== "undefined" && "Notification" in window ? Notification.permission : "unsupported",
+  );
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const seenNotifIds = useRef<Set<string>>(new Set());
+  const loadNotifications = useCallback(async () => {
+    if (!user) return;
+    try {
+      const data = await api<{ notifications: any[]; unread: number }>("/notifications");
+      const list = data.notifications ?? [];
+      // Notificação nativa no aparelho para novas não lidas (fallback quando o
+      // push no aparelho não está ativo).
+      if (notifPermission === "granted" && "Notification" in window && !pushSubscribed) {
+        for (const n of list) {
+          if (!n.read && !seenNotifIds.current.has(n.id)) {
+            try {
+              new Notification(n.title, { body: n.body ?? undefined, icon: "/favicon.ico" });
+            } catch {
+              /* ignore */
+            }
+          }
+          seenNotifIds.current.add(n.id);
+        }
+      } else {
+        for (const n of list) seenNotifIds.current.add(n.id);
+      }
+      setNotifications(list);
+      setUnread(data.unread ?? 0);
+    } catch {
+      /* ignore */
+    }
+  }, [user, notifPermission, pushSubscribed]);
+  useEffect(() => {
+    void loadNotifications();
+    if (!user) return;
+    const id = window.setInterval(() => void loadNotifications(), 60_000);
+    const onSync = () => void loadNotifications();
+    window.addEventListener("postsallay:sync", onSync);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("postsallay:sync", onSync);
+    };
+  }, [user, loadNotifications]);
+
+  // Garante a assinatura de push no aparelho quando a permissão já foi dada.
+  useEffect(() => {
+    if (!user || notifPermission !== "granted") return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await api<{ publicKey: string }>("/push/vapid-public-key");
+        const ok = await subscribeToPush(data.publicKey);
+        if (!cancelled) setPushSubscribed(ok);
+      } catch {
+        if (!cancelled) setPushSubscribed(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, notifPermission]);
+
   const links = [
     { to: "/", label: "Início", end: true },
     { to: "/catalogo", label: "Catálogo" },
     { to: "/planos", label: "Planos" },
+    { to: "/sorte", label: "Sorte" },
     ...(user ? [{ to: "/conta", label: "Minha conta" }] : []),
   ];
 
   return (
     <>
       {isTiktok && (
-        <div className="relative z-40 border-b border-white/8 bg-gradient-to-r from-[#25f4ee]/20 via-transparent to-[#fe2c55]/25 px-4 py-2 text-center text-[0.72rem] font-semibold tracking-wide text-white/90">
+        <div className="relative z-40 border-b border-vetiver/8 bg-gradient-to-r from-[#5a6b4f]/20 via-transparent to-[#47573e]/25 px-4 py-2 text-center text-[0.72rem] font-semibold tracking-wide text-bark/90">
           Aba TikTok ativa · preços, ofertas e cupons do TikTok
         </div>
       )}
       {settings?.noticeBar ? (
-        <div className="relative z-40 border-b border-white/8 bg-violet/15 px-4 py-2 text-center text-[0.72rem] font-medium tracking-wide text-white/85">
+        <div className="relative z-40 border-b border-vetiver/8 bg-violet/15 px-4 py-2 text-center text-[0.72rem] font-medium tracking-wide text-bark/85">
           {settings.noticeBar}
         </div>
       ) : null}
 
       <header
-        className={`sticky top-0 z-50 transition-all duration-300 ${
-          scrolled ? "border-b border-white/8 bg-ink/80 backdrop-blur-xl" : "border-b border-transparent"
+        className={`sticky top-0 z-50 ${
+          scrolled ? "border-b border-vetiver/8 bg-ink/90" : "border-b border-transparent"
         }`}
       >
-        <div className="container-x flex h-16 items-center justify-between gap-4 sm:h-18">
-          <Link to="/" className="flex items-center gap-2.5" aria-label={settings?.platformName ?? "Início"}>
+        <div className="container-x flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5 sm:gap-x-4 md:min-h-[4.5rem] md:py-0">
+          <Link to="/" className="site-brand flex shrink-0 items-center gap-2 sm:gap-2.5" aria-label={settings?.platformName ?? "Início"}>
             {settings?.logoUrl ? (
-              <img src={settings.logoUrl} alt={settings.platformName} className="h-8 w-auto object-contain" />
+              <img src={settings.logoUrl} alt={settings.platformName} className="site-brand-mark h-7 w-auto object-contain sm:h-8" />
             ) : (
-              <LogoMark className="h-8 w-8" />
+              <LogoMark className="site-brand-mark h-7 w-7 sm:h-8 sm:w-8" />
             )}
-            <span className="font-display text-[0.95rem] font-extrabold tracking-[0.22em] text-white">
+            <span className="site-brand-name font-display text-[0.78rem] font-extrabold tracking-[0.15em] text-bark sm:text-[0.95rem] sm:tracking-[0.22em]">
               {settings?.platformName ?? "postsallay"}
             </span>
           </Link>
@@ -125,11 +204,11 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
           <nav
             ref={navRef}
             onMouseLeave={resetNavPill}
-            className="relative hidden items-center gap-7 md:flex"
+            className="relative hidden items-center gap-5 md:order-last md:flex md:w-full md:justify-center xl:order-none xl:w-auto xl:gap-7"
           >
             <span
               aria-hidden
-              className="pointer-events-none absolute rounded-full border border-white/20 bg-white/[0.09] shadow-[0_0_0_1px_rgba(255,255,255,0.04),0_8px_24px_-12px_rgba(129,46,255,0.6)] backdrop-blur-md transition-all duration-300 ease-out"
+              className="pointer-events-none absolute rounded-full border border-vetiver/20 bg-vetiver/[0.09] shadow-[0_0_0_1px_rgba(255,255,255,0.04),0_8px_24px_-12px_rgba(90,107,79,0.6)]"
               style={{
                 left: navPill.left,
                 top: navPill.top,
@@ -143,7 +222,7 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
                 key={link.to}
                 to={link.to}
                 end={link.end}
-                className="nav-link relative z-10"
+                className="nav-link relative z-10 whitespace-nowrap"
                 onMouseEnter={(e) => moveNavPill(e.currentTarget)}
               >
                 {({ isActive }) => <span data-active={isActive}>{link.label}</span>}
@@ -160,56 +239,148 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
             )}
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 sm:gap-2">
             <button
               type="button"
-              onClick={() => setChannel(isTiktok ? "instagram" : "tiktok")}
+              onClick={() => {
+                track("channel_click", { path: isTiktok ? "/instagram" : "/tiktok" });
+                setChannel(isTiktok ? "instagram" : "tiktok");
+              }}
               className={`tt-switch ${isTiktok ? "tt-switch-on" : ""}`}
               aria-label={isTiktok ? "Voltar para a aba Instagram" : "Entrar na aba TikTok"}
               title={isTiktok ? "Voltar para a aba Instagram" : "Entrar na aba TikTok"}
             >
               {isTiktok ? <InstagramIcon className="h-3.5 w-3.5" /> : <TikTokIcon className="h-3.5 w-3.5" />}
-              <span className="hidden sm:inline">{isTiktok ? "Instagram" : "TikTok"}</span>
+              <span className="hidden lg:inline">{isTiktok ? "Instagram" : "TikTok"}</span>
             </button>
             <button
               onClick={onOpenCart}
-              className="relative flex h-10 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3.5 text-sm text-white/85 transition hover:border-white/20 hover:bg-white/10"
+              className="site-cart relative flex h-9 items-center gap-1.5 rounded-full border border-vetiver/10 bg-vetiver/5 px-2.5 text-sm text-bark/85 transition hover:border-vetiver/20 hover:bg-vetiver/10 sm:h-10 sm:gap-2 sm:px-3.5"
               aria-label={`Abrir carrinho (${count})`}
             >
               <Icon name="cart" className="h-4 w-4" />
-              <span className="hidden text-xs font-semibold sm:inline">Carrinho</span>
+              <span className="hidden text-xs font-semibold lg:inline">Carrinho</span>
               {count > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-gradient-to-br from-violet to-pink px-1 text-[0.65rem] font-bold text-white shadow-lg">
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-gradient-to-br from-violet to-pink px-1 text-[0.65rem] font-bold text-bark shadow-lg">
                   {count}
                 </span>
               )}
             </button>
 
+            {user && (
+              <div className="relative">
+                <button
+                  onClick={() => setNotifOpen((v) => !v)}
+                  className="site-action relative flex h-9 w-9 items-center justify-center rounded-full border border-vetiver/10 bg-vetiver/5 transition hover:border-vetiver/20 sm:h-10 sm:w-10"
+                  aria-label="Notificações"
+                  title="Notificações"
+                >
+                  <Icon name="bell" className="h-4 w-4" />
+                  {unread > 0 && (
+                    <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-gradient-to-br from-violet to-pink px-1 text-[0.65rem] font-bold text-bark shadow-lg">
+                      {unread > 9 ? "9+" : unread}
+                    </span>
+                  )}
+                </button>
+                {notifOpen && (
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={() => setNotifOpen(false)} />
+                    <div className="absolute right-0 top-12 z-50 w-80 overflow-hidden rounded-2xl border border-vetiver/12 bg-paper-2 shadow-[0_30px_80px_-20px_rgba(0,0,0,.9)]" style={{ animation: "floatIn .2s ease both" }}>
+                      <div className="flex items-center justify-between border-b border-vetiver/8 px-4 py-3">
+                        <p className="text-sm font-semibold">Notificações</p>
+                        {unread > 0 && (
+                          <button
+                            onClick={async () => {
+                              await api("/notifications/read-all", { method: "POST" }).catch(() => {});
+                              setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+                              setUnread(0);
+                            }}
+                            className="text-xs text-mist hover:text-bark"
+                          >
+                            Marcar todas como lidas
+                          </button>
+                        )}
+                      </div>
+                      {notifPermission !== "granted" && notifPermission !== "unsupported" && (
+                        <div className="border-b border-vetiver/8 px-4 py-2">
+                          <button
+                            onClick={async () => {
+                              if (!("Notification" in window)) return;
+                              const perm = await Notification.requestPermission();
+                              setNotifPermission(perm);
+                              if (perm === "granted") {
+                                try {
+                                  const data = await api<{ publicKey: string }>("/push/vapid-public-key");
+                                  const ok = await subscribeToPush(data.publicKey);
+                                  setPushSubscribed(ok);
+                                } catch {
+                                  setPushSubscribed(false);
+                                }
+                              }
+                            }}
+                            className="text-xs text-[#3f4d39] hover:underline"
+                          >
+                            Ativar notificações no aparelho
+                          </button>
+                        </div>
+                      )}
+                      <div className="max-h-96 overflow-y-auto">
+                        {notifications.length === 0 ? (
+                          <p className="px-4 py-6 text-center text-sm text-mist">Nenhuma notificação.</p>
+                        ) : (
+                          notifications.map((n) => (
+                            <button
+                              key={n.id}
+                              onClick={async () => {
+                                if (!n.read) {
+                                  await api(`/notifications/${n.id}/read`, { method: "POST" }).catch(() => {});
+                                  setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
+                                  setUnread((u) => Math.max(0, u - 1));
+                                }
+                                setNotifOpen(false);
+                                if (n.link) navigate(n.link);
+                              }}
+                              className={`block w-full border-b border-vetiver/6 px-4 py-3 text-left transition hover:bg-vetiver/5 ${n.read ? "opacity-70" : ""}`}
+                            >
+                              <p className="text-sm font-semibold">{n.title}</p>
+                              {n.body && <p className="mt-0.5 text-xs leading-relaxed text-mist">{n.body}</p>}
+                              <p className="mt-1 text-[0.65rem] text-bark/40">{new Date(n.createdAt).toLocaleString("pt-BR")}</p>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
             {user ? (
-              <div className="relative hidden sm:block">
+              <div className="relative">
                 <button
                   onClick={() => setAccount((v) => !v)}
-                  className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/5 transition hover:border-white/20"
+                  className="site-action flex h-9 w-9 items-center justify-center rounded-full border border-vetiver/10 bg-vetiver/5 transition hover:border-vetiver/20 sm:h-10 sm:w-10"
                   aria-haspopup="menu"
                   aria-expanded={account}
                   aria-label="Abrir menu da conta"
                   title="Minha conta"
                 >
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-violet/70 to-pink/60 text-xs font-bold">
-                    {user.name.slice(0, 1).toUpperCase()}
-                  </span>
+                  <UserAvatar user={user} className="h-7 w-7 text-[0.65rem] sm:h-8 sm:w-8 sm:text-xs" />
                 </button>
                 {account && (
                   <>
                     <div className="fixed inset-0 z-40" onClick={() => setAccount(false)} />
                     <div
-                      className="absolute right-0 top-12 z-50 w-60 overflow-hidden rounded-2xl border border-white/12 bg-[#120c20] p-1.5 shadow-[0_30px_80px_-20px_rgba(0,0,0,.9)]"
+                      className="absolute right-0 top-12 z-50 w-60 overflow-hidden rounded-2xl border border-vetiver/12 bg-paper-2 p-1.5 shadow-[0_30px_80px_-20px_rgba(0,0,0,.9)]"
                       role="menu"
                       style={{ animation: "floatIn .2s ease both" }}
                     >
                       <div className="px-3 py-2.5">
-                        <p className="truncate text-sm font-semibold">{user.name}</p>
-                        <p className="truncate text-[0.7rem] text-mist">{user.email}</p>
+                        <p className="truncate text-sm font-semibold">{user.nickname || user.name}</p>
+                        <p className="truncate text-[0.7rem] text-mist">
+                          {user.nickname ? `@${user.nickname} · ` : ""}
+                          {user.email}
+                        </p>
                         {boot?.subscription && (
                           <span className="chip chip-violet mt-2">
                             <Icon name="crown" className="h-3 w-3" />
@@ -217,17 +388,17 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
                           </span>
                         )}
                       </div>
-                      <div className="my-1 h-px bg-white/8" />
+                      <div className="my-1 h-px bg-vetiver/8" />
                       <Link
                         to="/conta"
-                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-white/80 hover:bg-white/6 hover:text-white"
+                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-bark/80 hover:bg-vetiver/6 hover:text-bark"
                       >
                         <Icon name="user" className="h-4 w-4" /> Minha conta
                       </Link>
-                                            <Link to="/conta#pedidos" className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-white/80 hover:bg-white/6 hover:text-white">
+                                            <Link to="/conta#pedidos" className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-bark/80 hover:bg-vetiver/6 hover:text-bark">
                         <Icon name="box" className="h-4 w-4" /> Meus pedidos
                       </Link>
-                      <Link to="/progresso" className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-white/80 hover:bg-white/6 hover:text-white">
+                      <Link to="/progresso" className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-bark/80 hover:bg-vetiver/6 hover:text-bark">
                         <Icon name="crown" className="h-4 w-4" /> Meu progresso
                       </Link>
                       {isAdmin && (
@@ -243,7 +414,7 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
                           await logout();
                           navigate("/");
                         }}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-white/70 hover:bg-pink/10 hover:text-pink"
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-bark/70 hover:bg-pink/10 hover:text-pink"
                       >
                         <Icon name="logout" className="h-4 w-4" /> Sair
                       </button>
@@ -272,6 +443,17 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
               <Icon name="menu" className="h-5 w-5" />
             </button>
           </div>
+
+          {!user && (
+            <div className="order-last flex w-full items-center gap-2 sm:hidden">
+              <Link to="/entrar" className="btn btn-ghost btn-sm flex-1">
+                Entrar
+              </Link>
+              <Link to="/criar-conta" className="btn btn-primary btn-sm flex-1">
+                Criar conta
+              </Link>
+            </div>
+          )}
         </div>
       </header>
 
@@ -364,9 +546,10 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
               <button
                 type="button"
                 onClick={() => {
+                  track("channel_click", { path: isTiktok ? "/instagram" : "/tiktok" });
                   setChannel(isTiktok ? "instagram" : "tiktok");
                   setMenu(false);
-                  navigate("/");
+                  navigate(isTiktok ? "/" : "/tiktok");
                 }}
                 className={`tt-switch mb-3 w-full justify-center ${isTiktok ? "tt-switch-on" : ""}`}
               >
@@ -376,9 +559,9 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
               {user ? (
                 <>
                   <div className="mnav-user">
-                    <span className="mnav-avatar">{user.name.slice(0, 1).toUpperCase()}</span>
+                    <UserAvatar user={user} className="h-9 w-9 text-sm" />
                     <span className="mnav-user-info">
-                      <span className="mnav-user-name">{user.name}</span>
+                      <span className="mnav-user-name">{user.nickname || user.name}</span>
                       <span className="mnav-user-mail">{user.email}</span>
                     </span>
                     {boot?.subscription && (
@@ -425,10 +608,11 @@ export function Footer() {
   const { boot } = useApp();
   const { isTiktok } = useChannel();
   const settings = boot?.settings;
+  const isAdmin = boot?.user?.role === "admin" || boot?.user?.role === "superadmin";
   const year = new Date().getFullYear();
 
   return (
-    <footer className="mt-24 border-t border-white/8 bg-[#08060f]/60">
+    <footer className="mt-24 border-t border-vetiver/8 bg-paper-2/60">
       <div className="container-x py-14">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
           <div className="lg:col-span-1">
@@ -453,7 +637,7 @@ export function Footer() {
                   href={settings.instagramUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="rounded-full border border-white/10 bg-white/5 p-2.5 text-white/70 transition hover:text-white"
+                  className="rounded-full border border-vetiver/10 bg-vetiver/5 p-2.5 text-bark/70 transition hover:text-bark"
                   aria-label="Instagram"
                 >
                   <InstagramIcon className="h-4 w-4" />
@@ -462,7 +646,7 @@ export function Footer() {
               {settings?.whatsappConfigured && (
                 <Link
                   to="/catalogo"
-                  className="rounded-full border border-white/10 bg-white/5 p-2.5 text-white/70 transition hover:text-white"
+                  className="rounded-full border border-vetiver/10 bg-vetiver/5 p-2.5 text-bark/70 transition hover:text-bark"
                   aria-label="Falar pelo WhatsApp nos pedidos"
                 >
                   <WhatsAppIcon className="h-4 w-4" />
@@ -470,7 +654,7 @@ export function Footer() {
               )}
               <a
                 href={`mailto:${settings?.supportEmail ?? ""}`}
-                className="rounded-full border border-white/10 bg-white/5 p-2.5 text-white/70 transition hover:text-white"
+                className="rounded-full border border-vetiver/10 bg-vetiver/5 p-2.5 text-bark/70 transition hover:text-bark"
                 aria-label="E-mail"
               >
                 <Icon name="mail" className="h-4 w-4" />
@@ -482,22 +666,22 @@ export function Footer() {
             <h4 className="eyebrow mb-4">Navegar</h4>
             <ul className="space-y-2.5 text-sm text-mist">
               <li>
-                <Link className="hover:text-white" to="/catalogo">
+                <Link className="hover:text-bark" to="/catalogo">
                   Catálogo
                 </Link>
               </li>
               <li>
-                <Link className="hover:text-white" to="/planos">
+                <Link className="hover:text-bark" to="/planos">
                   Planos de assinatura
                 </Link>
               </li>
               <li>
-                <Link className="hover:text-white" to="/conta">
+                <Link className="hover:text-bark" to="/conta">
                   Minha conta
                 </Link>
               </li>
               <li>
-                <Link className="hover:text-white" to="/checkout">
+                <Link className="hover:text-bark" to="/checkout">
                   Meu carrinho
                 </Link>
               </li>
@@ -508,25 +692,47 @@ export function Footer() {
             <h4 className="eyebrow mb-4">Institucional</h4>
             <ul className="space-y-2.5 text-sm text-mist">
               <li>
-                <Link className="hover:text-white" to="/termos">
+                <Link className="hover:text-bark" to="/termos">
                   Termos de uso
                 </Link>
               </li>
               <li>
-                <Link className="hover:text-white" to="/privacidade">
+                <Link className="hover:text-bark" to="/regras">
+                  Regras e restrições
+                </Link>
+              </li>
+              <li>
+                <Link className="hover:text-bark" to="/privacidade">
                   Privacidade
                 </Link>
               </li>
               <li>
-                <Link className="hover:text-white" to="/catalogo">
-                  Como funciona
+                <Link className="hover:text-bark" to="/cookies">
+                  Cookies
                 </Link>
               </li>
               <li>
-                <Link className="hover:text-white" to="/admin">
-                  Área administrativa
+                <Link className="hover:text-bark" to="/eventos/regulamento">
+                  Regulamento dos eventos
                 </Link>
               </li>
+              <li>
+                <Link className="hover:text-bark" to="/sorte/regulamento">
+                  Regulamento da Sorte
+                </Link>
+              </li>
+              <li>
+                <Link className="hover:text-bark" to="/catalogo">
+                  Como funciona
+                </Link>
+              </li>
+              {isAdmin && (
+                <li>
+                  <Link className="hover:text-bark" to="/admin">
+                    Área administrativa
+                  </Link>
+                </li>
+              )}
             </ul>
           </div>
 
@@ -535,7 +741,7 @@ export function Footer() {
             <ul className="space-y-2.5 text-sm text-mist">
               <li className="flex items-center gap-2">
                 <Icon name="mail" className="h-4 w-4" />
-                <a className="hover:text-white" href={`mailto:${settings?.supportEmail}`}>
+                <a className="hover:text-bark" href={`mailto:${settings?.supportEmail}`}>
                   {settings?.supportEmail || "—"}
                 </a>
               </li>
@@ -547,7 +753,7 @@ export function Footer() {
           </div>
         </div>
 
-        <div className="mt-12 flex flex-col gap-3 border-t border-white/8 pt-6 text-[0.72rem] text-mist sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-12 flex flex-col gap-3 border-t border-vetiver/8 pt-6 text-[0.72rem] text-mist sm:flex-row sm:items-center sm:justify-between">
           <p>
             © {year} {settings?.platformName ?? "postsallay"}. Todos os direitos reservados.
           </p>
@@ -587,20 +793,20 @@ export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => vo
 
   return (
     <div className="fixed inset-0 z-100">
-      <div className="absolute inset-0 bg-ink/80 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-ink/90" onClick={onClose} />
       <aside
-        className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col border-l border-white/10 bg-[#0c0817]"
+        className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col border-l border-vetiver/10 bg-paper-2"
         style={{ animation: "floatIn .3s cubic-bezier(.22,.61,.36,1) both" }}
         aria-label="Carrinho"
       >
-        <div className="flex items-center justify-between border-b border-white/8 px-5 py-4">
+        <div className="flex items-center justify-between border-b border-vetiver/8 px-5 py-4">
           <div>
             <h3 className="font-display text-base font-bold">Seu pedido</h3>
             <p className="text-[0.72rem] text-mist">
               {count === 0 ? "Nenhum item" : `${count} ${count === 1 ? "pacote" : "pacotes"} selecionado${count === 1 ? "" : "s"}`}
             </p>
           </div>
-          <button onClick={onClose} className="rounded-full border border-white/10 bg-white/5 p-2" aria-label="Fechar carrinho">
+          <button onClick={onClose} className="rounded-full border border-vetiver/10 bg-vetiver/5 p-2" aria-label="Fechar carrinho">
             <Icon name="close" className="h-4 w-4" />
           </button>
         </div>
@@ -608,7 +814,7 @@ export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => vo
         <div className="flex-1 overflow-y-auto px-5 py-4">
           {lines.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center text-center">
-              <div className="mb-3 rounded-2xl border border-white/10 bg-white/5 p-3 text-white/50">
+              <div className="mb-3 rounded-2xl border border-vetiver/10 bg-vetiver/5 p-3 text-bark/50">
                 <Icon name="cart" className="h-6 w-6" />
               </div>
               <p className="text-sm text-mist">Seu carrinho está vazio.</p>
@@ -627,7 +833,7 @@ export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => vo
           ) : (
             <ul className="space-y-3">
               {lines.map((line) => (
-                <li key={line.pkg.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
+                <li key={line.pkg.id} className="rounded-2xl border border-vetiver/10 bg-vetiver/[0.03] p-3.5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-[0.68rem] uppercase tracking-wider text-mist">{line.categoryName}</p>
@@ -642,16 +848,16 @@ export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => vo
                     </div>
                     <button
                       onClick={() => remove(line.pkg.id)}
-                      className="rounded-lg p-1.5 text-white/40 transition hover:bg-pink/10 hover:text-pink"
+                      className="rounded-lg p-1.5 text-bark/40 transition hover:bg-pink/10 hover:text-pink"
                       aria-label="Remover item"
                     >
                       <Icon name="trash" className="h-4 w-4" />
                     </button>
                   </div>
                   <div className="mt-3 flex items-center justify-between">
-                    <div className="flex items-center gap-1 rounded-full border border-white/10 bg-black/30 p-1">
+                    <div className="flex items-center gap-1 rounded-full border border-vetiver/10 bg-vetiver/6 p-1">
                       <button
-                        className="flex h-6 w-6 items-center justify-center rounded-full hover:bg-white/10"
+                        className="flex h-6 w-6 items-center justify-center rounded-full hover:bg-vetiver/10"
                         onClick={() => setQty(line.pkg.id, line.qty - 1)}
                         aria-label="Diminuir"
                       >
@@ -659,7 +865,7 @@ export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => vo
                       </button>
                       <span className="w-6 text-center text-xs font-semibold">{line.qty}</span>
                       <button
-                        className="flex h-6 w-6 items-center justify-center rounded-full hover:bg-white/10 disabled:opacity-40"
+                        className="flex h-6 w-6 items-center justify-center rounded-full hover:bg-vetiver/10 disabled:opacity-40"
                         onClick={() => setQty(line.pkg.id, line.qty + 1)}
                         disabled={line.qty >= 10}
                         aria-label="Aumentar"
@@ -685,25 +891,25 @@ export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => vo
         </div>
 
         {lines.length > 0 && (
-          <div className="border-t border-white/8 bg-black/25 px-5 py-4">
+          <div className="border-t border-vetiver/8 bg-vetiver/5 px-5 py-4">
             {recoveryCoupon && (
               <button
                 onClick={() => {
                   onClose();
                   navigate(`/checkout?cupom=${recoveryCoupon.code}`);
                 }}
-                className="mb-3 flex w-full items-center gap-3 rounded-2xl border border-[#9df3cd]/30 bg-[#9df3cd]/10 p-3 text-left transition hover:border-[#9df3cd]/50"
+                className="mb-3 flex w-full items-center gap-3 rounded-2xl border border-[#2f6b4f]/30 bg-[#2f6b4f]/10 p-3 text-left transition hover:border-[#2f6b4f]/50"
               >
-                <Icon name="gift" className="h-4 w-4 shrink-0 text-[#9df3cd]" />
-                <span className="text-[0.72rem] leading-snug text-[#c9f7e5]">
+                <Icon name="gift" className="h-4 w-4 shrink-0 text-[#2f6b4f]" />
+                <span className="text-[0.72rem] leading-snug text-[#2f6b4f]">
                   <strong className="font-semibold">Cupom de {recoveryCoupon.value}% liberado</strong> — seu carrinho está
                   parado há mais de 2 dias. Use <strong className="tracking-wider">{recoveryCoupon.code}</strong>.
                 </span>
-                <Icon name="chevronRight" className="ml-auto h-3.5 w-3.5 shrink-0 text-[#9df3cd]" />
+                <Icon name="chevronRight" className="ml-auto h-3.5 w-3.5 shrink-0 text-[#2f6b4f]" />
               </button>
             )}
             {savings > 0 && (
-              <div className="mb-2 flex items-center justify-between text-xs text-[#9df3cd]">
+              <div className="mb-2 flex items-center justify-between text-xs text-[#2f6b4f]">
                 <span>Economia da assinatura</span>
                 <span>−{money(savings)}</span>
               </div>
@@ -733,7 +939,7 @@ export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => vo
             >
               Finalizar pedido
             </Button>
-            <button onClick={onClose} className="mt-2 w-full py-2 text-xs text-mist hover:text-white">
+            <button onClick={onClose} className="mt-2 w-full py-2 text-xs text-mist hover:text-bark">
               Continuar comprando
             </button>
           </div>
@@ -818,24 +1024,24 @@ export function PopupHost() {
       )}
 
       {banner && !current && (
-        <div className="fixed bottom-4 left-1/2 z-90 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 sm:left-6 sm:translate-x-0">
+        <div className="popup-banner fixed bottom-4 left-1/2 z-90 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 sm:left-6 sm:translate-x-0">
           <div
-            className="flex items-start gap-3 rounded-2xl border border-violet/35 bg-[#140c26]/95 p-4 shadow-[0_25px_70px_-20px_rgba(129,46,255,.7)] backdrop-blur-xl"
+            className="flex items-start gap-3 rounded-2xl border border-violet/35 bg-paper-2 p-4 shadow-[0_25px_70px_-20px_rgba(90,107,79,.7)]"
             style={{ animation: "floatIn .4s cubic-bezier(.22,.61,.36,1) both" }}
           >
-            <div className="rounded-xl bg-gradient-to-br from-violet to-pink p-2 text-white">
+            <div className="rounded-xl bg-gradient-to-br from-violet to-pink p-2 text-bark">
               <Icon name="megaphone" className="h-4 w-4" />
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold">{banner.title}</p>
               {banner.description && <p className="mt-0.5 text-xs leading-relaxed text-mist">{banner.description}</p>}
               {banner.ctaLabel && (
-                <button onClick={() => go(banner)} className="mt-2 text-xs font-semibold text-[#d9c2ff] hover:underline">
+                <button onClick={() => go(banner)} className="mt-2 text-xs font-semibold text-[#3f4d39] hover:underline">
                   {banner.ctaLabel} →
                 </button>
               )}
             </div>
-            <button onClick={() => close(banner)} className="text-white/40 hover:text-white" aria-label="Fechar aviso">
+            <button onClick={() => close(banner)} className="text-bark/40 hover:text-bark" aria-label="Fechar aviso">
               <Icon name="close" className="h-4 w-4" />
             </button>
           </div>
@@ -852,28 +1058,14 @@ export function SiteLayout() {
   const location = useLocation();
   const { boot } = useApp();
   const isAdminOrCeo = boot?.user?.role === "admin" || boot?.user?.role === "superadmin";
-
-  // cortina de entrada, exibida uma única vez por sessão (desativada se o
-  // usuário pediu menos movimento)
-  const [curtain, setCurtain] = useState(() => {
-    try {
-      return !sessionStorage.getItem("postsallay-entered");
-    } catch {
-      return false;
-    }
-  });
-  useEffect(() => {
-    if (!curtain) return;
-    const t = window.setTimeout(() => {
-      setCurtain(false);
-      try {
-        sessionStorage.setItem("postsallay-entered", "1");
-      } catch {
-        /* ignore */
-      }
-    }, 5000);
-    return () => window.clearTimeout(t);
-  }, [curtain]);
+  const tabs: { to: string; label: string; icon: string; end?: boolean }[] = [
+    { to: "/", label: "Início", icon: "home", end: true },
+    { to: "/catalogo", label: "Catálogo", icon: "box" },
+    { to: "/planos", label: "Planos", icon: "crown" },
+    { to: "/sorte", label: "Sorte", icon: "gift" },
+    ...(isAdminOrCeo ? [{ to: "/admin", label: "Painel", icon: "shield" }] : []),
+    boot?.user ? { to: "/conta", label: "Conta", icon: "user" } : { to: "/entrar", label: "Entrar", icon: "user" },
+  ];
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
@@ -884,65 +1076,50 @@ export function SiteLayout() {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const code = params.get("cupom") ?? params.get("ref");
-    if (code) saveReferral(code);
+    if (code) {
+      // Código de usuário (UUID) vira indicação de usuário, não cupom.
+      if (code.length > 20 || code.includes("-")) {
+        try { localStorage.setItem("postsallay_referral_user", code); } catch {}
+      } else {
+        saveReferral(code);
+      }
+    }
     const aff = params.get("afiliado") ?? params.get("aff");
     if (aff) saveReferralAffiliate(aff);
   }, [location.search]);
 
-  useEffect(() => {
-    const main = document.querySelector("main");
-    if (!main) return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (e.isIntersecting) {
-            e.target.classList.add("is-visible");
-            io.unobserve(e.target);
-          }
-        }
-      },
-      { threshold: 0.12, rootMargin: "0px 0px -40px 0px" },
-    );
-    const revealAll = () => {
-      const sections = Array.from(main.querySelectorAll("section"));
-      sections.forEach((el, i) => {
-        // painéis fixos (ex.: filtro do catálogo) não devem entrar no
-        // sistema de scroll-reveal: precisam ficar sempre visíveis
-        if (el.classList.contains("cine-panel") || el.querySelector(":scope > .cine-panel") || el.querySelector(".cine-panel")) return;
-        if (!el.classList.contains("reveal")) el.classList.add("reveal");
-        if (!el.style.getPropertyValue("--reveal-delay"))
-          (el as HTMLElement).style.setProperty("--reveal-delay", `${Math.min(i, 6) * 70}ms`);
-        if (!el.classList.contains("is-visible")) io.observe(el);
-      });
-    };
-    revealAll();
-    const mo = new MutationObserver(() => revealAll());
-    mo.observe(main, { childList: true, subtree: true });
-    return () => {
-      mo.disconnect();
-      io.disconnect();
-    };
-  }, [location.pathname]);
-
   return (
-    <div className="flex min-h-screen flex-col overflow-x-clip">
-      {curtain && (
-        <div className="site-curtain" aria-hidden="true">
-          <div className="site-curtain-vignette" />
-          <div className="site-curtain-grain" />
-          <div className="site-curtain-content">
-            <span className="site-curtain-eyebrow">apresenta</span>
-            <h1 className="site-curtain-title">postsallay</h1>
-            <span className="site-curtain-tag">A experiência cinematográfica que você merece</span>
-            <div className="site-curtain-bar" />
-          </div>
-        </div>
-      )}
+    <div className="flex min-h-screen flex-col overflow-x-clip pb-[calc(4.75rem+env(safe-area-inset-bottom))] md:pb-0">
+      <FestiveBanner />
       <Header onOpenCart={() => setCartOpen(true)} />
-      <main key={location.pathname} className="flex-1" style={{ animation: "floatIn .45s cubic-bezier(.22,.61,.36,1) both" }}>
-        <Outlet context={{ openCart: () => setCartOpen(true) }} />
+      <SubscriptionPreferenceModal />
+      <EventTicketPopup />
+      <main key={location.pathname} className="flex-1">
+        <Suspense
+          fallback={
+            <div className="flex min-h-[60vh] items-center justify-center" role="status" aria-label="Carregando">
+              <span className="h-8 w-8 animate-spin rounded-full border-2 border-vetiver/20 border-t-vetiver" />
+            </div>
+          }
+        >
+          <Outlet context={{ openCart: () => setCartOpen(true) }} />
+        </Suspense>
       </main>
       <Footer />
+      <CookieNotice />
+      <nav className="m-tabbar md:hidden" aria-label="Atalhos principais">
+        {tabs.map((tab) => (
+          <NavLink
+            key={tab.to}
+            to={tab.to}
+            end={tab.end}
+            className={({ isActive }) => `m-tabbar-item${isActive ? " is-active" : ""}`}
+          >
+            <Icon name={tab.icon} />
+            <span>{tab.label}</span>
+          </NavLink>
+        ))}
+      </nav>
       <CartDrawer open={cartOpen} onClose={() => setCartOpen(false)} />
       <PopupHost />
       {isAdminOrCeo && <PaugeAssistant />}

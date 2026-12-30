@@ -5,6 +5,7 @@ import { includedTax, money } from "@/lib/api";
 import { Icon, InstagramIcon, TikTokIcon } from "@/components/icons";
 import { useChannel } from "@/lib/channel";
 import { Button, SectionHead, Skeleton } from "@/components/ui";
+import OfferBanner from "@/components/OfferBanner";
 
 export default function Home() {
   const { boot, loading } = useApp();
@@ -17,7 +18,6 @@ export default function Home() {
   const switchChannel = (next: "instagram" | "tiktok") => {
     setChannel(next);
     window.scrollTo({ top: 0, behavior: "smooth" });
-    if (window.location.pathname === "/tiktok") navigate("/");
   };
 
   const [activeCategory, setActiveCategory] = useState(0);
@@ -34,7 +34,7 @@ export default function Home() {
       <section className="relative overflow-hidden pb-16 pt-10 sm:pb-24 sm:pt-16">
         <div className="container-x relative">
           <h1 className="display hero-title-gradient text-[2.6rem] leading-[0.92] sm:text-6xl">postsallay</h1>
-          <p className="mt-6 max-w-xl text-[0.95rem] leading-relaxed text-white/70 sm:text-base">
+          <p className="mt-6 max-w-xl text-[0.95rem] leading-relaxed text-bark/70 sm:text-base">
             {isTiktok
               ? "Serviços para TikTok com entrega rápida e segura. A plataforma completa está disponível quando o backend estiver conectado."
               : "Serviços para Instagram com entrega rápida e segura. A plataforma completa está disponível quando o backend estiver conectado."}
@@ -85,10 +85,9 @@ export default function Home() {
               </button>
             )}
 
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/5 px-3.5 py-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-white/75 backdrop-blur">
+            <div className="inline-flex items-center gap-2 rounded-full border border-vetiver/12 bg-vetiver/5 px-3.5 py-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-bark/75">
               <span className="relative flex h-1.5 w-1.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#5ee7b0] opacity-70" />
-                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#5ee7b0]" />
+                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#2f6b4f]" />
               </span>
               {isTiktok ? "SERVIÇOS PARA TIKTOK" : settings.heroEyebrow || "SERVIÇOS PARA INSTAGRAM"}
             </div>
@@ -97,7 +96,7 @@ export default function Home() {
               {isTiktok ? "IMPULSIONE SUA PRESENÇA NO TIKTOK." : settings.heroTitle}
             </h1>
 
-            <p className="mt-6 max-w-xl text-[0.95rem] leading-relaxed text-white/70 sm:text-base">
+            <p className="mt-6 max-w-xl text-[0.95rem] leading-relaxed text-bark/70 sm:text-base">
               {isTiktok
                 ? "Serviços para seguidores, curtidas e visualizações no TikTok, com preços, ofertas e cupons exclusivos da aba TikTok."
                 : settings.heroSubtitle}
@@ -113,7 +112,7 @@ export default function Home() {
               </Link>
             </div>
 
-            <div className="mt-10 grid max-w-lg grid-cols-2 gap-4 border-t border-white/8 pt-6 sm:grid-cols-3">
+            <div className="mt-10 grid max-w-lg grid-cols-2 gap-4 border-t border-vetiver/8 pt-6 sm:grid-cols-3">
               {[
                 { label: "A partir de", value: cheapest },
                 {
@@ -123,7 +122,7 @@ export default function Home() {
                 { label: "Pedido com código", value: "100% rastreável" },
               ].map((item) => (
                 <div key={item.label}>
-                  <p className="font-display text-sm font-bold text-white sm:text-base">{item.value}</p>
+                  <p className="font-display text-sm font-bold text-bark sm:text-base">{item.value}</p>
                   <p className="mt-0.5 text-[0.66rem] uppercase tracking-wider text-mist">{item.label}</p>
                 </div>
               ))}
@@ -133,7 +132,7 @@ export default function Home() {
           {/* live order card */}
           <div className="relative">
             <div className="absolute -inset-6 rounded-[2.5rem] bg-gradient-to-br from-violet/25 via-pink/15 to-transparent blur-2xl" />
-            <div className="glass relative rounded-[1.75rem] p-5 shadow-[0_45px_120px_-40px_rgba(129,46,255,.75)] sm:p-6">
+            <div className="glass relative rounded-[1.75rem] p-5 shadow-[0_45px_120px_-40px_rgba(90,107,79,.75)] sm:p-6">
               <div className="mb-4 flex items-center justify-between">
                 <div>
                   <p className="text-[0.62rem] uppercase tracking-[0.22em] text-mist">Pedido rápido</p>
@@ -152,10 +151,10 @@ export default function Home() {
                       setActiveCategory(i);
                       setSelected(null);
                     }}
-                    className={`rounded-full px-3 py-1.5 text-[0.7rem] font-semibold transition ${
+                    className={`opt-chip rounded-full px-3 py-1.5 text-[0.7rem] font-semibold transition ${
                       i === activeCategory
-                        ? "bg-white text-ink"
-                        : "border border-white/10 bg-white/5 text-white/70 hover:bg-white/10"
+                        ? "opt-chip-on bg-vetiver text-ink"
+                        : "border border-vetiver/10 bg-vetiver/5 text-bark/70 hover:bg-vetiver/10"
                     }`}
                   >
                     {c.name}
@@ -170,19 +169,19 @@ export default function Home() {
                     <button
                       key={pkg.id}
                       onClick={() => setSelected(pkg.id)}
-                      className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition ${
+                      className={`option-row flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition ${
                         active
-                          ? "border-pink/50 bg-pink/10"
-                          : "border-white/8 bg-black/20 hover:border-white/20"
+                          ? "option-row-on border-pink/50 bg-pink/10"
+                          : "border-vetiver/8 bg-vetiver/5 hover:border-vetiver/20"
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
                         <span
                           className={`flex h-4 w-4 items-center justify-center rounded-full border ${
-                            active ? "border-pink bg-pink" : "border-white/25"
+                            active ? "border-pink bg-pink" : "border-vetiver/25"
                           }`}
                         >
-                          {active && <Icon name="check" className="h-2.5 w-2.5 text-white" strokeWidth={3.5} />}
+                          {active && <Icon name="check" className="h-2.5 w-2.5 text-bark" strokeWidth={3.5} />}
                         </span>
                         <span className="text-[0.82rem] font-medium">
                           {pkg.quantity.toLocaleString("pt-BR")}{" "}
@@ -208,7 +207,7 @@ export default function Home() {
                 })}
               </div>
 
-              <div className="mt-4 flex items-center justify-between border-t border-white/8 pt-4">
+              <div className="mt-4 flex items-center justify-between border-t border-vetiver/8 pt-4">
                 <div>
                   <p className="text-[0.62rem] uppercase tracking-wider text-mist">Total do pacote</p>
                   <p className="font-display text-xl font-bold">{selectedPackage?.price ?? "—"}</p>
@@ -223,10 +222,10 @@ export default function Home() {
       </section>
 
       {/* -------------------------------- marquee -------------------------------- */}
-      <div className="relative overflow-hidden border-y border-white/8 bg-white/[0.02] py-3">
+      <div className="relative overflow-hidden border-y border-vetiver/8 bg-vetiver/[0.02] py-3">
         <div className="marquee-track gap-10">
           {[...categories, ...categories, ...categories, ...categories].map((c, i) => (
-            <span key={`${c.id}-${i}`} className="flex items-center gap-2 whitespace-nowrap text-[0.7rem] uppercase tracking-[0.25em] text-white/35">
+            <span key={`${c.id}-${i}`} className="flex items-center gap-2 whitespace-nowrap text-[0.7rem] uppercase tracking-[0.25em] text-bark/35">
               <Icon name={c.icon} className="h-3 w-3" />
               {c.name}
               <span className="text-pink/60">✦</span>
@@ -265,21 +264,21 @@ export default function Home() {
             );
             const count = c.products.reduce((acc, p) => acc + p.packages.length, 0);
             return (
-              <Link key={c.id} to={`/catalogo?cat=${c.slug}`} className="card card-hover group overflow-hidden p-6">
+              <Link key={c.id} to={`/catalogo?cat=${c.slug}`} className="card card-hover service-card group overflow-hidden p-6">
                 <div className="flex items-start justify-between">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-gradient-to-br from-violet/30 to-pink/20 text-white">
+                  <div className="service-icon flex h-12 w-12 items-center justify-center rounded-2xl border border-vetiver/10 bg-gradient-to-br from-violet/30 to-pink/20 text-bark">
                     <Icon name={c.icon} className="h-5 w-5" />
                   </div>
                   <span className="chip chip-muted">{count} pacotes</span>
                 </div>
                 <h3 className="mt-5 font-display text-xl font-bold">{c.name}</h3>
                 <p className="mt-2 min-h-10 text-sm leading-relaxed text-mist">{c.description}</p>
-                <div className="mt-5 flex items-end justify-between border-t border-white/8 pt-4">
+                <div className="mt-5 flex items-end justify-between border-t border-vetiver/8 pt-4">
                   <div>
                     <p className="text-[0.62rem] uppercase tracking-wider text-mist">a partir de</p>
                     <p className="font-display text-lg font-bold">{cheapestInCategory?.price ?? "—"}</p>
                   </div>
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/5 transition group-hover:border-pink/40 group-hover:bg-pink/15">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full border border-vetiver/10 bg-vetiver/5 transition group-hover:border-pink/40 group-hover:bg-pink/15">
                     <Icon name="arrowUpRight" className="h-4 w-4" />
                   </span>
                 </div>
@@ -301,9 +300,9 @@ export default function Home() {
             },
             { icon: "box", title: "Pedido rastreável", text: "Cada pedido recebe um código único, data e histórico de status." },
             { icon: "clock", title: "Atendimento humano", text: "Você é levado ao WhatsApp comercial com todos os dados do pedido preenchidos." },
-          ].map((item, i) => (
-            <div key={item.title} className="card p-5" style={{ animation: `floatIn .6s ${i * 0.06}s both` }}>
-              <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-[#d9c2ff]">
+          ].map((item) => (
+            <div key={item.title} className="card p-5">
+              <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl border border-vetiver/10 bg-vetiver/5 text-[#3f4d39]">
                 <Icon name={item.icon} className="h-4.5 w-4.5" />
               </div>
               <h3 className="font-display text-[0.95rem] font-semibold leading-snug">{item.title}</h3>
@@ -332,8 +331,8 @@ export default function Home() {
               key={plan.id}
               className={`relative overflow-hidden rounded-3xl border p-6 sm:p-7 ${
                 plan.highlight
-                  ? "border-pink/40 bg-gradient-to-br from-violet/20 via-plum/60 to-ink shadow-[0_40px_100px_-40px_rgba(241,47,155,.7)]"
-                  : "border-white/10 bg-white/[0.03]"
+                  ? "border-pink/40 bg-gradient-to-br from-violet/20 via-plum/60 to-ink shadow-[0_40px_100px_-40px_rgba(71,87,62,.7)]"
+                  : "border-vetiver/10 bg-vetiver/[0.03]"
               }`}
             >
               {plan.highlight && <div className="absolute -right-10 -top-10 h-32 w-32 rounded-full bg-pink/25 blur-3xl" />}
@@ -353,8 +352,8 @@ export default function Home() {
                 </div>
                 <ul className="mt-5 space-y-2.5">
                   {plan.benefits.map((b) => (
-                    <li key={b} className="flex items-start gap-2.5 text-[0.82rem] text-white/75">
-                      <Icon name="check" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#5ee7b0]" strokeWidth={2.5} />
+                    <li key={b} className="flex items-start gap-2.5 text-[0.82rem] text-bark/75">
+                      <Icon name="check" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2f6b4f]" strokeWidth={2.5} />
                       {b}
                     </li>
                   ))}
@@ -391,9 +390,10 @@ export default function Home() {
           }
         />
 
-        {boot.promotions.length === 0 ? (
+        <OfferBanner className="mb-5" />
+        {boot.promotions.length === 0 && !(isTiktok && boot.offer) ? (
           <div className="card flex flex-col items-center gap-3 px-6 py-12 text-center">
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-3 text-white/50">
+            <div className="rounded-2xl border border-vetiver/10 bg-vetiver/5 p-3 text-bark/50">
               <Icon name="tag" className="h-6 w-6" />
             </div>
             <p className="text-sm text-mist">
@@ -440,10 +440,10 @@ export default function Home() {
 
           <div className="space-y-3">
             {boot.faq.map((item, i) => (
-              <details key={item.q} className="group rounded-2xl border border-white/10 bg-white/[0.03] px-5 py-4" open={i === 0}>
+              <details key={item.q} className="group rounded-2xl border border-vetiver/10 bg-vetiver/[0.03] px-5 py-4" open={i === 0}>
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-4">
                   <span className="text-[0.9rem] font-medium">{item.q}</span>
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-white/15 text-white/60 transition group-open:rotate-180">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-vetiver/15 text-bark/60 transition group-open:rotate-180">
                     <Icon name="chevronDown" className="h-3.5 w-3.5" />
                   </span>
                 </summary>
@@ -456,13 +456,13 @@ export default function Home() {
 
       {/* ----------------------------------- cta --------------------------------- */}
       <section className="container-x pb-8">
-        <div className="relative overflow-hidden rounded-[2rem] border border-white/10 bg-gradient-to-br from-violet/25 via-plum/70 to-ink px-6 py-12 text-center sm:px-12 sm:py-16">
+        <div className="relative overflow-hidden rounded-[2rem] border border-vetiver/10 bg-gradient-to-br from-violet/25 via-plum/70 to-ink px-6 py-12 text-center sm:px-12 sm:py-16">
           <div className="absolute -left-16 top-0 h-52 w-52 rounded-full bg-violet/30 blur-3xl" />
           <div className="absolute -right-10 bottom-0 h-52 w-52 rounded-full bg-pink/25 blur-3xl" />
           <div className="relative mx-auto max-w-xl">
             <p className="eyebrow mb-3">Comece agora</p>
             <h2 className="display text-3xl sm:text-4xl">Sua próxima campanha começa aqui.</h2>
-            <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-white/70">
+            <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-bark/70">
               Escolha um pacote, confirme seu @ e receba o atendimento com o pedido já registrado.
             </p>
             <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
