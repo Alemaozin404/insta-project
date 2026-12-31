@@ -6,6 +6,15 @@ import { Alert, Button, Chip, Field, Input, Modal, Select, Textarea } from "@/co
 import { AdminError, AdminLoading, ConfirmAction, useAdminData, useSaver } from "./shared";
 import { CopyButton as CopyBtn } from "@/components/ui";
 
+const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  pending: "pendente",
+  approved: "aprovado",
+  rejected: "recusado",
+  cancelled: "cancelado",
+  refunded: "estornado",
+  charged_back: "contestado",
+};
+
 type OrderRow = {
   id: string;
   code: string;
@@ -42,6 +51,10 @@ type OrderDetail = {
     planDiscountPercent: number;
     couponCode: string | null;
     total: string;
+    paymentStatus?: string | null;
+    paymentId?: string | null;
+    paymentMethod?: string | null;
+    paidAt?: string | null;
     notes: string | null;
     whatsappMessage: string;
     createdAt: string;
@@ -288,6 +301,11 @@ function OrderDetailModal({
               </span>
             )}
             <span className="chip chip-muted">{data.order.channel === "tiktok" ? "TikTok" : "Instagram"}</span>
+            {data.order.paymentStatus && (
+              <span className={data.order.paymentStatus === "approved" ? "chip chip-green" : "chip chip-flame"}>
+                PIX {PAYMENT_STATUS_LABELS[data.order.paymentStatus] ?? data.order.paymentStatus}
+              </span>
+            )}
           </div>
 
           <div className="tbl-wrap">
@@ -341,6 +359,14 @@ function OrderDetailModal({
               <span>Total</span>
               <span>{data.order.total}</span>
             </p>
+            {(data.order.paymentId || data.order.paidAt) && (
+              <p className="flex justify-between sm:col-span-2">
+                <span className="text-mist">
+                  Pagamento PIX{data.order.paymentId ? ` · ID ${data.order.paymentId}` : ""}
+                </span>
+                <span>{data.order.paidAt ? `Pago em ${dateTimeBR(data.order.paidAt)}` : "Aguardando confirmação"}</span>
+              </p>
+            )}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">

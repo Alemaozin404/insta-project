@@ -52,7 +52,7 @@ function AuthShell({
                   "Pedidos enviados ao WhatsApp com todos os dados",
                 ]).map((p) => (
                   <li key={p} className="flex items-start gap-2.5 text-sm text-bark/75">
-                    <Icon name="check" className="mt-0.5 h-4 w-4 shrink-0 text-[#2f6b4f]" strokeWidth={2.5} />
+                    <Icon name="check" className="mt-0.5 h-4 w-4 shrink-0 text-[#8FC7A4]" strokeWidth={2.5} />
                     {p}
                   </li>
                 ))}
@@ -153,7 +153,7 @@ export function LoginPage() {
       footer={
         <>
           Ainda não tem conta?{" "}
-          <Link to="/criar-conta" className="font-semibold text-[#3f4d39] hover:underline">
+          <Link to="/criar-conta" className="font-semibold text-[#E3A03A] hover:underline">
             Criar conta
           </Link>
         </>
@@ -164,7 +164,7 @@ export function LoginPage() {
           {error && <Alert tone="danger">{error}</Alert>}
           <div className="rounded-2xl border border-violet/25 bg-violet/8 p-3.5">
             <p className="flex items-center gap-2 text-[0.78rem] font-semibold">
-              <Icon name="shield" className="h-4 w-4 text-[#3f4d39]" /> Verificação em duas etapas
+              <Icon name="shield" className="h-4 w-4 text-[#E3A03A]" /> Verificação em duas etapas
             </p>
             <p className="mt-1 text-[0.7rem] leading-relaxed text-mist">
               Abra o app autenticador desta conta e informe o código de 6 dígitos. Você também pode usar um código de
@@ -326,7 +326,7 @@ export function RegisterPage() {
       footer={
         <>
           Já tem conta?{" "}
-          <Link to="/entrar" className="font-semibold text-[#3f4d39] hover:underline">
+          <Link to="/entrar" className="font-semibold text-[#E3A03A] hover:underline">
             Entrar
           </Link>
         </>
@@ -426,7 +426,7 @@ export function RegisterPage() {
             type="checkbox"
             checked={accepted}
             onChange={(e) => setAccepted(e.target.checked)}
-            className="mt-0.5 h-4 w-4 shrink-0 accent-[#5a6b4f]"
+            className="mt-0.5 h-4 w-4 shrink-0 accent-[#D9C7A3]"
           />
           <span>
             Li e aceito os{" "}
@@ -485,7 +485,7 @@ export function ForgotPage() {
       title="Recuperar senha"
       subtitle="Informe seu e-mail para gerar um link de redefinição."
       footer={
-        <Link to="/entrar" className="font-semibold text-[#3f4d39] hover:underline">
+        <Link to="/entrar" className="font-semibold text-[#E3A03A] hover:underline">
           Voltar para o login
         </Link>
       }

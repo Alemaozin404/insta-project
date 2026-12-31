@@ -86,12 +86,12 @@ const FALLBACK_GOALS: GoalRow[] = [
 ];
 
 const KIND_STYLE: Record<string, { fill: string; text: string; label: string }> = {
-  perdeu: { fill: "#2a3134", text: "#98a4a8", label: "Perdeu a vez" },
-  "jogar-de-novo": { fill: "#315443", text: "#c3ddcd", label: "Jogue de novo" },
-  seguidores: { fill: "#6f6040", text: "#ecd9ae", label: "Seguidores" },
-  curtidas: { fill: "#59404a", text: "#e8ced6", label: "Curtidas" },
-  visualizacoes: { fill: "#38505a", text: "#cbe0e6", label: "Visualizações" },
-  secreto: { fill: "#4a4058", text: "#ddd3e6", label: "Prêmio secreto" },
+  perdeu: { fill: "#243329", text: "#B8A882", label: "Perdeu a vez" },
+  "jogar-de-novo": { fill: "#2F5A45", text: "#C7E3D2", label: "Jogue de novo" },
+  seguidores: { fill: "#7A5A28", text: "#F5DDAE", label: "Seguidores" },
+  curtidas: { fill: "#6B3F4B", text: "#F0D2D8", label: "Curtidas" },
+  visualizacoes: { fill: "#2F5260", text: "#D2E4EA", label: "Visualizações" },
+  secreto: { fill: "#4A3F60", text: "#E2D6EC", label: "Prêmio secreto" },
 };
 
 const CENTER = 200;
@@ -381,14 +381,6 @@ export default function Sorte() {
                 aria-label={`Roleta com ${segmentCount} prêmios`}
               >
                 <defs>
-                  <radialGradient id="sorte-disc" cx="50%" cy="42%" r="62%">
-                    <stop offset="0%" stopColor="#1a2427" />
-                    <stop offset="100%" stopColor="#0f1618" />
-                  </radialGradient>
-                  <radialGradient id="sorte-hub" cx="50%" cy="34%" r="70%">
-                    <stop offset="0%" stopColor="#1e2a2d" />
-                    <stop offset="100%" stopColor="#121b1e" />
-                  </radialGradient>
                   <filter id="sorte-glow" x="-40%" y="-40%" width="180%" height="180%">
                     <feGaussianBlur stdDeviation="3" result="blur" />
                     <feMerge>
@@ -398,8 +390,8 @@ export default function Sorte() {
                   </filter>
                 </defs>
 
-                <circle cx={CENTER} cy={CENTER} r={RADIUS + 3} fill="#0a1113" />
-                <circle cx={CENTER} cy={CENTER} r={RADIUS} fill="url(#sorte-disc)" />
+                <circle cx={CENTER} cy={CENTER} r={RADIUS + 3} fill="#101B16" />
+                <circle cx={CENTER} cy={CENTER} r={RADIUS} fill="#1E2E26" />
 
                 {/* Anel externo com marcações: anima devagar e não muda o resultado. */}
                 <g className="sorte-ticks" aria-hidden="true">
@@ -414,14 +406,14 @@ export default function Sorte() {
                         y1={a.y.toFixed(2)}
                         x2={b.x.toFixed(2)}
                         y2={b.y.toFixed(2)}
-                        stroke={long ? "#cbb07a" : "#5f6d72"}
+                        stroke={long ? "#E3A03A" : "#7E8A78"}
                         strokeWidth={long ? 1.4 : 0.7}
                         strokeLinecap="round"
                       />
                     );
                   })}
                 </g>
-                <circle cx={CENTER} cy={CENTER} r={RADIUS} fill="none" stroke="#cbb07a" strokeOpacity="0.65" strokeWidth="1.6" />
+                <circle cx={CENTER} cy={CENTER} r={RADIUS} fill="none" stroke="#E3A03A" strokeOpacity="0.65" strokeWidth="1.6" />
 
                 <g ref={rotorRef} className="sorte-wheel-rotor">
                   {segments.map((prize, index) => {
@@ -447,8 +439,8 @@ export default function Sorte() {
                       <g key={`${prize.key}-${index}`}>
                         <path
                           d={sectorPath(index, sectorAngle)}
-                          fill={isLose ? "#242b2e" : style.fill}
-                          stroke="#0c1315"
+                          fill={isLose ? "#243329" : style.fill}
+                          stroke="#101B16"
                           strokeWidth={isLose ? "0.35" : "0.5"}
                         />
                         {!isLose && <circle cx={rimPoint.x.toFixed(2)} cy={rimPoint.y.toFixed(2)} r="1.6" fill={style.text} opacity="0.85" />}
@@ -492,8 +484,8 @@ export default function Sorte() {
                 )}
 
                 {/* Miolo da roleta: o botão gira no centro, sobre este aro. */}
-                <circle cx={CENTER} cy={CENTER} r="78" fill="#0d1416" stroke="#2a3539" strokeWidth="1" />
-                <circle cx={CENTER} cy={CENTER} r="70" fill="url(#sorte-hub)" stroke="#cbb07a" strokeOpacity="0.35" strokeWidth="1" />
+                <circle cx={CENTER} cy={CENTER} r="78" fill="#14211B" stroke="#3A4A40" strokeWidth="1" />
+                <circle cx={CENTER} cy={CENTER} r="70" fill="#243329" stroke="#E3A03A" strokeOpacity="0.35" strokeWidth="1" />
               </svg>
 
               <span className="sorte-spin-halo" aria-hidden="true" />

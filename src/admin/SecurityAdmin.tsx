@@ -110,7 +110,7 @@ export default function SecurityAdmin() {
               <div className="flex items-start gap-3">
                 <span
                   className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
-                    data.enabled ? "bg-vetiver/15 text-vetiver-dark" : "bg-flame/15 text-[#59431c]"
+                    data.enabled ? "bg-vetiver/15 text-vetiver-dark" : "bg-flame/15 text-[#E3A03A]"
                   }`}
                 >
                   <Icon name={data.enabled ? "shield" : "lock"} className="h-5 w-5" />
@@ -242,17 +242,17 @@ export default function SecurityAdmin() {
           <AdminSection title="Como funciona" description="Sem dependência de serviços externos.">
             <ul className="space-y-2 text-[0.74rem] leading-relaxed text-mist">
               <li className="flex gap-2">
-                <span className="text-[#2f6b4f]">•</span>
+                <span className="text-[#8FC7A4]">•</span>
                 O código é gerado localmente no seu app a partir de uma chave secreta guardada no servidor (TOTP,
                 SHA-1, 6 dígitos, 30 segundos).
               </li>
               <li className="flex gap-2">
-                <span className="text-[#2f6b4f]">•</span>
+                <span className="text-[#8FC7A4]">•</span>
                 Depois da senha, o login retorna apenas um ticket de 5 minutos: a sessão só nasce com o código
                 correto, limitado a 5 tentativas.
               </li>
               <li className="flex gap-2">
-                <span className="text-[#2f6b4f]">•</span>
+                <span className="text-[#8FC7A4]">•</span>
                 Códigos de recuperação são guardados com hash SHA-256 e consumidos ao serem usados.
               </li>
             </ul>

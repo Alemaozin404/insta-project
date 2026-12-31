@@ -133,7 +133,7 @@ export default function SubscriptionPreferenceModal() {
                   onClick={() => void save(`choose-${network}`, { mode: "choose", channel: network })}
                   className={`group relative flex flex-col rounded-2xl border p-4 text-left transition disabled:opacity-60 ${
                     current
-                      ? "border-pink/45 bg-gradient-to-br from-violet/20 via-plum/50 to-transparent hover:border-pink/70"
+                      ? "border-pink/45 bg-violet/20 hover:border-pink/70"
                       : "border-vetiver/10 bg-vetiver/[0.03] hover:border-vetiver/25 hover:bg-vetiver/[0.06]"
                   }`}
                 >
@@ -142,8 +142,8 @@ export default function SubscriptionPreferenceModal() {
                       <span
                         className={`flex h-9 w-9 items-center justify-center rounded-xl ${
                           network === "tiktok"
-                            ? "bg-gradient-to-br from-[#5a6b4f]/25 to-[#47573e]/25 text-bark"
-                            : "bg-gradient-to-br from-violet/40 to-pink/30 text-bark"
+                            ? "bg-[#D9C7A3]/25 text-bark"
+                            : "bg-violet/40 text-bark"
                         }`}
                       >
                         <meta.Icon className="h-4 w-4" />

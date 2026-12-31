@@ -5,7 +5,7 @@ import { useApp, useCart, useToast } from "@/lib/store";
 import { api, money } from "@/lib/api";
 import type { Popup } from "@/lib/types";
 import { Icon, InstagramIcon, LogoMark, TikTokIcon, WhatsAppIcon } from "./icons";
-import { useChannel } from "@/lib/channel";
+import { channelPath, useChannel } from "@/lib/channel";
 import { Alert, Button } from "./ui";
 import { UserAvatar } from "./UserAvatar";
 import { CinemaPopup } from "./CinemaPopup";
@@ -174,7 +174,7 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
   return (
     <>
       {isTiktok && (
-        <div className="relative z-40 border-b border-vetiver/8 bg-gradient-to-r from-[#5a6b4f]/20 via-transparent to-[#47573e]/25 px-4 py-2 text-center text-[0.72rem] font-semibold tracking-wide text-bark/90">
+        <div className="relative z-40 border-b border-vetiver/8 bg-[#D9C7A3]/20 px-4 py-2 text-center text-[0.72rem] font-semibold tracking-wide text-bark/90">
           Aba TikTok ativa · preços, ofertas e cupons do TikTok
         </div>
       )}
@@ -261,7 +261,7 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
               <Icon name="cart" className="h-4 w-4" />
               <span className="hidden text-xs font-semibold lg:inline">Carrinho</span>
               {count > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-gradient-to-br from-violet to-pink px-1 text-[0.65rem] font-bold text-bark shadow-lg">
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-violet px-1 text-[0.65rem] font-bold text-bark shadow-lg">
                   {count}
                 </span>
               )}
@@ -277,7 +277,7 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
                 >
                   <Icon name="bell" className="h-4 w-4" />
                   {unread > 0 && (
-                    <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-gradient-to-br from-violet to-pink px-1 text-[0.65rem] font-bold text-bark shadow-lg">
+                    <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-violet px-1 text-[0.65rem] font-bold text-bark shadow-lg">
                       {unread > 9 ? "9+" : unread}
                     </span>
                   )}
@@ -318,7 +318,7 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
                                 }
                               }
                             }}
-                            className="text-xs text-[#3f4d39] hover:underline"
+                            className="text-xs text-[#E3A03A] hover:underline"
                           >
                             Ativar notificações no aparelho
                           </button>
@@ -547,9 +547,10 @@ export function Header({ onOpenCart }: { onOpenCart: () => void }) {
                 type="button"
                 onClick={() => {
                   track("channel_click", { path: isTiktok ? "/instagram" : "/tiktok" });
-                  setChannel(isTiktok ? "instagram" : "tiktok");
+                  const next = isTiktok ? "instagram" : "tiktok";
+                  setChannel(next);
                   setMenu(false);
-                  navigate(isTiktok ? "/" : "/tiktok");
+                  navigate(channelPath(next));
                 }}
                 className={`tt-switch mb-3 w-full justify-center ${isTiktok ? "tt-switch-on" : ""}`}
               >
@@ -898,18 +899,18 @@ export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => vo
                   onClose();
                   navigate(`/checkout?cupom=${recoveryCoupon.code}`);
                 }}
-                className="mb-3 flex w-full items-center gap-3 rounded-2xl border border-[#2f6b4f]/30 bg-[#2f6b4f]/10 p-3 text-left transition hover:border-[#2f6b4f]/50"
+                className="mb-3 flex w-full items-center gap-3 rounded-2xl border border-[#8FC7A4]/30 bg-[#8FC7A4]/10 p-3 text-left transition hover:border-[#8FC7A4]/50"
               >
-                <Icon name="gift" className="h-4 w-4 shrink-0 text-[#2f6b4f]" />
-                <span className="text-[0.72rem] leading-snug text-[#2f6b4f]">
+                <Icon name="gift" className="h-4 w-4 shrink-0 text-[#8FC7A4]" />
+                <span className="text-[0.72rem] leading-snug text-[#8FC7A4]">
                   <strong className="font-semibold">Cupom de {recoveryCoupon.value}% liberado</strong> — seu carrinho está
                   parado há mais de 2 dias. Use <strong className="tracking-wider">{recoveryCoupon.code}</strong>.
                 </span>
-                <Icon name="chevronRight" className="ml-auto h-3.5 w-3.5 shrink-0 text-[#2f6b4f]" />
+                <Icon name="chevronRight" className="ml-auto h-3.5 w-3.5 shrink-0 text-[#8FC7A4]" />
               </button>
             )}
             {savings > 0 && (
-              <div className="mb-2 flex items-center justify-between text-xs text-[#2f6b4f]">
+              <div className="mb-2 flex items-center justify-between text-xs text-[#8FC7A4]">
                 <span>Economia da assinatura</span>
                 <span>−{money(savings)}</span>
               </div>
@@ -1029,14 +1030,14 @@ export function PopupHost() {
             className="flex items-start gap-3 rounded-2xl border border-violet/35 bg-paper-2 p-4 shadow-[0_25px_70px_-20px_rgba(90,107,79,.7)]"
             style={{ animation: "floatIn .4s cubic-bezier(.22,.61,.36,1) both" }}
           >
-            <div className="rounded-xl bg-gradient-to-br from-violet to-pink p-2 text-bark">
+            <div className="rounded-xl bg-violet p-2 text-bark">
               <Icon name="megaphone" className="h-4 w-4" />
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold">{banner.title}</p>
               {banner.description && <p className="mt-0.5 text-xs leading-relaxed text-mist">{banner.description}</p>}
               {banner.ctaLabel && (
-                <button onClick={() => go(banner)} className="mt-2 text-xs font-semibold text-[#3f4d39] hover:underline">
+                <button onClick={() => go(banner)} className="mt-2 text-xs font-semibold text-[#E3A03A] hover:underline">
                   {banner.ctaLabel} →
                 </button>
               )}

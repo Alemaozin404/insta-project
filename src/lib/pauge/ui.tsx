@@ -86,7 +86,7 @@ export function PaugeAssistant() {
             style={{ animation: "floatIn .25s cubic-bezier(.22,.61,.36,1) both" }}
           >
             <div className="flex items-center gap-2 border-b border-vetiver/8 px-4 py-3">
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-violet to-pink text-bark">
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-violet text-bark">
                 <Icon name="info" className="h-3.5 w-3.5" />
               </span>
               <div className="min-w-0 flex-1">

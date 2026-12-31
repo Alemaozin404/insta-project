@@ -48,11 +48,11 @@ export default function OfferBanner({ className = "" }: { className?: string }) 
     const left = offer.endsAt ? countdown(offer.endsAt, now) : null;
     return (
       <div
-        className={`card relative overflow-hidden border-flame/40 bg-gradient-to-r from-flame/15 via-pink/10 to-violet/10 p-4 sm:p-5 ${className}`}
+        className={`card relative overflow-hidden border-flame/40 bg-flame/15 p-4 sm:p-5 ${className}`}
         role="status"
       >
         <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-flame to-pink text-bark">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-flame text-bark">
             <Icon name="zap" className="h-5 w-5" />
           </span>
           <div className="min-w-0 flex-1">
@@ -62,7 +62,7 @@ export default function OfferBanner({ className = "" }: { className?: string }) 
             <p className="mt-1 text-[0.74rem] leading-relaxed text-bark/75">
               {offer.description || "Desconto aplicado automaticamente em todos os pacotes do TikTok."}
             </p>
-            <p className="mt-2 text-[0.72rem] font-semibold text-[#59431c]">
+            <p className="mt-2 text-[0.72rem] font-semibold text-[#E3A03A]">
               {day && time ? `Termina ${day} às ${time}` : "Por tempo limitado"}
               {left ? ` · restam ${left}` : ""}
             </p>
@@ -77,7 +77,7 @@ export default function OfferBanner({ className = "" }: { className?: string }) 
     const time = timeLabel(offer.nextStartsAt);
     return (
       <div
-        className={`card relative overflow-hidden border-violet/35 bg-gradient-to-r from-violet/15 via-white/[0.03] to-transparent p-4 sm:p-5 ${className}`}
+        className={`card relative overflow-hidden border-violet/35 bg-violet/15 p-4 sm:p-5 ${className}`}
         role="status"
       >
         <div className="flex items-start gap-3">
@@ -91,7 +91,7 @@ export default function OfferBanner({ className = "" }: { className?: string }) 
             <p className="mt-1 text-[0.74rem] leading-relaxed text-bark/75">
               {offer.description || "Desconto automático em todos os pacotes do TikTok."}
             </p>
-            <p className="mt-2 text-[0.72rem] font-semibold text-[#3f4d39]">
+            <p className="mt-2 text-[0.72rem] font-semibold text-[#E3A03A]">
               Volta {day}
               {time ? ` às ${time}` : ""} — o desconto entra sozinho no carrinho.
             </p>

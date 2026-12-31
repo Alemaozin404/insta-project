@@ -7,15 +7,15 @@ const OPTIONS = [
     channel: "instagram" as const,
     label: "Instagram",
     Icon: InstagramIcon,
-    iconClass: "bg-gradient-to-br from-violet/40 to-pink/30 text-bark",
+    iconClass: "bg-violet/40 text-bark",
     cardClass:
-      "hover:border-pink/50 hover:bg-gradient-to-br hover:from-violet/15 hover:via-plum/40 hover:to-transparent",
+      "hover:border-pink/50 hover:bg-violet/15",
   },
   {
     channel: "tiktok" as const,
     label: "TikTok",
     Icon: TikTokIcon,
-    iconClass: "bg-gradient-to-br from-[#5a6b4f]/25 to-[#47573e]/25 text-bark",
+    iconClass: "bg-[#D9C7A3]/25 text-bark",
     cardClass: "hover:border-vetiver/35 hover:bg-vetiver/10",
   },
 ];

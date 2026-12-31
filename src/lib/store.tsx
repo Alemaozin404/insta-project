@@ -13,7 +13,7 @@ import { vary } from "./copy";
 import type { Bootstrap, Category, PackageItem } from "./types";
 import { Icon } from "@/components/icons";
 import { Modal, Button } from "@/components/ui";
-import { useChannel, type Channel } from "./channel";
+import { setHomeChannel, useChannel, type Channel } from "./channel";
 import { applyAppearance, normalizeAppearance } from "./appearance";
 
 /* ---------------------------------- toasts --------------------------------- */
@@ -30,9 +30,9 @@ function ToastHost({ toasts }: { toasts: Toast[] }) {
           key={t.id}
           className={`pointer-events-auto flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm shadow-[0_20px_60px_-20px_rgba(0,0,0,.9)] backdrop-blur-xl ${
             t.tone === "error"
-              ? "border-pink/40 bg-paper-2 text-[#3f4d39]"
+              ? "border-pink/40 bg-paper-2 text-[#E3A03A]"
               : t.tone === "success"
-                ? "border-vetiver/35 bg-paper-2 text-[#2f6b4f]"
+                ? "border-vetiver/35 bg-paper-2 text-[#8FC7A4]"
                 : "border-vetiver/12 bg-paper-2 text-bark/85"
           }`}
           style={{ animation: "floatIn .3s cubic-bezier(.22,.61,.36,1) both" }}
@@ -262,6 +262,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // Aparência pessoal da conta (Minha conta → Perfil). Sem escolha pessoal, usa o padrão do site (Configurações → Aparências).
     const personal = boot.user?.appearance ? normalizeAppearance(boot.user.appearance) : null;
     applyAppearance(personal ?? normalizeAppearance(boot.settings.appearance));
+
+    // Aba inicial do site (Configurações → Aba inicial).
+    setHomeChannel(boot.settings.homeChannel === "tiktok" ? "tiktok" : "instagram");
 
     if (boot.settings.faviconUrl) {
       let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');

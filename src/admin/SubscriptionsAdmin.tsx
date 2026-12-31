@@ -174,7 +174,7 @@ export default function SubscriptionsAdmin() {
                         <ul className="max-w-[17rem] space-y-0.5">
                           {sub.benefits.slice(0, 3).map((b) => (
                             <li key={b} className="flex items-start gap-1 text-[0.66rem] leading-snug text-bark/75">
-                              <Icon name="check" className="mt-0.5 h-2.5 w-2.5 shrink-0 text-[#2f6b4f]" strokeWidth={2.5} />
+                              <Icon name="check" className="mt-0.5 h-2.5 w-2.5 shrink-0 text-[#8FC7A4]" strokeWidth={2.5} />
                               {b}
                             </li>
                           ))}
@@ -339,7 +339,7 @@ export default function SubscriptionsAdmin() {
                 <ul className="space-y-1.5">
                   {detail.benefits.map((b) => (
                     <li key={b} className="flex items-start gap-2 text-xs text-bark/80">
-                      <Icon name="check" className="mt-0.5 h-3 w-3 shrink-0 text-[#2f6b4f]" strokeWidth={2.5} />
+                      <Icon name="check" className="mt-0.5 h-3 w-3 shrink-0 text-[#8FC7A4]" strokeWidth={2.5} />
                       {b}
                     </li>
                   ))}

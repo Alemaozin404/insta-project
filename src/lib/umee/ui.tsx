@@ -40,9 +40,9 @@ export function UmeeHost() {
         className="relative flex items-start gap-3 overflow-hidden rounded-2xl border border-violet/40 bg-paper-2/95 p-3.5 shadow-[0_25px_70px_-20px_rgba(90,107,79,.65)] backdrop-blur-xl"
         style={{ animation: "floatIn .3s cubic-bezier(.22,.61,.36,1) both" }}
       >
-        <span className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-pink/80 to-transparent" />
+        <span className="pointer-events-none absolute inset-x-0 top-0 h-px bg-transparent" />
         <span className="pointer-events-none absolute -left-6 -top-8 h-20 w-20 rounded-full bg-violet/30 blur-2xl" />
-        <span className="relative mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet to-pink text-bark ring-1 ring-vetiver/25 shadow-[0_10px_24px_-12px_rgba(71,87,62,.95)]">
+        <span className="relative mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet text-bark ring-1 ring-vetiver/25 shadow-[0_10px_24px_-12px_rgba(71,87,62,.95)]">
           <Icon name={ICONS[item.kind] ?? "spark"} className="h-4 w-4" />
         </span>
         <div className="min-w-0 flex-1">
@@ -53,7 +53,7 @@ export function UmeeHost() {
           <p className="mt-0.5 text-xs leading-relaxed text-mist">{item.description}</p>
           <div className="mt-1.5 flex items-center gap-2">
             {item.xp > 0 && <span className="chip chip-violet">+{item.xp} XP</span>}
-            <Link to="/progresso" className="text-[0.7rem] font-medium text-[#3f4d39] hover:underline">
+            <Link to="/progresso" className="text-[0.7rem] font-medium text-[#E3A03A] hover:underline">
               Ver progresso
             </Link>
           </div>

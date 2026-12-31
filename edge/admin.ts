@@ -2421,6 +2421,10 @@ admin.get("/orders/:code", async (c) => {
       planDiscountPercent: order.subscription_discount_percent,
       couponCode: order.coupon_code,
       total: toBRL(order.total_cents),
+      paymentStatus: order.payment_status ?? null,
+      paymentId: order.payment_id ?? null,
+      paymentMethod: order.payment_method ?? null,
+      paidAt: order.paid_at ?? null,
       notes: order.notes,
       whatsappMessage: order.whatsapp_message,
       createdAt: order.created_at,
@@ -2782,6 +2786,7 @@ admin.put("/settings", async (c) => {
   const allowed = new Set([
     "platform_name",
     "appearance",
+    "home_channel",
     "logo_url",
     "favicon_url",
     "color_primary",
@@ -2807,6 +2812,9 @@ admin.put("/settings", async (c) => {
     "rules_text",
     "checkout_notice",
     "show_reset_link",
+    "pix_enabled",
+    "mercadopago_access_token",
+    "mercadopago_webhook_secret",
   ]);
   const patch: Record<string, string> = {};
   for (const [key, value] of Object.entries(b)) {

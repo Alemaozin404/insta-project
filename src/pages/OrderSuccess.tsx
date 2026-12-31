@@ -27,6 +27,13 @@ export default function OrderSuccess() {
   const opened = useRef(false);
 
   const loggedIn = !!boot?.user;
+  const pixEnabled = !!boot?.settings.pixEnabled;
+  const [pix, setPix] = useState<{ qrCode: string; qrCodeBase64: string; ticketUrl: string; expiresAt: string | null } | null>(null);
+  const [pixError, setPixError] = useState<string | null>(null);
+  const [pixLoading, setPixLoading] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [pixAttempt, setPixAttempt] = useState(0);
+  const pixRequested = useRef("");
   useEffect(() => {
     if (loading) return;
     let active = true;
@@ -58,14 +65,83 @@ export default function OrderSuccess() {
     };
   }, [code, loading, loggedIn]);
 
+  const refreshOrder = async () => {
+    try {
+      if (loggedIn) {
+        try {
+          const data = await api<{ order: OrderView }>(`/orders/${code}`);
+          setOrder(data.order);
+          setError(null);
+          return;
+        } catch (err) {
+          if (!(err instanceof ApiError && (err.status === 401 || err.status === 403))) throw err;
+        }
+      }
+      const data = await api<{ order: OrderView }>(`/orders/public/${code}`);
+      setOrder(data.order);
+      setError(null);
+    } catch {
+      /* mantém o pedido atual */
+    }
+  };
+
+  // Gera o PIX do pedido (uma vez por código e tentativa) quando o pagamento automático está ligado.
+  useEffect(() => {
+    if (loading || !order || !pixEnabled || !loggedIn) return;
+    if (!["awaiting", "awaiting_payment"].includes(order.status)) return;
+    if (order.paymentStatus === "approved") return;
+    const key = `${order.code}:${pixAttempt}`;
+    if (pixRequested.current === key) return;
+    pixRequested.current = key;
+    let active = true;
+    setPixLoading(true);
+    setPixError(null);
+    api<{
+      ok: boolean;
+      alreadyPaid?: boolean;
+      pix?: { qrCode: string; qrCodeBase64: string; ticketUrl: string; expiresAt: string | null };
+    }>(`/orders/${order.code}/payment`, { method: "POST" })
+      .then((res) => {
+        if (!active) return;
+        if (res.alreadyPaid) {
+          void refreshOrder();
+          return;
+        }
+        if (res.pix) setPix(res.pix);
+      })
+      .catch((err) => {
+        if (active) setPixError(err instanceof ApiError ? err.message : "Não foi possível gerar o PIX agora.");
+      })
+      .finally(() => {
+        if (active) setPixLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order?.code, order?.status, pixEnabled, loggedIn, loading, pixAttempt]);
+
+  // Enquanto o pedido aguarda pagamento, consulta o status para detectar a confirmação.
+  useEffect(() => {
+    if (loading || !order || !pixEnabled) return;
+    if (!["awaiting", "awaiting_payment", "reviewing"].includes(order.status)) return;
+    const timer = window.setInterval(() => {
+      void refreshOrder();
+    }, 5000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order?.code, order?.status, pixEnabled, loading, loggedIn]);
+
   useEffect(() => {
     if (opened.current || !whatsappUrl) return;
+    // Com PIX automático, o pagamento é o foco; o WhatsApp fica como apoio manual.
+    if (boot?.settings.pixEnabled) return;
     opened.current = true;
     const timer = window.setTimeout(() => {
       window.open(whatsappUrl, "_blank", "noopener");
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [whatsappUrl]);
+  }, [whatsappUrl, boot?.settings.pixEnabled]);
 
   const reopenWhatsApp = async () => {
     if (whatsappUrl) {
@@ -130,16 +206,19 @@ export default function OrderSuccess() {
   }
 
   const currentStep = STEPS.findIndex((s) => s.key === order.status);
+  const paidNow = ["paid", "processing", "completed"].includes(order.status);
+  const closedNow = ["cancelled", "refunded"].includes(order.status);
+  const showPix = pixEnabled && !paidNow && !closedNow;
 
   return (
     <div className="container-x py-10 sm:py-14">
       <div className="mx-auto max-w-3xl">
         <div className="card overflow-hidden">
-          <div className="relative border-b border-vetiver/8 bg-gradient-to-br from-violet/20 via-plum/50 to-transparent p-6 sm:p-8">
+          <div className="relative border-b border-vetiver/8 bg-violet/20 p-6 sm:p-8">
             <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-pink/20 blur-3xl" />
             <div className="relative flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex gap-4">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-violet to-pink text-bark shadow-[0_15px_40px_-15px_rgba(71,87,62,.9)]">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-violet text-bark shadow-[0_15px_40px_-15px_rgba(71,87,62,.9)]">
                   <Icon name="checkCircle" className="h-6 w-6" />
                 </div>
                 <div>
@@ -152,28 +231,128 @@ export default function OrderSuccess() {
             </div>
 
             <div className="relative mt-6">
-              <Alert tone="warning">
-                Este pedido <strong>não está pago nem confirmado</strong>. Ele aguarda atendimento no WhatsApp para
-                combinar o pagamento. O prazo de entrega é de até {order.deliveryHours ?? 24} horas depois da
-                confirmação.
-              </Alert>
-            </div>
-
-            <div className="relative mt-5 flex flex-col gap-2 sm:flex-row">
-              {order.whatsappMessage ? (
-                <>
-                  <Button size="lg" onClick={() => void reopenWhatsApp()} className="btn-block sm:flex-1">
-                    <WhatsAppIcon className="h-4 w-4" /> Finalizar atendimento pelo WhatsApp
-                  </Button>
-                  <CopyButton value={order.whatsappMessage} label="Copiar mensagem" />
-                </>
+              {pixEnabled ? (
+                paidNow ? (
+                  <Alert tone="success">
+                    <strong>Pagamento confirmado.</strong> O pedido entrou na fila de entrega e será concluído em até{" "}
+                    {order.deliveryHours ?? 24} horas.
+                  </Alert>
+                ) : closedNow ? (
+                  <Alert tone="danger">Este pedido está {order.statusLabel.toLowerCase()}.</Alert>
+                ) : (
+                  <Alert tone="info">
+                    <strong>Aguardando pagamento via PIX.</strong> Pague com o QR Code ou com o código copia-e-cola. A
+                    confirmação é automática e o prazo de entrega começa depois dela (até {order.deliveryHours ?? 24}{" "}
+                    horas).
+                  </Alert>
+                )
               ) : (
-                <Link to="/entrar" className="btn btn-ghost btn-block sm:flex-1">
-                  Entre na sua conta para reenviar a mensagem do pedido
-                </Link>
+                <Alert tone="warning">
+                  Este pedido <strong>não está pago nem confirmado</strong>. Ele aguarda atendimento no WhatsApp para
+                  combinar o pagamento. O prazo de entrega é de até {order.deliveryHours ?? 24} horas depois da
+                  confirmação.
+                </Alert>
               )}
             </div>
-            {!boot?.settings.whatsappConfigured && (
+
+            {pixEnabled && showPix && (
+              <div className="relative mt-5 rounded-2xl border border-vetiver/15 bg-vetiver/5 p-4">
+                {pixLoading && !pix && (
+                  <div className="flex items-center gap-2 text-sm text-mist">
+                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-vetiver/30 border-t-vetiver" />
+                    Gerando o PIX do pedido…
+                  </div>
+                )}
+                {pixError && !pix && (
+                  <Alert tone="warning">
+                    {pixError} Se preferir, finalize o atendimento pelo WhatsApp.{" "}
+                    <button
+                      type="button"
+                      className="underline"
+                      onClick={() => {
+                        setPixError(null);
+                        setPixAttempt((n) => n + 1);
+                      }}
+                    >
+                      Tentar gerar o PIX de novo
+                    </button>
+                  </Alert>
+                )}
+                {pix && (
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                    {pix.qrCodeBase64 && (
+                      <img
+                        src={`data:image/png;base64,${pix.qrCodeBase64}`}
+                        alt="QR Code para pagamento PIX"
+                        className="h-44 w-44 shrink-0 rounded-xl bg-white p-2"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <p className="font-display text-base font-bold">Pague com PIX para confirmar o pedido</p>
+                      <p className="text-[0.75rem] leading-relaxed text-mist">
+                        Abra o app do seu banco, escolha PIX e escaneie o QR Code. Ou copie o código abaixo e cole em
+                        "PIX copia e cola".
+                      </p>
+                      {pix.qrCode && (
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+                          <code className="block max-h-24 min-w-0 flex-1 overflow-auto break-all rounded-lg border border-vetiver/10 bg-vetiver/5 p-2 text-[0.66rem] leading-relaxed text-bark/85">
+                            {pix.qrCode}
+                          </code>
+                          <CopyButton value={pix.qrCode} label="Copiar código" />
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          loading={checking}
+                          onClick={() => {
+                            setChecking(true);
+                            void refreshOrder().finally(() => setChecking(false));
+                          }}
+                          icon="refresh"
+                        >
+                          Já paguei — verificar agora
+                        </Button>
+                        {pix.expiresAt && (
+                          <span className="text-[0.68rem] text-mist">Código válido até {dateTimeBR(pix.expiresAt)}</span>
+                        )}
+                      </div>
+                      <p className="text-[0.68rem] text-mist">
+                        A confirmação é automática. Esta página atualiza sozinha assim que o pagamento chegar.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(!pixEnabled || paidNow || closedNow) && (
+              <div className="relative mt-5 flex flex-col gap-2 sm:flex-row">
+                {order.whatsappMessage ? (
+                  <>
+                    <Button size="lg" onClick={() => void reopenWhatsApp()} className="btn-block sm:flex-1">
+                      <WhatsAppIcon className="h-4 w-4" /> Finalizar atendimento pelo WhatsApp
+                    </Button>
+                    <CopyButton value={order.whatsappMessage} label="Copiar mensagem" />
+                  </>
+                ) : (
+                  <Link to="/entrar" className="btn btn-ghost btn-block sm:flex-1">
+                    Entre na sua conta para reenviar a mensagem do pedido
+                  </Link>
+                )}
+              </div>
+            )}
+            {pixEnabled && showPix && order.whatsappMessage && (
+              <p className="relative mt-3 text-[0.7rem] text-mist">
+                Precisa de ajuda?{" "}
+                <button type="button" onClick={() => void reopenWhatsApp()} className="underline">
+                  Fale pelo WhatsApp
+                </button>
+                .
+              </p>
+            )}
+            {!boot?.settings.whatsappConfigured && !pixEnabled && (
               <p className="relative mt-3 text-[0.7rem] text-flame">
                 O WhatsApp comercial não está configurado no painel. Guarde o código do pedido e fale pelo e-mail de
                 suporte.
@@ -207,7 +386,7 @@ export default function OrderSuccess() {
                   <dd>{order.subtotal}</dd>
                 </div>
                 {(order.offerDiscountCents ?? 0) > 0 && (
-                  <div className="flex justify-between text-[#2f6b4f]">
+                  <div className="flex justify-between text-[#8FC7A4]">
                     <dt>
                       {order.offerName || "Oferta automática"} ({order.offerPercent ?? 0}%)
                     </dt>
@@ -215,7 +394,7 @@ export default function OrderSuccess() {
                   </div>
                 )}
                 {order.planDiscountCents > 0 && (
-                  <div className="flex justify-between text-[#2f6b4f]">
+                  <div className="flex justify-between text-[#8FC7A4]">
                     <dt>
                       Plano {order.planName} ({order.subscriptionDiscountPercent}%)
                     </dt>
@@ -223,7 +402,7 @@ export default function OrderSuccess() {
                   </div>
                 )}
                 {order.couponCode && (
-                  <div className="flex justify-between text-[#2f6b4f]">
+                  <div className="flex justify-between text-[#8FC7A4]">
                     <dt>Cupom {order.couponCode}</dt>
                     <dd>−{money(order.couponDiscountCents)}</dd>
                   </div>
@@ -265,7 +444,7 @@ export default function OrderSuccess() {
                   <span
                     className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[0.6rem] ${
                       done
-                        ? "border-transparent bg-gradient-to-br from-violet to-pink text-bark"
+                        ? "border-transparent bg-violet text-bark"
                         : "border-vetiver/15 text-mist"
                     }`}
                   >

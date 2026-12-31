@@ -108,7 +108,7 @@ export default function ProfitAdmin() {
           <div className="grid gap-3 lg:grid-cols-[1.3fr_1fr]">
             <div className="card relative overflow-hidden p-5 sm:p-6">
               <span
-                className="pointer-events-none absolute -right-10 -top-16 h-48 w-48 rounded-full bg-gradient-to-br from-vetiver/25 to-vetiver/5 blur-2xl"
+                className="pointer-events-none absolute -right-10 -top-16 h-48 w-48 rounded-full bg-vetiver/25 blur-2xl"
                 aria-hidden="true"
               />
               <div className="relative">

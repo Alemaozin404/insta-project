@@ -45,6 +45,15 @@ import {
 } from "./core";
 import { cachedInstagram, lookupInstagram } from "./instagram";
 import { bumpSiteVersion, getSiteVersion } from "./realtime";
+import { grantEventTicketsForOrder } from "./events";
+import { grantSorteCreditsForOrder } from "./sorte";
+import {
+  createPixCharge,
+  PixError,
+  processMercadoPagoWebhook,
+  type PixDb,
+  type PixHooks,
+} from "./pix-flow";
 import { awardPayload, collectAward, currentAward } from "./collaborator-awards";
 
 export const api = new Hono();
@@ -73,6 +82,9 @@ function orderWithItems(orderId: string) {
     couponCode: order.coupon_code,
     totalCents: order.total_cents,
     total: toBRL(order.total_cents),
+    paymentStatus: order.payment_status ?? null,
+    paymentId: order.payment_id ?? null,
+    paidAt: order.paid_at ?? null,
     notes: order.notes,
     whatsappMessage: order.whatsapp_message,
     whatsappSentAt: order.whatsapp_sent_at,
@@ -191,6 +203,7 @@ api.get("/bootstrap", async (c) => {
     version: getSiteVersion(),
     settings: {
       appearance: settings.appearance === "classic" ? "classic" : "verde",
+      homeChannel: settings.home_channel === "tiktok" ? "tiktok" : "instagram",
       platformName: settings.platform_name,
       logoUrl: settings.logo_url,
       faviconUrl: settings.favicon_url,
@@ -198,6 +211,7 @@ api.get("/bootstrap", async (c) => {
       colorAccent: settings.color_accent,
       colorHighlight: settings.color_highlight,
       whatsappConfigured: !!whatsappLink(settings.whatsapp_number, "x"),
+      pixEnabled: settings.pix_enabled === "1" && !!String(settings.mercadopago_access_token ?? "").trim(),
       supportEmail: settings.support_email,
       instagramUrl: settings.instagram_url,
       tiktokUrl: settings.tiktok_url,
@@ -982,6 +996,66 @@ api.post("/orders/:code/whatsapp", async (c) => {
   if (!url) throw new HttpError(400, "WhatsApp comercial não configurado.");
   run("UPDATE orders SET whatsapp_sent_at = ? WHERE id = ?", now(), row.id);
   return c.json({ whatsappUrl: url });
+});
+
+/* ------------------------------ pagamento PIX ----------------------------- */
+
+// Origem pública usada no webhook do Mercado Pago (nunca o Host da requisição).
+const PIX_PUBLIC_ORIGIN = (process.env.APP_ORIGIN || "https://cineflux-7wtm2u.freebuff.site").replace(/\/+$/, "");
+
+// O fluxo PIX vive em server/pix-flow.ts (o mesmo usado pela produção). Aqui
+// ligamos o banco local síncrono e os efeitos colaterais do servidor local.
+const pixDb: PixDb = {
+  async first<T>(sql: string, ...p: unknown[]) {
+    return one<T>(sql, ...(p as any[]));
+  },
+  async run(sql: string, ...p: unknown[]) {
+    return run(sql, ...(p as any[]));
+  },
+};
+
+const pixHooks: PixHooks = {
+  getSettings: async () => getSettings(),
+  onChanged: async () => {
+    bumpSiteVersion();
+  },
+  onOrderPaid: async (order) => {
+    grantEventTicketsForOrder({ id: order.id, user_id: order.user_id, total_cents: order.total_cents });
+    grantSorteCreditsForOrder({ id: order.id, user_id: order.user_id });
+    bumpSiteVersion();
+  },
+};
+
+function asHttpError(err: unknown): never {
+  if (err instanceof PixError) throw new HttpError(err.status, err.message);
+  throw err;
+}
+
+api.post("/orders/:code/payment", async (c) => {
+  const user = await requireUser(c);
+  const result = await createPixCharge(
+    pixDb,
+    pixHooks,
+    user,
+    c.req.param("code"),
+    `${PIX_PUBLIC_ORIGIN}/api/payments/mercadopago/webhook`,
+  ).catch(asHttpError);
+  return c.json(result);
+});
+
+// Webhook do Mercado Pago: sem sessão e sem origem (vem dos servidores do MP).
+api.post("/payments/mercadopago/webhook", async (c) => {
+  const body = await c.req.json().catch(() => ({} as any));
+  const type = String(body?.type ?? body?.topic ?? c.req.query("type") ?? c.req.query("topic") ?? "");
+  if (type && !["payment", "payments"].includes(type)) return c.json({ ok: true, ignored: true });
+  const paymentId = String(body?.data?.id ?? c.req.query("data.id") ?? c.req.query("id") ?? "");
+  const result = await processMercadoPagoWebhook(pixDb, pixHooks, {
+    paymentId,
+    signature: c.req.header("x-signature") ?? null,
+    requestId: c.req.header("x-request-id") ?? null,
+    origin: PIX_PUBLIC_ORIGIN,
+  }).catch(asHttpError);
+  return c.json(result);
 });
 
 /* ------------------------------- subscriptions ---------------------------- */

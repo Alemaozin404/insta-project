@@ -2,7 +2,7 @@ export type AvatarPreset = { id: string; emoji: string; from: string; to: string
 
 /** Avatares prontos do perfil. O id é salvo em profiles.avatar. */
 export const AVATARS: AvatarPreset[] = [
-  { id: "folha", emoji: "🌿", from: "#5a6b4f", to: "#2f3b2a", label: "Folha" },
+  { id: "folha", emoji: "🌿", from: "#D9C7A3", to: "#243329", label: "Folha" },
   { id: "sol", emoji: "☀️", from: "#e8a33d", to: "#b5562a", label: "Sol" },
   { id: "lua", emoji: "🌙", from: "#5b6c9c", to: "#252c4a", label: "Lua" },
   { id: "estrela", emoji: "⭐", from: "#a9873a", to: "#4a3a12", label: "Estrela" },

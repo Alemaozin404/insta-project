@@ -111,7 +111,7 @@ export function InstagramLive({
 
   if (!stats && error) {
     return (
-      <div className="mt-2 rounded-xl border border-flame/25 bg-flame/8 px-3 py-2.5 text-[0.7rem] leading-relaxed text-[#59431c]">
+      <div className="mt-2 rounded-xl border border-flame/25 bg-flame/8 px-3 py-2.5 text-[0.7rem] leading-relaxed text-[#E3A03A]">
         {error}
         <button
           type="button"
@@ -136,7 +136,7 @@ export function InstagramLive({
         <button
           type="button"
           onClick={() => setAttempt((v) => v + 1)}
-          className="mt-1.5 text-[0.68rem] font-semibold text-[#3f4d39] underline"
+          className="mt-1.5 text-[0.68rem] font-semibold text-[#E3A03A] underline"
         >
           Consultar de novo
         </button>
@@ -157,7 +157,7 @@ export function InstagramLive({
         />
       ) : (
         <span className="flex h-10 w-10 items-center justify-center rounded-full border border-vetiver/12 bg-vetiver/6">
-          <Icon name="instagram" className="h-4 w-4 text-[#3f4d39]" />
+          <Icon name="instagram" className="h-4 w-4 text-[#E3A03A]" />
         </span>
       )}
       <div className="min-w-0 flex-1">

@@ -14,7 +14,7 @@ export function applyAppearance(value: Appearance) {
   // O CSS do tema clássico não entra no pacote inicial: baixa ao ativar o tema.
   if (next === "classic") void import("../classic.css").catch(() => {});
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", next === "classic" ? "#090711" : "#f4f3ef");
+  if (meta) meta.setAttribute("content", next === "classic" ? "#090711" : "#1C2B24");
   try {
     localStorage.setItem(APPEARANCE_KEY, next);
   } catch {

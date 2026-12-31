@@ -9,7 +9,7 @@ export function UserAvatar({ user, className = "h-8 w-8 text-xs" }: { user: Avat
     return (
       <span
         className={`inline-flex shrink-0 items-center justify-center rounded-full ${className}`}
-        style={{ background: `linear-gradient(135deg, ${preset.from}, ${preset.to})` }}
+        style={{ background: preset.from }}
         aria-hidden="true"
       >
         {preset.emoji}
@@ -18,7 +18,7 @@ export function UserAvatar({ user, className = "h-8 w-8 text-xs" }: { user: Avat
   }
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-violet/70 to-pink/60 font-bold ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-full bg-violet/70 font-bold ${className}`}
       aria-hidden="true"
     >
       {displayName(user).slice(0, 1).toUpperCase()}

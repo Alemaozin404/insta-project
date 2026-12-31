@@ -682,7 +682,7 @@ export default function Account() {
                         ? "border-vetiver ring-2 ring-vetiver/30"
                         : "border-vetiver/30 hover:border-vetiver"
                     }`}
-                    style={{ background: `linear-gradient(135deg, ${item.from}, ${item.to})` }}
+                    style={{ background: item.from }}
                   >
                     {item.emoji}
                   </button>
@@ -745,12 +745,12 @@ export default function Account() {
                     description: "Fundo branco fosco com botões e linhas em verde vetiver.",
                     preview: (
                       <div className="flex h-20 w-full items-end gap-2 rounded-xl p-3" style={{ background: "#f4f3ef" }}>
-                        <span className="h-7 flex-1 rounded-lg" style={{ background: "#5a6b4f" }} />
+                        <span className="h-7 flex-1 rounded-lg" style={{ background: "#D9C7A3" }} />
                         <span
                           className="h-10 flex-1 rounded-lg border"
-                          style={{ borderColor: "#5a6b4f", background: "#ebe9e2" }}
+                          style={{ borderColor: "#D9C7A3", background: "#1C2B24" }}
                         />
-                        <span className="h-5 flex-1 rounded-full" style={{ background: "#47573e" }} />
+                        <span className="h-5 flex-1 rounded-full" style={{ background: "#E3A03A" }} />
                       </div>
                     ),
                   },
@@ -759,16 +759,16 @@ export default function Account() {
                     name: "Clássico",
                     description: "Aparência normal do site: fundo escuro com detalhes em violeta e rosa.",
                     preview: (
-                      <div className="flex h-20 w-full items-end gap-2 rounded-xl p-3" style={{ background: "#090711" }}>
+                      <div className="flex h-20 w-full items-end gap-2 rounded-xl p-3" style={{ background: "#1C2B24" }}>
                         <span
                           className="h-7 flex-1 rounded-lg"
-                          style={{ background: "linear-gradient(120deg, #812eff, #f12f9b)" }}
+                          style={{ background: "#E3A03A" }}
                         />
                         <span
                           className="h-10 flex-1 rounded-lg border"
-                          style={{ borderColor: "rgba(255,255,255,0.16)", background: "rgba(255,255,255,0.07)" }}
+                          style={{ borderColor: "#D9C7A3", background: "#243329" }}
                         />
-                        <span className="h-5 flex-1 rounded-full" style={{ background: "#f12f9b" }} />
+                        <span className="h-5 flex-1 rounded-full" style={{ background: "#D9C7A3" }} />
                       </div>
                     ),
                   },
@@ -794,14 +794,14 @@ export default function Account() {
                       {active ? (
                         <span
                           className="rounded-full px-3 py-1 text-[0.66rem] font-bold uppercase tracking-wider"
-                          style={{ background: "#2f3b2a", color: "#ffffff" }}
+                          style={{ background: "#243329", color: "#D9C7A3" }}
                         >
                           Em uso
                         </span>
                       ) : (
                         <span
                           className="rounded-full px-3 py-1 text-[0.66rem] font-bold uppercase tracking-wider"
-                          style={{ background: "#3f4d39", color: "#ffffff" }}
+                          style={{ background: "#2A3A30", color: "#D9C7A3" }}
                         >
                           Aplicar
                         </span>
@@ -959,7 +959,7 @@ export default function Account() {
             <div className="card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <div className="flex items-center gap-2">
-                  <Icon name="heart" className="h-4 w-4 text-[#2f6b4f]" />
+                  <Icon name="heart" className="h-4 w-4 text-[#8FC7A4]" />
                   <h2 className="font-display text-sm font-semibold">Grupo exclusivo Premium</h2>
                 </div>
                 <p className="mt-1 text-[0.72rem] leading-relaxed text-mist">

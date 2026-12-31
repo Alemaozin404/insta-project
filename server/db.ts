@@ -688,6 +688,16 @@ addColumn("coupons", "channel", "TEXT NOT NULL DEFAULT 'instagram'");
 addColumn("coupons", "benefit_type", "TEXT");
 addColumn("coupons", "special_benefit", "TEXT");
 addColumn("orders", "insurance_cents", "INTEGER NOT NULL DEFAULT 0");
+addColumn("orders", "payment_provider", "TEXT");
+addColumn("orders", "payment_id", "TEXT");
+addColumn("orders", "payment_method", "TEXT");
+addColumn("orders", "payment_status", "TEXT");
+addColumn("orders", "pix_qr_code", "TEXT");
+addColumn("orders", "pix_qr_code_base64", "TEXT");
+addColumn("orders", "pix_ticket_url", "TEXT");
+addColumn("orders", "pix_expires_at", "TEXT");
+addColumn("orders", "paid_at", "TEXT");
+db.exec("CREATE INDEX IF NOT EXISTS idx_orders_payment ON orders(payment_id)");
 addColumn("subscription_plans", "insurance_percent", "INTEGER NOT NULL DEFAULT 15");
 addColumn("subscription_plans", "sorte_credits_month", "INTEGER NOT NULL DEFAULT 0");
 /* Migração única: percentual do seguro de reposição (Premium 50%, Essencial 20%).
@@ -889,7 +899,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   seo_description:
     "Serviços para seguidores, curtidas e visualizações no Instagram, com planos de assinatura e atendimento humano.",
   terms_text:
-    "Ao utilizar a plataforma você concorda que os pedidos são registrados e concluídos por atendimento humano no WhatsApp. Prazos, formas de pagamento e condições são informados no atendimento antes de qualquer cobrança. Não há garantia de resultados específicos de engajamento ou alcance.",
+    "Ao utilizar a plataforma você concorda que os pedidos são registrados e concluídos por atendimento humano. Quando o PIX está disponível, o pagamento é feito pelo próprio site, com confirmação automática; nos demais casos, o pagamento e as condições são combinados no atendimento antes de qualquer cobrança. Não há garantia de resultados específicos de engajamento ou alcance.",
   privacy_text:
     "Coletamos apenas os dados necessários para atendimento dos pedidos: nome, e-mail e identificador público do Instagram. Seus dados não são vendidos. A senha é armazenada com hash irreversível. Você pode solicitar a exclusão da conta pelo canal de atendimento.",
   rules_title: "Regras e restrições",
@@ -899,13 +909,13 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   // and the request comes from loopback (see /auth/forgot).
   show_reset_link: "0",
   checkout_notice:
-    "Ao confirmar, seu pedido é registrado com status AGUARDANDO ATENDIMENTO. O pagamento e a execução só começam após o contato no WhatsApp.",
+    "Ao confirmar, seu pedido é registrado. Se o PIX estiver disponível, o QR Code aparece na tela do pedido e a confirmação é automática. O pagamento também pode ser combinado com o atendimento pelo WhatsApp antes da execução.",
 };
 
 const FAQ_SEED = [
   {
     q: "Como funciona o pedido?",
-    a: "Escolha um pacote no catálogo, faça login, confirme seu @ do Instagram e finalize. O pedido é registrado com um código único e você é levado ao WhatsApp comercial para combinar pagamento e prazo.",
+    a: "Escolha um pacote no catálogo, faça login, confirme seu @ do Instagram e finalize. O pedido é registrado com um código único. Se o PIX estiver disponível, você paga na tela do pedido e o status muda sozinho para Pago. O atendimento pelo WhatsApp comercial fica disponível para dúvidas e para combinar o pagamento quando o PIX não estiver disponível.",
   },
   {
     q: "Preciso informar meu @ do Instagram?",
@@ -913,7 +923,7 @@ const FAQ_SEED = [
   },
   {
     q: "O pagamento é automático?",
-    a: "Não. Nenhum pagamento é cobrado dentro da plataforma. O pedido fica como aguardando atendimento até a confirmação da equipe no WhatsApp.",
+    a: "Sim, quando o PIX está disponível: você paga com QR Code ou código copia-e-cola na tela do pedido, e a confirmação chega sozinha em poucos instantes. Se o PIX não estiver disponível no momento, o pagamento é combinado pela equipe no WhatsApp antes da execução do serviço.",
   },
   {
     q: "Como funcionam os descontos de assinatura?",

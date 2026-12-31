@@ -268,8 +268,8 @@ export default function PersonalPlanWizard({
                 <span
                   className={`flex h-11 w-11 items-center justify-center rounded-xl ${
                     n === "tiktok"
-                      ? "bg-gradient-to-br from-[#5a6b4f]/25 to-[#47573e]/25 text-bark"
-                      : "bg-gradient-to-br from-violet/40 to-pink/30 text-bark"
+                      ? "bg-[#D9C7A3]/25 text-bark"
+                      : "bg-violet/40 text-bark"
                   }`}
                 >
                   <meta.Icon className="h-5 w-5" />
@@ -356,7 +356,7 @@ export default function PersonalPlanWizard({
               }}
               className={`flex w-full flex-col gap-3 rounded-2xl border p-4 text-left transition sm:flex-row sm:items-center sm:justify-between ${
                 pkgId === pkg.id
-                  ? "border-pink/50 bg-gradient-to-br from-violet/20 to-transparent"
+                  ? "border-pink/50 bg-violet/20"
                   : "border-vetiver/10 bg-vetiver/[0.03] hover:border-vetiver/25 hover:bg-vetiver/[0.06]"
               }`}
             >
@@ -365,7 +365,7 @@ export default function PersonalPlanWizard({
                 <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
                   {pkg.items.map((item) => (
                     <li key={item.key} className="flex items-center gap-1.5 text-[0.76rem] text-bark/80">
-                      <Icon name={SERVICE_ICON[item.key] ?? "spark"} className="h-3.5 w-3.5 text-[#3f4d39]" />
+                      <Icon name={SERVICE_ICON[item.key] ?? "spark"} className="h-3.5 w-3.5 text-[#E3A03A]" />
                       {fmtQty(item.quantity)} {item.label.toLowerCase()}
                     </li>
                   ))}
@@ -471,7 +471,7 @@ export default function PersonalPlanWizard({
               {selectedPackage.items.map((item) => (
                 <li key={item.key} className="flex items-center justify-between gap-3 text-sm">
                   <span className="flex items-center gap-2 text-bark/85">
-                    <Icon name={SERVICE_ICON[item.key] ?? "spark"} className="h-4 w-4 text-[#3f4d39]" />
+                    <Icon name={SERVICE_ICON[item.key] ?? "spark"} className="h-4 w-4 text-[#E3A03A]" />
                     {fmtQty(item.quantity)} {item.label}
                   </span>
                 </li>
@@ -535,7 +535,7 @@ export default function PersonalPlanWizard({
                   onClick={() => toggleAddon(addon.key)}
                   className={`flex w-full items-start gap-3 rounded-2xl border p-4 text-left transition ${
                     active
-                      ? "border-pink/50 bg-gradient-to-br from-violet/20 to-transparent"
+                      ? "border-pink/50 bg-violet/20"
                       : "border-vetiver/10 bg-vetiver/[0.03] hover:border-vetiver/25"
                   }`}
                 >

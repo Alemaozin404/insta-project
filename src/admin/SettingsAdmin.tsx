@@ -20,6 +20,7 @@ export default function SettingsAdmin() {
   const [confirmSave, setConfirmSave] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [applyingHome, setApplyingHome] = useState(false);
 
   useEffect(() => {
     if (!data) return;
@@ -35,6 +36,29 @@ export default function SettingsAdmin() {
   const set = (key: string, value: string) => setSettings((prev) => ({ ...prev, [key]: value }));
 
   const currentAppearance = normalizeAppearance(settings.appearance);
+  const currentHome: "instagram" | "tiktok" = settings.home_channel === "tiktok" ? "tiktok" : "instagram";
+
+  const chooseHomeChannel = async (next: "instagram" | "tiktok") => {
+    if (next === currentHome) return;
+    const previous = currentHome;
+    setApplyingHome(true);
+    setSettings((prev) => ({ ...prev, home_channel: next }));
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/settings`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ home_channel: next }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Falha ao salvar a aba inicial");
+      toast(next === "tiktok" ? "A página inicial agora abre na aba TikTok." : "A página inicial agora abre na aba Instagram.", "success");
+    } catch (err: any) {
+      setSettings((prev) => ({ ...prev, home_channel: previous }));
+      toast(err?.message ?? "Não foi possível salvar a aba inicial.", "error");
+    } finally {
+      setApplyingHome(false);
+    }
+  };
 
   const chooseAppearance = async (next: Appearance) => {
     if (next === currentAppearance) {
@@ -145,6 +169,62 @@ export default function SettingsAdmin() {
       </AdminSection>
 
       <AdminSection
+        title="Aba inicial do site"
+        description="Qual aba abre quando o visitante entra na página inicial. A troca vale na hora."
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          {([
+            {
+              value: "instagram" as const,
+              name: "Instagram",
+              description: "A página inicial abre a loja do Instagram.",
+            },
+            {
+              value: "tiktok" as const,
+              name: "TikTok",
+              description: "A página inicial abre a loja do TikTok, com preços e ofertas do TikTok.",
+            },
+          ]).map((option) => {
+            const active = currentHome === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                disabled={applyingHome}
+                aria-pressed={active}
+                onClick={() => void chooseHomeChannel(option.value)}
+                className={`rounded-2xl border-2 p-4 text-left transition ${
+                  active
+                    ? "border-vetiver bg-vetiver/10"
+                    : "border-vetiver/45 bg-paper hover:border-vetiver hover:bg-vetiver/10"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-display text-base font-extrabold">{option.name}</span>
+                  {active ? (
+                    <span
+                      className="rounded-full px-3 py-1 text-[0.66rem] font-bold uppercase tracking-wider"
+                      style={{ background: "#243329", color: "#D9C7A3" }}
+                    >
+                      Em uso
+                    </span>
+                  ) : (
+                    <span
+                      className="rounded-full px-3 py-1 text-[0.66rem] font-bold uppercase tracking-wider"
+                      style={{ background: "#2A3A30", color: "#D9C7A3" }}
+                    >
+                      Usar
+                    </span>
+                  )}
+                </div>
+                <p className="mt-2 text-[0.78rem] font-medium leading-relaxed text-bark/90">{option.description}</p>
+              </button>
+            );
+          })}
+        </div>
+      </AdminSection>
+
+      <AdminSection
         title="WhatsApp e redes"
         description="Número usado para receber os pedidos. Formato: DDI + DDD + número."
       >
@@ -168,6 +248,62 @@ export default function SettingsAdmin() {
           <Field label="Aviso no topo do site" htmlFor="s-notice" hint="Deixe vazio para ocultar">
             <Input id="s-notice" value={settings.notice_bar ?? ""} onChange={(e) => set("notice_bar", e.target.value)} />
           </Field>
+        </div>
+      </AdminSection>
+
+      <AdminSection
+        title="Pagamento automático (PIX)"
+        description="Cobrança PIX pelo Mercado Pago com confirmação automática do pedido."
+      >
+        <div className="mb-3 rounded-2xl border border-flame/25 bg-flame/8 p-3.5">
+          <Toggle
+            checked={settings.pix_enabled === "1"}
+            onChange={(next) => set("pix_enabled", next ? "1" : "0")}
+            label="Aceitar PIX automático no checkout"
+          />
+          <p className="mt-2 text-[0.68rem] leading-relaxed text-[#E3A03A]/85">
+            Ligado, o cliente paga com PIX na tela do pedido e o pedido vira "Pago" sozinho quando o Mercado Pago
+            confirma. Desligado, o checkout continua como antes, com atendimento pelo WhatsApp.
+          </p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field
+            label="Access Token do Mercado Pago"
+            htmlFor="s-mp-token"
+            hint="Produção. Em Mercado Pago → Suas integrações → Credenciais."
+          >
+            <Input
+              id="s-mp-token"
+              type="password"
+              autoComplete="off"
+              value={settings.mercadopago_access_token ?? ""}
+              onChange={(e) => set("mercadopago_access_token", e.target.value)}
+              placeholder="APP_USR-…"
+            />
+          </Field>
+          <Field
+            label="Segredo do webhook (opcional)"
+            htmlFor="s-mp-secret"
+            hint="Confere a assinatura das notificações. Recomendado."
+          >
+            <Input
+              id="s-mp-secret"
+              type="password"
+              autoComplete="off"
+              value={settings.mercadopago_webhook_secret ?? ""}
+              onChange={(e) => set("mercadopago_webhook_secret", e.target.value)}
+            />
+          </Field>
+        </div>
+        <div className="mt-3 rounded-xl border border-vetiver/10 bg-vetiver/5 p-3 text-[0.7rem] leading-relaxed text-mist">
+          <p className="font-semibold text-bark/85">URL de notificação do webhook</p>
+          <p className="mt-1 break-all font-mono text-[0.68rem] text-bark/80">
+            {typeof window !== "undefined" ? window.location.origin : ""}/api/payments/mercadopago/webhook
+          </p>
+          <p className="mt-1">
+            No Mercado Pago, crie uma aplicação, copie o Access Token de produção e cadastre esta URL para o evento{" "}
+            <strong>Pagamentos</strong>.
+          </p>
         </div>
       </AdminSection>
 
@@ -291,7 +427,7 @@ export default function SettingsAdmin() {
             onChange={(next) => set("show_reset_link", next ? "1" : "0")}
             label="Exibir link de redefinição em requisições locais (127.0.0.1)"
           />
-          <p className="mt-2 text-[0.68rem] leading-relaxed text-[#59431c]/85">
+          <p className="mt-2 text-[0.68rem] leading-relaxed text-[#E3A03A]/85">
             Opção de desenvolvimento, desligada por padrão. Mesmo ativada, o link só aparece para requisições
             vindas de <code>127.0.0.1</code>/<code>localhost</code>: em qualquer domínio público a resposta nunca
             contém o token. Use apenas enquanto não houver envio de e-mail.
@@ -318,30 +454,30 @@ export default function SettingsAdmin() {
               {
                 value: "verde" as Appearance,
                 name: "Verde Elegante",
-                description: "Fundo branco fosco com botões e linhas em verde vetiver.",
+                description: "Fundo verde-floresta escuro com botões e linhas em bege e mel.",
                 preview: (
                   <div className="flex h-24 w-full items-end gap-2 rounded-xl p-3" style={{ background: "#f4f3ef" }}>
-                    <span className="h-8 flex-1 rounded-lg" style={{ background: "#5a6b4f" }} />
-                    <span className="h-12 flex-1 rounded-lg border" style={{ borderColor: "#5a6b4f", background: "#ebe9e2" }} />
-                    <span className="h-6 flex-1 rounded-full" style={{ background: "#47573e" }} />
+                    <span className="h-8 flex-1 rounded-lg" style={{ background: "#D9C7A3" }} />
+                    <span className="h-12 flex-1 rounded-lg border" style={{ borderColor: "#D9C7A3", background: "#1C2B24" }} />
+                    <span className="h-6 flex-1 rounded-full" style={{ background: "#E3A03A" }} />
                   </div>
                 ),
               },
               {
                 value: "classic" as Appearance,
                 name: "Clássico",
-                description: "Aparência normal do site: fundo escuro com detalhes em violeta e rosa.",
+                description: "Fundo verde-escuro com detalhes em bege e mel.",
                 preview: (
-                  <div className="flex h-24 w-full items-end gap-2 rounded-xl p-3" style={{ background: "#090711" }}>
+                  <div className="flex h-24 w-full items-end gap-2 rounded-xl p-3" style={{ background: "#1C2B24" }}>
                     <span
                       className="h-8 flex-1 rounded-lg"
-                      style={{ background: "linear-gradient(120deg, #812eff, #f12f9b)" }}
+                      style={{ background: "#E3A03A" }}
                     />
                     <span
                       className="h-12 flex-1 rounded-lg border"
-                      style={{ borderColor: "rgba(255,255,255,0.16)", background: "rgba(255,255,255,0.07)" }}
+                      style={{ borderColor: "#D9C7A3", background: "#243329" }}
                     />
-                    <span className="h-6 flex-1 rounded-full" style={{ background: "#f12f9b" }} />
+                    <span className="h-6 flex-1 rounded-full" style={{ background: "#D9C7A3" }} />
                   </div>
                 ),
               },
@@ -367,14 +503,14 @@ export default function SettingsAdmin() {
                   {active ? (
                     <span
                       className="rounded-full px-3 py-1 text-[0.66rem] font-bold uppercase tracking-wider"
-                      style={{ background: "#2f3b2a", color: "#ffffff" }}
+                      style={{ background: "#243329", color: "#D9C7A3" }}
                     >
                       Em uso
                     </span>
                   ) : (
                     <span
                       className="rounded-full px-3 py-1 text-[0.66rem] font-bold uppercase tracking-wider"
-                      style={{ background: "#3f4d39", color: "#ffffff" }}
+                      style={{ background: "#2A3A30", color: "#D9C7A3" }}
                     >
                       Aplicar
                     </span>

@@ -333,10 +333,10 @@ export function Alert({
   className?: string;
 }) {
   const tones = {
-    info: "border-violet/30 bg-violet/10 text-[#3f4d39]",
-    warning: "border-flame/35 bg-flame/10 text-[#59431c]",
-    success: "border-vetiver/30 bg-vetiver/10 text-[#2f6b4f]",
-    danger: "border-pink/35 bg-pink/10 text-[#3f4d39]",
+    info: "border-violet/30 bg-violet/10 text-[#E3A03A]",
+    warning: "border-flame/35 bg-flame/10 text-[#E3A03A]",
+    success: "border-vetiver/30 bg-vetiver/10 text-[#8FC7A4]",
+    danger: "border-pink/35 bg-pink/10 text-[#E3A03A]",
   };
   const icons = { info: "info", warning: "warning", success: "checkCircle", danger: "warning" };
   return (

@@ -75,7 +75,7 @@ function AchievementCard({ achievement }: { achievement: UmeeAchievement }) {
     <div
       className={`group relative overflow-hidden rounded-2xl border p-3.5 transition ${
         achievement.unlocked
-          ? "border-violet/40 bg-gradient-to-br from-violet/20 via-plum/40 to-transparent shadow-[0_20px_50px_-30px_rgba(90,107,79,.95)]"
+          ? "border-violet/40 bg-violet/20 shadow-[0_20px_50px_-30px_rgba(90,107,79,.95)]"
           : "border-vetiver/10 bg-vetiver/[0.02] hover:border-vetiver/20 hover:bg-vetiver/[0.04]"
       }`}
     >
@@ -86,7 +86,7 @@ function AchievementCard({ achievement }: { achievement: UmeeAchievement }) {
         <span
           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ring-1 transition ${
             achievement.unlocked
-              ? "bg-gradient-to-br from-violet to-pink text-bark ring-vetiver/25 shadow-[0_10px_24px_-14px_rgba(71,87,62,.95)]"
+              ? "bg-violet text-bark ring-vetiver/25 shadow-[0_10px_24px_-14px_rgba(71,87,62,.95)]"
               : "bg-vetiver/6 text-bark/35 ring-vetiver/5 group-hover:text-bark/55"
           }`}
         >
@@ -103,7 +103,7 @@ function AchievementCard({ achievement }: { achievement: UmeeAchievement }) {
             {secret ? "Continue explorando para descobrir." : achievement.description}
           </p>
           {!secret && (
-            <p className={`mt-1 text-[0.62rem] uppercase tracking-wider ${achievement.unlocked ? "text-[#3f4d39]" : "text-bark/35"}`}>
+            <p className={`mt-1 text-[0.62rem] uppercase tracking-wider ${achievement.unlocked ? "text-[#E3A03A]" : "text-bark/35"}`}>
               {achievement.unlocked
                 ? `Desbloqueada em ${dateTimeBR(achievement.unlockedAt)}`
                 : `${achievement.target} ${METRIC_LABEL[achievement.metric] ?? achievement.metric}`}
@@ -122,11 +122,11 @@ function ChallengeRow({ challenge }: { challenge: UmeeChallenge }) {
     <div
       className={`relative overflow-hidden rounded-2xl border p-3.5 transition ${
         challenge.completed
-          ? "border-[#2f6b4f]/30 bg-gradient-to-br from-[#2f6b4f]/10 via-transparent to-transparent"
+          ? "border-[#8FC7A4]/30 bg-[#8FC7A4]/10"
           : "border-vetiver/10 bg-vetiver/[0.02] hover:border-vetiver/20"
       }`}
     >
-      {challenge.completed && <span className="absolute inset-y-0 left-0 w-[2px] bg-gradient-to-b from-[#2f6b4f] to-violet" />}
+      {challenge.completed && <span className="absolute inset-y-0 left-0 w-[2px] bg-[#8FC7A4]" />}
       <div className="flex flex-wrap items-center gap-2">
         <span className="chip">{KIND_LABEL[challenge.kind] ?? challenge.kind}</span>
         {challenge.completed && <span className="chip chip-green">Concluído</span>}
@@ -141,8 +141,8 @@ function ChallengeRow({ challenge }: { challenge: UmeeChallenge }) {
           <div
             className={`h-full rounded-full transition-all ${
               challenge.completed
-                ? "bg-gradient-to-r from-[#2f6b4f] to-[#2f6b4f]"
-                : "bg-gradient-to-r from-violet via-[#5a6b4f] to-pink shadow-[0_0_14px_rgba(71,87,62,.5)]"
+                ? "bg-[#8FC7A4]"
+                : "bg-violet shadow-[0_0_14px_rgba(71,87,62,.5)]"
             }`}
             style={{ width: `${challenge.completed ? 100 : pct}%` }}
           />
@@ -240,7 +240,7 @@ export default function ProgressPage() {
           <span className="pointer-events-none absolute -right-16 -top-24 h-52 w-52 rounded-full bg-violet/25 blur-3xl" />
           <span className="pointer-events-none absolute -left-12 bottom-0 h-36 w-36 rounded-full bg-pink/15 blur-3xl" />
           <div className="relative flex items-center gap-4">
-            <div className="relative flex h-[4.5rem] w-[4.5rem] shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-violet via-[#5a6b4f] to-pink p-[2px] shadow-[0_20px_46px_-20px_rgba(71,87,62,.85)]">
+            <div className="relative flex h-[4.5rem] w-[4.5rem] shrink-0 items-center justify-center rounded-2xl bg-violet p-[2px] shadow-[0_20px_46px_-20px_rgba(71,87,62,.85)]">
               <div className="flex h-full w-full flex-col items-center justify-center rounded-[0.95rem] bg-paper-2">
                 <span className="text-[0.48rem] font-semibold uppercase tracking-[0.2em] text-bark/40">Nível</span>
                 <span className="font-display text-2xl font-extrabold leading-none text-bark">{state.progress.level}</span>
@@ -253,7 +253,7 @@ export default function ProgressPage() {
               </p>
               <div className="relative mt-2.5 h-2.5 overflow-hidden rounded-full bg-vetiver/8 ring-1 ring-inset ring-vetiver/5">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-violet via-[#5a6b4f] to-pink shadow-[0_0_18px_rgba(71,87,62,.6)] transition-all"
+                  className="h-full rounded-full bg-violet shadow-[0_0_18px_rgba(71,87,62,.6)] transition-all"
                   style={{ width: `${state.progress.progressPct}%` }}
                 />
               </div>
@@ -313,7 +313,7 @@ export default function ProgressPage() {
       <section className="mt-4 card p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-start gap-3">
-            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet/30 to-pink/20 text-[#3f4d39] ring-1 ring-vetiver/10">
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet/30 text-[#E3A03A] ring-1 ring-vetiver/10">
               <Icon name="spark" className="h-4 w-4" />
             </span>
             <div>
@@ -340,7 +340,7 @@ export default function ProgressPage() {
             </div>
             <div className="mt-1 h-2 overflow-hidden rounded-full bg-vetiver/8">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-violet to-pink"
+                className="h-full rounded-full bg-violet"
                 style={{ width: `${state.economy.dailyCap > 0 ? Math.min(100, Math.round((state.economy.dailyUsed / state.economy.dailyCap) * 100)) : 0}%` }}
               />
             </div>
@@ -355,7 +355,7 @@ export default function ProgressPage() {
             </div>
             <div className="mt-1 h-2 overflow-hidden rounded-full bg-vetiver/8">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-violet to-pink"
+                className="h-full rounded-full bg-violet"
                 style={{ width: `${state.economy.weeklyCap > 0 ? Math.min(100, Math.round((state.economy.weeklyUsed / state.economy.weeklyCap) * 100)) : 0}%` }}
               />
             </div>
@@ -434,9 +434,9 @@ export default function ProgressPage() {
                 <span
                   className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset ${
                     entry.kind === "achievement"
-                      ? "bg-violet/20 text-[#3f4d39] ring-violet/25"
+                      ? "bg-violet/20 text-[#E3A03A] ring-violet/25"
                       : entry.kind === "challenge"
-                        ? "bg-[#2f6b4f]/12 text-[#2f6b4f] ring-[#2f6b4f]/20"
+                        ? "bg-[#8FC7A4]/12 text-[#8FC7A4] ring-[#8FC7A4]/20"
                         : "bg-vetiver/6 text-bark/55 ring-vetiver/5"
                   }`}
                 >

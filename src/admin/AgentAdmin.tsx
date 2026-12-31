@@ -778,7 +778,7 @@ export default function AgentAdmin() {
               {messages.map((m) =>
                 m.role === "user" ? (
                   <div key={m.id} className="flex justify-end">
-                    <div className="max-w-[85%] rounded-2xl rounded-br-md bg-gradient-to-br from-violet to-pink px-4 py-2.5 text-sm leading-relaxed text-bark">
+                    <div className="max-w-[85%] rounded-2xl rounded-br-md bg-violet px-4 py-2.5 text-sm leading-relaxed text-bark">
                       <p className="whitespace-pre-wrap break-words">{m.content}</p>
                     </div>
                   </div>

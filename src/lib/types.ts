@@ -16,6 +16,7 @@ export type PublicUser = {
 
 export type Settings = {
   appearance: "verde" | "classic";
+  homeChannel: "instagram" | "tiktok";
   platformName: string;
   logoUrl: string;
   faviconUrl: string;
@@ -23,6 +24,7 @@ export type Settings = {
   colorAccent: string;
   colorHighlight: string;
   whatsappConfigured: boolean;
+  pixEnabled?: boolean;
   supportEmail: string;
   instagramUrl: string;
   tiktokUrl: string;
@@ -229,6 +231,9 @@ export type OrderView = {
   couponCode: string | null;
   total: string;
   totalCents: number;
+  paymentStatus?: string | null;
+  paymentId?: string | null;
+  paidAt?: string | null;
   notes?: string | null;
   whatsappMessage?: string;
   whatsappSentAt?: string | null;

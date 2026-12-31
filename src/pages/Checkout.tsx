@@ -261,6 +261,7 @@ export default function Checkout() {
     );
   }
 
+  const pixEnabled = !!boot.settings.pixEnabled;
   const planSlug = boot.subscription?.planSlug ?? null;
   const deliveryCfg = boot.pricing?.deliveryHours;
   const deliveryHours =
@@ -367,7 +368,7 @@ export default function Checkout() {
             </p>
             <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-vetiver/10 bg-vetiver/5 p-3">
               <div className="flex items-center gap-3">
-                <Icon name="shield" className="h-4 w-4 text-[#2f6b4f]" />
+                <Icon name="shield" className="h-4 w-4 text-[#8FC7A4]" />
                 <div>
                   <p className="text-[0.8rem] font-semibold">
                     Adicionar seguro de reposição{" "}
@@ -380,7 +381,7 @@ export default function Checkout() {
                 type="checkbox"
                 checked={insurance}
                 onChange={(e) => setInsurance(e.target.checked)}
-                className="h-4 w-4 accent-[#2f6b4f]"
+                className="h-4 w-4 accent-[#8FC7A4]"
                 aria-label="Adicionar seguro de reposição"
               />
             </label>
@@ -422,7 +423,7 @@ export default function Checkout() {
               )}
             </div>
             {preview?.couponCode && (
-              <p className="mt-3 flex items-center gap-1.5 text-[0.72rem] text-[#2f6b4f]">
+              <p className="mt-3 flex items-center gap-1.5 text-[0.72rem] text-[#8FC7A4]">
                 <Icon name="checkCircle" className="h-3.5 w-3.5" /> Cupom {preview.couponCode} aplicado:
                 {" "}
                 {preview.couponDiscount} de desconto
@@ -462,7 +463,7 @@ export default function Checkout() {
                   <dd>{preview?.subtotal ?? "—"}</dd>
                 </div>
                 {(preview?.offerDiscountCents ?? 0) > 0 && (
-                  <div className="flex justify-between text-[#2f6b4f]">
+                  <div className="flex justify-between text-[#8FC7A4]">
                     <dt>
                       {preview?.offerName || "Oferta automática"} ({preview?.offerPercent ?? 0}%)
                     </dt>
@@ -470,13 +471,13 @@ export default function Checkout() {
                   </div>
                 )}
                 {(preview?.planDiscountPercent ?? 0) > 0 && (
-                  <div className="flex justify-between text-[#2f6b4f]">
+                  <div className="flex justify-between text-[#8FC7A4]">
                     <dt>Plano {preview?.planName} ({preview?.planDiscountPercent}%)</dt>
                     <dd>−{preview?.planDiscount}</dd>
                   </div>
                 )}
                 {preview?.couponCode && (
-                  <div className="flex justify-between text-[#2f6b4f]">
+                  <div className="flex justify-between text-[#8FC7A4]">
                     <dt>Cupom {preview.couponCode}</dt>
                     <dd>−{preview?.couponDiscount}</dd>
                   </div>
@@ -522,16 +523,25 @@ export default function Checkout() {
             </div>
 
             <div className="mt-4 rounded-xl border border-flame/25 bg-flame/8 p-3">
-              <p className="text-[0.7rem] leading-relaxed text-[#59431c]">
-                {boot.settings.checkoutNotice}
+              <p className="text-[0.7rem] leading-relaxed text-[#E3A03A]">
+                {pixEnabled
+                  ? "Ao confirmar, você recebe o QR Code PIX para pagar. O pedido é confirmado automaticamente assim que o pagamento for identificado e a entrega começa em seguida."
+                  : boot.settings.checkoutNotice}
               </p>
             </div>
 
             <div className="mt-4 space-y-2 text-[0.68rem] text-mist">
-              <p className="flex items-start gap-2">
-                <WhatsAppIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                Você será direcionado ao WhatsApp comercial com a mensagem completa do pedido.
-              </p>
+              {pixEnabled ? (
+                <p className="flex items-start gap-2">
+                  <Icon name="shield" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  Depois de confirmar, você recebe o QR Code PIX nesta tela. O pedido é confirmado automaticamente.
+                </p>
+              ) : (
+                <p className="flex items-start gap-2">
+                  <WhatsAppIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  Você será direcionado ao WhatsApp comercial com a mensagem completa do pedido.
+                </p>
+              )}
               <p className="flex items-start gap-2">
                 <Icon name="shield" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 Valores recalculados no servidor no momento da confirmação.
@@ -539,7 +549,7 @@ export default function Checkout() {
             </div>
           </div>
 
-          {!boot.settings.whatsappConfigured && (
+          {!pixEnabled && !boot.settings.whatsappConfigured && (
             <div className="mt-3">
               <Alert tone="warning">
                 O WhatsApp ainda não está configurado no painel. O pedido será registrado e a equipe entrará em
@@ -588,7 +598,15 @@ export default function Checkout() {
       </Modal>
 
       <p className="mt-8 flex items-center justify-center gap-2 text-center text-[0.68rem] text-mist">
-        <WhatsAppIcon className="h-3.5 w-3.5" /> Atendimento e pagamento são concluídos no WhatsApp comercial.
+        {pixEnabled ? (
+          <>
+            <Icon name="shield" className="h-3.5 w-3.5" /> Pagamento via PIX com confirmação automática do pedido.
+          </>
+        ) : (
+          <>
+            <WhatsAppIcon className="h-3.5 w-3.5" /> Atendimento e pagamento são concluídos no WhatsApp comercial.
+          </>
+        )}
       </p>
     </div>
   );

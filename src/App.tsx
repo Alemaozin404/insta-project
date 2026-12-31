@@ -104,6 +104,7 @@ export default function App() {
         <Routes>
           <Route element={<SiteLayout />}>
             <Route path="/" element={<Home />} />
+            <Route path="/instagram" element={<Home />} />
             <Route path="/tiktok" element={<TikTokEntry />} />
             <Route path="/loading" element={<Loading />} />
             <Route path="/carregando" element={<Loading />} />

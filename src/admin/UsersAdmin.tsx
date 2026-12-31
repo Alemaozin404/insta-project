@@ -405,8 +405,8 @@ function UserDetailModal({
           </div>
 
           <div className="rounded-2xl border border-flame/25 bg-flame/8 p-3.5">
-            <p className="text-[0.72rem] font-semibold text-[#59431c]">Redefinição de senha</p>
-            <p className="mt-1 text-[0.68rem] leading-relaxed text-[#59431c]/85">
+            <p className="text-[0.72rem] font-semibold text-[#E3A03A]">Redefinição de senha</p>
+            <p className="mt-1 text-[0.68rem] leading-relaxed text-[#E3A03A]/85">
               O link não aparece na tela de recuperação nem na resposta pública. Gere aqui e entregue por um canal
               seguro: expira em 1 hora e só pode ser usado uma vez.
             </p>

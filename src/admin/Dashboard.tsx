@@ -135,7 +135,7 @@ export default function Dashboard() {
               {data.subscriptionDaily.every((d) => !Number(d.value)) ? (
                 <p className="py-8 text-center text-xs text-mist">Sem dados no período.</p>
               ) : (
-                <Bars data={data.subscriptionDaily.map((d) => ({ label: d.day, value: d.value }))} tone="from-vetiver to-vetiver" labelFormat={(v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} />
+                <Bars data={data.subscriptionDaily.map((d) => ({ label: d.day, value: d.value }))} tone="bg-vetiver" labelFormat={(v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} />
               )}
             </div>
 
@@ -163,7 +163,7 @@ export default function Dashboard() {
                         <span className="w-16 shrink-0 text-[0.7rem] text-mist">{m.month}</span>
                         <span className="h-2 flex-1 overflow-hidden rounded-full bg-vetiver/6">
                           <span
-                            className="block h-full rounded-full bg-gradient-to-r from-violet to-pink"
+                            className="block h-full rounded-full bg-violet"
                             style={{ width: `${Math.max(3, (m.value / max) * 100)}%` }}
                           />
                         </span>

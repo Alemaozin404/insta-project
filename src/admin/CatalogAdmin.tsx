@@ -740,8 +740,8 @@ function PackageEditor({
         <div className="flex items-start gap-2.5">
           <Icon name="warning" className="mt-0.5 h-4 w-4 shrink-0 text-flame" />
           <div className="flex-1">
-            <p className="text-[0.72rem] font-semibold text-[#59431c]">Autorização para margem/desconto fora do limite</p>
-            <p className="mt-0.5 text-[0.68rem] leading-relaxed text-[#59431c]/80">
+            <p className="text-[0.72rem] font-semibold text-[#E3A03A]">Autorização para margem/desconto fora do limite</p>
+            <p className="mt-0.5 text-[0.68rem] leading-relaxed text-[#E3A03A]/80">
               Use somente quando necessário. A ação fica registrada no log de atividade.
             </p>
             <div className="mt-2.5 space-y-2">

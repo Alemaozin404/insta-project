@@ -87,7 +87,7 @@ export default function Home() {
 
             <div className="inline-flex items-center gap-2 rounded-full border border-vetiver/12 bg-vetiver/5 px-3.5 py-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-bark/75">
               <span className="relative flex h-1.5 w-1.5">
-                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#2f6b4f]" />
+                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#8FC7A4]" />
               </span>
               {isTiktok ? "SERVIÇOS PARA TIKTOK" : settings.heroEyebrow || "SERVIÇOS PARA INSTAGRAM"}
             </div>
@@ -131,7 +131,7 @@ export default function Home() {
 
           {/* live order card */}
           <div className="relative">
-            <div className="absolute -inset-6 rounded-[2.5rem] bg-gradient-to-br from-violet/25 via-pink/15 to-transparent blur-2xl" />
+            <div className="absolute -inset-6 rounded-[2.5rem] bg-violet/25 blur-2xl" />
             <div className="glass relative rounded-[1.75rem] p-5 shadow-[0_45px_120px_-40px_rgba(90,107,79,.75)] sm:p-6">
               <div className="mb-4 flex items-center justify-between">
                 <div>
@@ -266,7 +266,7 @@ export default function Home() {
             return (
               <Link key={c.id} to={`/catalogo?cat=${c.slug}`} className="card card-hover service-card group overflow-hidden p-6">
                 <div className="flex items-start justify-between">
-                  <div className="service-icon flex h-12 w-12 items-center justify-center rounded-2xl border border-vetiver/10 bg-gradient-to-br from-violet/30 to-pink/20 text-bark">
+                  <div className="service-icon flex h-12 w-12 items-center justify-center rounded-2xl border border-vetiver/10 bg-violet/30 text-bark">
                     <Icon name={c.icon} className="h-5 w-5" />
                   </div>
                   <span className="chip chip-muted">{count} pacotes</span>
@@ -302,7 +302,7 @@ export default function Home() {
             { icon: "clock", title: "Atendimento humano", text: "Você é levado ao WhatsApp comercial com todos os dados do pedido preenchidos." },
           ].map((item) => (
             <div key={item.title} className="card p-5">
-              <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl border border-vetiver/10 bg-vetiver/5 text-[#3f4d39]">
+              <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl border border-vetiver/10 bg-vetiver/5 text-[#E3A03A]">
                 <Icon name={item.icon} className="h-4.5 w-4.5" />
               </div>
               <h3 className="font-display text-[0.95rem] font-semibold leading-snug">{item.title}</h3>
@@ -331,7 +331,7 @@ export default function Home() {
               key={plan.id}
               className={`relative overflow-hidden rounded-3xl border p-6 sm:p-7 ${
                 plan.highlight
-                  ? "border-pink/40 bg-gradient-to-br from-violet/20 via-plum/60 to-ink shadow-[0_40px_100px_-40px_rgba(71,87,62,.7)]"
+                  ? "border-pink/40 bg-violet/20 shadow-[0_40px_100px_-40px_rgba(71,87,62,.7)]"
                   : "border-vetiver/10 bg-vetiver/[0.03]"
               }`}
             >
@@ -353,7 +353,7 @@ export default function Home() {
                 <ul className="mt-5 space-y-2.5">
                   {plan.benefits.map((b) => (
                     <li key={b} className="flex items-start gap-2.5 text-[0.82rem] text-bark/75">
-                      <Icon name="check" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2f6b4f]" strokeWidth={2.5} />
+                      <Icon name="check" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8FC7A4]" strokeWidth={2.5} />
                       {b}
                     </li>
                   ))}
@@ -456,7 +456,7 @@ export default function Home() {
 
       {/* ----------------------------------- cta --------------------------------- */}
       <section className="container-x pb-8">
-        <div className="relative overflow-hidden rounded-[2rem] border border-vetiver/10 bg-gradient-to-br from-violet/25 via-plum/70 to-ink px-6 py-12 text-center sm:px-12 sm:py-16">
+        <div className="relative overflow-hidden rounded-[2rem] border border-vetiver/10 bg-violet/25 px-6 py-12 text-center sm:px-12 sm:py-16">
           <div className="absolute -left-16 top-0 h-52 w-52 rounded-full bg-violet/30 blur-3xl" />
           <div className="absolute -right-10 bottom-0 h-52 w-52 rounded-full bg-pink/25 blur-3xl" />
           <div className="relative mx-auto max-w-xl">

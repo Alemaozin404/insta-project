@@ -50,17 +50,14 @@ export default function LoadingPage() {
         .cf-load {
           position: fixed; inset: 0; z-index: 9999;
           display: flex; align-items: center; justify-content: center;
-          background: radial-gradient(120% 80% at 50% 0%, #ebe9e2 0%, #f4f3ef 55%, #f4f3ef 100%);
+          background: #1C2B24;
           overflow: hidden;
-          color: #fff;
+          color: #D9C7A3;
           font-family: "Cinzel", ui-serif, Georgia, serif;
         }
         .cf-load::before {
           content: ""; position: absolute; inset: 0; z-index: 0;
-          background:
-            radial-gradient(40rem 24rem at 15% 20%, rgba(90,107,79,0.35), transparent 60%),
-            radial-gradient(34rem 22rem at 85% 15%, rgba(71,87,62,0.32), transparent 60%),
-            radial-gradient(46rem 28rem at 50% 110%, rgba(138,154,114,0.18), transparent 65%);
+          background: #1C2B24;
           animation: cfBg 6s ease-in-out infinite alternate;
         }
         .cf-load::after {
@@ -73,7 +70,7 @@ export default function LoadingPage() {
           position: absolute; z-index: 2; pointer-events: none;
           width: 140vmax; height: 140vmax; top: 50%; left: 50%;
           transform: translate(-50%,-50%);
-          background: conic-gradient(from 0deg, transparent 0deg, rgba(90,107,79,0.18) 40deg, transparent 80deg, rgba(71,87,62,0.16) 180deg, transparent 220deg, rgba(138,154,114,0.12) 300deg, transparent 340deg);
+          display: none;
           filter: blur(40px);
           animation: cfSpin 12s linear infinite;
           opacity: 0.7;
@@ -81,19 +78,19 @@ export default function LoadingPage() {
         .cf-strips { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
         .cf-strip {
           position: absolute; top: 0; bottom: 0; width: 46px;
-          background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.01));
+          background: #243329;
           border-inline: 1px solid rgba(255,255,255,0.06);
         }
         .cf-strip::before {
           content: ""; position: absolute; inset: 0;
-          background: repeating-linear-gradient(180deg, transparent 0 18px, rgba(255,255,255,0.18) 18px 22px, transparent 22px 40px);
+          display: none;
           opacity: 0.5;
         }
         .cf-strip-left { left: 0; }
         .cf-strip-right { right: 0; }
         .cf-particle {
           position: absolute; z-index: 4; border-radius: 999px;
-          background: radial-gradient(circle, rgba(255,255,255,0.9), rgba(90,107,79,0.4) 40%, transparent 70%);
+          background: #D9C7A3;
           filter: blur(0.5px);
           animation: cfFloat var(--dur) ease-in-out var(--delay) infinite;
           opacity: 0.7;
@@ -105,11 +102,8 @@ export default function LoadingPage() {
           display: flex; gap: 0.12em; justify-content: center; flex-wrap: wrap;
           font-size: clamp(3rem, 12vw, 7.5rem); font-weight: 800;
           letter-spacing: -0.04em; line-height: 0.9;
-          background: linear-gradient(100deg, #ffffff 0%, #4a5a3e 35%, #47573e 70%, #8a9a72 100%);
-          background-size: 220% 100%;
-          -webkit-background-clip: text; background-clip: text; color: transparent;
+          color: #E3A03A;
           filter: drop-shadow(0 0 40px rgba(71,87,62,0.45));
-          animation: cfGradient 4s ease-in-out infinite;
         }
         .cf-logo span {
           display: inline-block; opacity: 0; transform: translateY(40px) rotateX(90deg);
@@ -123,7 +117,7 @@ export default function LoadingPage() {
         .cf-clapper {
           margin: 1.6rem auto 0; width: 72px; height: 72px; border-radius: 18px;
           border: 1px solid rgba(255,255,255,0.14);
-          background: linear-gradient(160deg, rgba(90,107,79,0.25), rgba(71,87,62,0.12));
+          background: #243329;
           backdrop-filter: blur(10px);
           display: grid; place-items: center;
           animation: cfPulse 1.6s ease-in-out infinite;
@@ -140,15 +134,14 @@ export default function LoadingPage() {
         }
         .cf-progress-fill {
           height: 100%; border-radius: 999px;
-          background: linear-gradient(90deg, #5a6b4f, #47573e, #8a9a72);
+          background: #E3A03A;
           box-shadow: 0 0 18px 1px rgba(71,87,62,0.7);
           transition: width 0.12s linear;
           position: relative;
         }
         .cf-progress-fill::after {
           content: ""; position: absolute; inset: 0;
-          background: linear-gradient(90deg, transparent, rgba(255,255,255,0.6), transparent);
-          animation: cfShimmer 1.2s linear infinite;
+          display: none;
         }
         .cf-progress-meta {
           margin-top: 0.7rem; display: flex; justify-content: space-between;
@@ -172,7 +165,6 @@ export default function LoadingPage() {
           0%,100% { transform: translate3d(0,0,0); opacity: 0.5; }
           50% { transform: translate3d(0,-24px,0); opacity: 0.9; }
         }
-        @keyframes cfGradient { 0%,100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
         @keyframes cfLetter { to { opacity: 1; transform: none; } }
         @keyframes cfFade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
         @keyframes cfPulse {

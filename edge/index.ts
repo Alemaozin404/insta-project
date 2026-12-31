@@ -99,6 +99,7 @@ import {
   parseSorteCreditCents,
 } from "../server/sorte-core";
 import { emailConfigured, passwordResetEmail, publicOrigin, sendEmail } from "./email";
+import { createPixForOrderWithDb, handleMercadoPagoWebhookWithDb } from "./payments";
 
 type Bindings = {
   DB: any;
@@ -115,6 +116,7 @@ const DELIVERY_MARKER = "plan_delivery_hours_v1";
 const AFFILIATE_MARKER = "collaborator_affiliates_v1";
 const AFFILIATE_REWARDS_MARKER = "affiliate_rewards_v1";
 const TIKTOK_CHANNEL_MARKER = "tiktok_channel_v1";
+const PIX_MARKER = "pix_payments_v1";
 /** Imposto padrão incluído nos preços, enquanto ninguém define no painel. */
 const DEFAULT_TAXES_PERCENT = 6;
 async function prepare(db: Db, signal?: AbortSignal) {
@@ -446,6 +448,40 @@ async function prepare(db: Db, signal?: AbortSignal) {
       if (signal?.aborted || err?.message?.includes("has since ended")) return;
       throw err;
     }
+  }
+
+  // Pagamento PIX automático: colunas de pagamento no pedido.
+  const pixMarker = await db
+    .first<{ name: string }>("SELECT name FROM schema_migrations WHERE name = ?", PIX_MARKER)
+    .catch(() => null);
+  if (!pixMarker) {
+    if (signal?.aborted) return;
+    for (const sql of [
+      "ALTER TABLE orders ADD COLUMN payment_provider TEXT",
+      "ALTER TABLE orders ADD COLUMN payment_id TEXT",
+      "ALTER TABLE orders ADD COLUMN payment_method TEXT",
+      "ALTER TABLE orders ADD COLUMN payment_status TEXT",
+      "ALTER TABLE orders ADD COLUMN pix_qr_code TEXT",
+      "ALTER TABLE orders ADD COLUMN pix_qr_code_base64 TEXT",
+      "ALTER TABLE orders ADD COLUMN pix_ticket_url TEXT",
+      "ALTER TABLE orders ADD COLUMN pix_expires_at TEXT",
+      "ALTER TABLE orders ADD COLUMN paid_at TEXT",
+      "CREATE INDEX IF NOT EXISTS idx_orders_payment ON orders(payment_id)",
+    ]) {
+      if (signal?.aborted) return;
+      try {
+        await db.exec(sql);
+      } catch {
+        // coluna ou índice já existe
+      }
+    }
+    await db
+      .run(
+        "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM schema_migrations), ?, ?)",
+        PIX_MARKER,
+        now(),
+      )
+      .catch(() => null);
   }
 
   // Preços do catálogo TikTok: valor da tabela como preço promocional e o
@@ -1692,6 +1728,7 @@ app.get("/api/bootstrap", async (c) => {
     version: await getSiteVersion(db).catch(() => "0"),
     settings: {
       appearance: settings.appearance === "classic" ? "classic" : "verde",
+      homeChannel: settings.home_channel === "tiktok" ? "tiktok" : "instagram",
       platformName: settings.platform_name,
       logoUrl: settings.logo_url,
       faviconUrl: settings.favicon_url,
@@ -1699,6 +1736,7 @@ app.get("/api/bootstrap", async (c) => {
       colorAccent: settings.color_accent,
       colorHighlight: settings.color_highlight,
       whatsappConfigured: !!whatsappLink(settings.whatsapp_number, "x"),
+      pixEnabled: settings.pix_enabled === "1" && !!String(settings.mercadopago_access_token ?? "").trim(),
       supportEmail: settings.support_email,
       instagramUrl: settings.instagram_url,
       tiktokUrl: settings.tiktok_url,
@@ -2190,6 +2228,8 @@ app.get("/api/orders/public/:code", async (c) => {
       planName: order.plan_name,
       totalCents: order.total_cents,
       total: toBRL(order.total_cents),
+      paymentStatus: order.payment_status ?? null,
+      paidAt: order.paid_at ?? null,
       createdAt: order.created_at,
       deliveryHours,
       deliveryDeadline: Number.isFinite(createdMs)
@@ -2232,6 +2272,35 @@ app.post("/api/orders/:code/whatsapp", async (c) => {
   if (!url) throw new HttpError(400, "WhatsApp comercial não configurado.");
   await db.run("UPDATE orders SET whatsapp_sent_at = ? WHERE id = ?", now(), row.id);
   return c.json({ whatsappUrl: url });
+});
+
+/* ------------------------------ pagamento PIX ----------------------------- */
+
+// Gera (ou reaproveita) a cobrança PIX do pedido. Só o dono do pedido (ou admin).
+app.post("/api/orders/:code/payment", async (c) => {
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  const user = await requireUserWithDb(db, c);
+  const notificationUrl = `${publicOrigin(c.env as any)}/api/payments/mercadopago/webhook`;
+  const result = await createPixForOrderWithDb(db, user, c.req.param("code"), notificationUrl);
+  return c.json(result);
+});
+
+// Webhook do Mercado Pago: sem sessão e sem origem (vem dos servidores do MP).
+app.post("/api/payments/mercadopago/webhook", async (c) => {
+  const db = (c as any).db as Db;
+  if (!db) return c.json({ ok: false, error: "Serviço indisponível." }, 503);
+  const body = await c.req.json().catch(() => ({} as any));
+  const type = String(body?.type ?? body?.topic ?? c.req.query("type") ?? c.req.query("topic") ?? "");
+  if (type && !["payment", "payments"].includes(type)) return c.json({ ok: true, ignored: true });
+  const paymentId = String(body?.data?.id ?? c.req.query("data.id") ?? c.req.query("id") ?? "");
+  const result = await handleMercadoPagoWebhookWithDb(db, c.env as any, {
+    paymentId,
+    signature: c.req.header("x-signature") ?? null,
+    requestId: c.req.header("x-request-id") ?? null,
+    origin: publicOrigin(c.env as any),
+  });
+  return c.json(result);
 });
 
 /* ------------------------------ subscriptions ----------------------------- */

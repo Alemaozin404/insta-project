@@ -48,7 +48,7 @@ export function AdminSection({
       <div className="flex flex-col gap-3 border-b border-vetiver/8 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
-            <span className="h-1.5 w-1.5 rounded-full bg-gradient-to-br from-violet to-pink" aria-hidden="true" />
+            <span className="h-1.5 w-1.5 rounded-full bg-violet" aria-hidden="true" />
             {title}
           </h2>
           {description && <p className="mt-0.5 pl-3.5 text-[0.72rem] text-mist">{description}</p>}
@@ -103,23 +103,23 @@ export function StatCard({
   tone?: "default" | "violet" | "pink" | "flame" | "green";
 }) {
   const tones: Record<string, string> = {
-    default: "from-white/8 to-white/[0.02] text-bark/70",
-    violet: "from-violet/25 to-violet/5 text-[#3f4d39]",
-    pink: "from-pink/25 to-pink/5 text-[#3f4d39]",
-    flame: "from-flame/25 to-flame/5 text-[#59431c]",
-    green: "from-vetiver/20 to-vetiver/5 text-[#2f6b4f]",
+    default: "bg-white/8 text-bark/70",
+    violet: "bg-violet/25 text-[#E3A03A]",
+    pink: "bg-pink/25 text-[#E3A03A]",
+    flame: "bg-flame/25 text-[#E3A03A]",
+    green: "bg-vetiver/20 text-[#8FC7A4]",
   };
   return (
     <div className="card group relative overflow-hidden p-4 transition hover:border-vetiver/15 hover:bg-vetiver/[0.045]">
       <span
-        className={`pointer-events-none absolute -right-8 -top-10 h-24 w-24 rounded-full bg-gradient-to-br ${tones[tone]} opacity-40 blur-2xl transition group-hover:opacity-70`}
+        className={`pointer-events-none absolute -right-8 -top-10 h-24 w-24 rounded-full ${tones[tone]} opacity-40 blur-2xl transition group-hover:opacity-70`}
         aria-hidden="true"
       />
       <div className="relative flex items-start justify-between gap-3">
         <p className="text-[0.66rem] font-semibold uppercase tracking-[0.1em] text-mist">{label}</p>
         {icon && (
           <span
-            className={`flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br ring-1 ring-inset ring-vetiver/10 ${tones[tone]}`}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg ring-1 ring-inset ring-vetiver/10 ${tones[tone]}`}
           >
             <Icon name={icon} className="h-4 w-4" />
           </span>
@@ -136,7 +136,7 @@ export function StatCard({
 export function Bars({
   data,
   labelFormat,
-  tone = "from-violet to-pink",
+  tone = "bg-violet",
 }: {
   data: { label: string; value: number }[];
   labelFormat?: (value: number) => string;
@@ -150,7 +150,7 @@ export function Bars({
         <div key={`${d.label}-${i}`} className="group flex min-w-0 flex-1 flex-col items-center gap-1.5">
           <div className="relative flex w-full flex-1 items-end">
             <div
-              className={`w-full rounded-t bg-gradient-to-t ${tone} transition-all group-hover:opacity-80`}
+              className={`w-full rounded-t ${tone} transition-all group-hover:opacity-80`}
               style={{ height: `${Math.max(3, (d.value / max) * 100)}%` }}
               title={`${d.label}: ${labelFormat ? labelFormat(d.value) : d.value}`}
             />
@@ -173,18 +173,12 @@ export function LineChart({ data }: { data: { label: string; value: number }[] }
   return (
     <div>
       <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="h-32 w-full overflow-visible">
-        <defs>
-          <linearGradient id="lineGrad" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#5a6b4f" />
-            <stop offset="100%" stopColor="#47573e" />
-          </linearGradient>
-        </defs>
         <polyline
           points={`0,40 ${points} 100,40`}
           fill="rgba(90,107,79,.16)"
           stroke="none"
         />
-        <polyline points={points} fill="none" stroke="url(#lineGrad)" strokeWidth="1.4" vectorEffect="non-scaling-stroke" />
+        <polyline points={points} fill="none" stroke="#E3A03A" strokeWidth="1.4" vectorEffect="non-scaling-stroke" />
       </svg>
       <div className="mt-2 flex justify-between text-[0.58rem] text-mist">
         <span>{data[0].label}</span>

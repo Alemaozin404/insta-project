@@ -6,7 +6,7 @@ import { Icon } from "@/components/icons";
 const SEVERITY_STYLE: Record<Severity, string> = {
   critical: "border-pink/40 bg-pink/10 text-pink",
   high: "border-flame/40 bg-flame/10 text-flame",
-  medium: "border-[#59431c]/40 bg-[#59431c]/10 text-[#59431c]",
+  medium: "border-[#E3A03A]/40 bg-[#E3A03A]/10 text-[#E3A03A]",
   low: "border-vetiver/15 bg-vetiver/5 text-mist",
   info: "border-vetiver/15 bg-vetiver/5 text-mist",
 };
@@ -125,7 +125,7 @@ export default function Diagnostico() {
                   ? "border-green/40 bg-green/10 text-green"
                   : snapshot.health.level === "critical"
                     ? "border-pink/40 bg-pink/10 text-pink"
-                    : "border-[#59431c]/40 bg-[#59431c]/10 text-[#59431c]"
+                    : "border-[#E3A03A]/40 bg-[#E3A03A]/10 text-[#E3A03A]"
               }`}
             >
               {snapshot.health.score}

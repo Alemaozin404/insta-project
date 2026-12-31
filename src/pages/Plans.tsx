@@ -157,7 +157,7 @@ export default function Plans() {
               key={plan.id}
               className={`relative flex flex-col overflow-hidden rounded-3xl border p-6 sm:p-7 ${
                 plan.highlight
-                  ? "border-pink/40 bg-gradient-to-br from-violet/20 via-plum/60 to-ink shadow-[0_40px_100px_-40px_rgba(71,87,62,.7)]"
+                  ? "border-pink/40 bg-violet/20 shadow-[0_40px_100px_-40px_rgba(71,87,62,.7)]"
                   : "border-vetiver/10 bg-vetiver/[0.03]"
               }`}
             >
@@ -185,7 +185,7 @@ export default function Plans() {
               <ul className="mt-6 flex-1 space-y-2.5">
                 {plan.benefits.map((b) => (
                   <li key={b} className="flex items-start gap-2.5 text-[0.83rem] text-bark/75">
-                    <Icon name="check" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2f6b4f]" strokeWidth={2.5} />
+                    <Icon name="check" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8FC7A4]" strokeWidth={2.5} />
                     {b}
                   </li>
                 ))}
@@ -206,7 +206,7 @@ export default function Plans() {
       </div>
 
       <div className="mx-auto mt-6 max-w-4xl">
-        <div className="relative overflow-hidden rounded-3xl border border-pink/30 bg-gradient-to-br from-violet/20 via-plum/50 to-ink p-6 text-center sm:p-8">
+        <div className="relative overflow-hidden rounded-3xl border border-pink/30 bg-violet/20 p-6 text-center sm:p-8">
           <span className="chip chip-pink mx-auto">Exclusivo</span>
           <h2 className="mt-3 font-display text-2xl font-bold">
             Plano <span className="grad-text">Pessoal</span>
@@ -250,7 +250,7 @@ export default function Plans() {
             },
           ].map((item) => (
             <div key={item.title} className="card p-4">
-              <Icon name={item.icon} className="h-4 w-4 text-[#3f4d39]" />
+              <Icon name={item.icon} className="h-4 w-4 text-[#E3A03A]" />
               <p className="mt-3 font-display text-[0.85rem] font-semibold">{item.title}</p>
               <p className="mt-1 text-[0.72rem] leading-relaxed text-mist">{item.text}</p>
             </div>

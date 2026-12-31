@@ -231,7 +231,7 @@ export function LogoMark({ className = "h-9 w-9" }: { className?: string }) {
     <span className={`relative inline-flex items-center justify-center overflow-hidden rounded-xl ${className}`}>
       <span
         className="absolute inset-0"
-        style={{ background: "conic-gradient(from 200deg at 50% 50%, #5a6b4f, #47573e, #8a9a72, #5a6b4f)" }}
+        style={{ background: "#E3A03A" }}
       />
       <svg viewBox="0 0 24 24" className="relative h-[52%] w-[52%] text-bark" fill="currentColor" aria-hidden="true">
         <path d="M8 5.5v13l10-6.5z" />
