@@ -33,8 +33,12 @@ export type PixSettings = {
 
 export type PixHooks = {
   getSettings(): Promise<PixSettings>;
-  /** Efeitos de pedido pago: tickets, créditos, notificação, e-mail, versão do site. */
+  /** Efeitos de pedido pago (primeira transição): tickets, créditos, notificação, e-mail, versão. */
   onOrderPaid(order: any, origin: string): Promise<void>;
+  /** Efeitos idempotentes do pedido pago (tickets, créditos), para repetir em caso de falha. */
+  ensureOrderPaidEffects(order: any): Promise<void>;
+  /** Revoga tickets e créditos Sorte quando o pagamento é estornado/cancelado. */
+  onOrderRefunded(order: any): Promise<void>;
   /** Avisa o site que o pedido mudou (webhook ou nova cobrança). */
   onChanged(): Promise<void>;
 };
@@ -71,9 +75,9 @@ export async function createPixCharge(
   if (Number(order.total_cents) <= 0) throw new PixError(400, "Este pedido não tem valor a pagar.");
 
   const settings = await hooks.getSettings();
+  if (settings.pix_enabled !== "1") throw new PixError(400, "O pagamento PIX está desativado no painel.");
   const token = String(settings.mercadopago_access_token ?? "").trim();
   if (!token) throw new PixError(400, "O pagamento PIX ainda não está configurado no painel.");
-  if (settings.pix_enabled !== "1") throw new PixError(400, "O pagamento PIX está desativado no painel.");
 
   // Reaproveita o PIX pendente enquanto estiver válido.
   if (order.payment_id && order.payment_status === "pending" && order.pix_qr_code) {
@@ -213,22 +217,27 @@ export async function processMercadoPagoWebhook(
       console.warn("[payments] valor divergente no pedido", order.code, "esperado", expectedCents, "pago", paidCents);
       return { ok: true, status: mpStatus };
     }
-    if (CLOSED_STATUSES.includes(order.status)) {
-      // Pedido já cancelado ou estornado: não reabre sozinho. O admin vê o
-      // pagamento aprovado no pedido e devolve o valor manualmente.
-      console.warn("[payments] pagamento aprovado para pedido encerrado", order.code, order.status);
-      return { ok: true, status: mpStatus };
-    }
-    if (PAID_STATUSES.includes(order.status)) {
+    const wasPaid = PAID_STATUSES.includes(order.status);
+    const wasClosed = CLOSED_STATUSES.includes(order.status);
+    if (wasPaid) {
+      // Já pago: garante que os efeitos (tickets/créditos) foram aplicados,
+      // permitindo repetir após uma falha anterior.
       await db.run("UPDATE orders SET paid_at = COALESCE(paid_at, ?) WHERE id = ?", t, order.id);
-      return { ok: true, status: "paid" };
+      await hooks.ensureOrderPaidEffects(order);
+      await hooks.onChanged().catch(() => {});
+    } else {
+      if (wasClosed) {
+        console.warn("[payments] pagamento aprovado reabre pedido encerrado", order.code, order.status);
+      }
+      await db.run("UPDATE orders SET status = 'paid', paid_at = COALESCE(paid_at, ?), updated_at = ? WHERE id = ?", t, t, order.id);
+      await hooks.onOrderPaid(order, input.origin);
     }
-    await db.run("UPDATE orders SET status = 'paid', paid_at = ?, updated_at = ? WHERE id = ?", t, t, order.id);
-    await hooks.onOrderPaid(order, input.origin);
     return { ok: true, status: "paid" };
   }
 
-  if (["refunded", "charged_back"].includes(mpStatus) && order.status === "paid") {
+  if (["refunded", "charged_back"].includes(mpStatus) && PAID_STATUSES.includes(order.status)) {
+    // Revoga efeitos antes de marcar como estornado, para permitir repetição em caso de falha.
+    await hooks.onOrderRefunded(order);
     await db.run("UPDATE orders SET status = 'refunded', updated_at = ? WHERE id = ?", t, order.id);
     await hooks.onChanged();
   }

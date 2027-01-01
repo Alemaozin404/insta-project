@@ -32,8 +32,8 @@ import {
 } from "./core";
 import { generateTotpSecret, otpauthUrl, verifyTotp } from "./totp";
 import { monthLabel, settlePendingMonths } from "./collaborator-awards";
-import { grantEventTicketsForOrder } from "./events";
-import { grantSorteCreditsForOrder, listSorteSlices, sorteProfitLocal } from "./sorte";
+import { grantEventTicketsForOrder, revokeEventTicketsForOrder } from "./events";
+import { grantSorteCreditsForOrder, revokeSorteCreditsForOrder, listSorteSlices, sorteProfitLocal } from "./sorte";
 import { isEventConfirmedStatus } from "./events-core";
 import {
   SORTE_KIND_LABELS,
@@ -1842,6 +1842,10 @@ admin.patch("/orders/:code", async (c) => {
     if (isEventConfirmedStatus(b.status)) {
       grantEventTicketsForOrder({ id: order.id, user_id: order.user_id, total_cents: order.total_cents });
       grantSorteCreditsForOrder({ id: order.id, user_id: order.user_id });
+    }
+    if (b.status === "refunded" || b.status === "cancelled") {
+      revokeEventTicketsForOrder(order.id);
+      revokeSorteCreditsForOrder({ id: order.id, user_id: order.user_id });
     }
   }
   if (b.notes !== undefined) {

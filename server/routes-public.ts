@@ -45,8 +45,8 @@ import {
 } from "./core";
 import { cachedInstagram, lookupInstagram } from "./instagram";
 import { bumpSiteVersion, getSiteVersion } from "./realtime";
-import { grantEventTicketsForOrder } from "./events";
-import { grantSorteCreditsForOrder } from "./sorte";
+import { grantEventTicketsForOrder, revokeEventTicketsForOrder } from "./events";
+import { grantSorteCreditsForOrder, revokeSorteCreditsForOrder } from "./sorte";
 import {
   createPixCharge,
   PixError,
@@ -1014,14 +1014,24 @@ const pixDb: PixDb = {
   },
 };
 
+const ensureOrderPaidEffects = async (order: any) => {
+  grantEventTicketsForOrder({ id: order.id, user_id: order.user_id, total_cents: order.total_cents });
+  grantSorteCreditsForOrder({ id: order.id, user_id: order.user_id });
+};
+
 const pixHooks: PixHooks = {
   getSettings: async () => getSettings(),
   onChanged: async () => {
     bumpSiteVersion();
   },
+  ensureOrderPaidEffects,
   onOrderPaid: async (order) => {
-    grantEventTicketsForOrder({ id: order.id, user_id: order.user_id, total_cents: order.total_cents });
-    grantSorteCreditsForOrder({ id: order.id, user_id: order.user_id });
+    await ensureOrderPaidEffects(order);
+    bumpSiteVersion();
+  },
+  onOrderRefunded: async (order) => {
+    revokeEventTicketsForOrder(order.id);
+    revokeSorteCreditsForOrder({ id: order.id, user_id: order.user_id });
     bumpSiteVersion();
   },
 };

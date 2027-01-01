@@ -30,6 +30,12 @@ export function grantEventTicketsForOrder(order: EventOrder) {
   );
 }
 
+/** Revoga os tickets de um pedido (estorno/cancelamento). Idempotente. */
+export function revokeEventTicketsForOrder(orderId: string) {
+  if (!orderId) return;
+  run("DELETE FROM event_ticket_grants WHERE order_id = ?", orderId);
+}
+
 export function eventsPayload(userId: string) {
   const upcomingKeys = upcomingEventKeys(new Date(), 2);
   const infos = upcomingKeys.map((key) => eventInfo(key));

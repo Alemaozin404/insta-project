@@ -34,6 +34,12 @@ export async function grantEventTicketsForOrderWithDb(db: Db, order: EventOrder)
   );
 }
 
+/** Revoga os tickets de um pedido (estorno/cancelamento). Idempotente. */
+export async function revokeEventTicketsForOrderWithDb(db: Db, orderId: string) {
+  if (!orderId) return;
+  await db.run("DELETE FROM event_ticket_grants WHERE order_id = ?", orderId);
+}
+
 export async function eventsPayloadWithDb(db: Db, userId: string) {
   const upcomingKeys = upcomingEventKeys(new Date(), 2);
   const infos = upcomingKeys.map((key) => eventInfo(key));

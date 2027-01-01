@@ -427,6 +427,22 @@ export async function grantSorteCreditsForOrderWithDb(db: Db, order: { id: strin
   }
 }
 
+/** Revoga os créditos Sorte de um pedido estornado/cancelado. Idempotente. */
+export async function revokeSorteCreditsForOrderWithDb(db: Db, order: { id: string; user_id?: string | null }) {
+  if (!order?.id) return;
+  const purchase = await db.first<{ id: string; user_id: string; credits: number }>(
+    "SELECT id, user_id, credits FROM sorte_credits WHERE order_id = ? AND paid_at IS NOT NULL",
+    order.id,
+  );
+  if (!purchase) return;
+  const changed = await db.run(
+    "UPDATE sorte_credits SET paid_at = NULL WHERE id = ? AND paid_at IS NOT NULL",
+    purchase.id,
+  );
+  if (!changed.changes) return;
+  await addLedgerWithDb(db, purchase.user_id, -Number(purchase.credits), "estorno", purchase.id);
+}
+
 export async function sortePayloadWithDb(db: Db, userId: string) {
   const historyRows = await db.all<any>(
     "SELECT * FROM sorte_spins WHERE user_id = ? ORDER BY created_at DESC LIMIT 30",

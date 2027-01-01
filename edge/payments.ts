@@ -12,24 +12,28 @@ import { HttpError } from "./auth";
 import { getSettingsWithDb, type User } from "./core";
 import { createNotificationWithDb } from "./notifications";
 import { bumpSiteVersion } from "./realtime";
-import { grantEventTicketsForOrderWithDb } from "./events";
-import { grantSorteCreditsForOrderWithDb } from "./sorte";
+import { grantEventTicketsForOrderWithDb, revokeEventTicketsForOrderWithDb } from "./events";
+import { grantSorteCreditsForOrderWithDb, revokeSorteCreditsForOrderWithDb } from "./sorte";
 import { orderStatusEmail, sendEmail, type EmailBindings } from "./email";
 import { createPixCharge, PixError, processMercadoPagoWebhook, type PixHooks } from "../server/pix-flow";
 
-function pixHooks(db: Db, env: EmailBindings): PixHooks {
+function pixHooks(db: Db, env?: EmailBindings): PixHooks {
+  const ensureOrderPaidEffects = async (order: any) => {
+    await grantEventTicketsForOrderWithDb(db, {
+      id: order.id,
+      user_id: order.user_id,
+      total_cents: order.total_cents,
+    });
+    await grantSorteCreditsForOrderWithDb(db, { id: order.id, user_id: order.user_id });
+  };
   return {
     getSettings: () => getSettingsWithDb(db),
     onChanged: async () => {
       await bumpSiteVersion(db).catch(() => {});
     },
+    ensureOrderPaidEffects,
     onOrderPaid: async (order, origin) => {
-      await grantEventTicketsForOrderWithDb(db, {
-        id: order.id,
-        user_id: order.user_id,
-        total_cents: order.total_cents,
-      }).catch(() => {});
-      await grantSorteCreditsForOrderWithDb(db, { id: order.id, user_id: order.user_id }).catch(() => {});
+      await ensureOrderPaidEffects(order);
       await createNotificationWithDb(db, {
         userId: order.user_id,
         type: "order",
@@ -39,11 +43,16 @@ function pixHooks(db: Db, env: EmailBindings): PixHooks {
         channel: order.channel ?? "instagram",
       }).catch(() => {});
       await bumpSiteVersion(db).catch(() => {});
-      if (order.customer_email) {
+      if (env && order.customer_email) {
         const link = `${origin}/pedido/${order.code}`;
         const mail = orderStatusEmail(order.customer_name, order.code, "Pago", link);
         await sendEmail(env, { to: order.customer_email, ...mail }).catch(() => {});
       }
+    },
+    onOrderRefunded: async (order) => {
+      await revokeEventTicketsForOrderWithDb(db, order.id);
+      await revokeSorteCreditsForOrderWithDb(db, { id: order.id, user_id: order.user_id });
+      await bumpSiteVersion(db).catch(() => {});
     },
   };
 }
@@ -64,7 +73,7 @@ export async function createPixForOrderWithDb(
   codeRaw: string,
   notificationUrl: string,
 ): Promise<{ ok: true; alreadyPaid?: boolean; pix?: any }> {
-  return createPixCharge(db, pixHooks(db, {} as EmailBindings), user, codeRaw, notificationUrl).catch(asHttpError);
+  return createPixCharge(db, pixHooks(db), user, codeRaw, notificationUrl).catch(asHttpError);
 }
 
 export async function handleMercadoPagoWebhookWithDb(

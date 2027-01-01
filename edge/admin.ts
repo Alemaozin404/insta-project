@@ -41,8 +41,8 @@ import {
 } from "./engagement";
 import { backupContentWithDb, backupOverviewWithDb, runBackupWithDb } from "./backup";
 import { bumpSiteVersion } from "./realtime";
-import { grantEventTicketsForOrderWithDb } from "./events";
-import { grantSorteCreditsForOrderWithDb, listSorteSlicesWithDb, sorteProfitWithDb } from "./sorte";
+import { grantEventTicketsForOrderWithDb, revokeEventTicketsForOrderWithDb } from "./events";
+import { grantSorteCreditsForOrderWithDb, revokeSorteCreditsForOrderWithDb, listSorteSlicesWithDb, sorteProfitWithDb } from "./sorte";
 import { isEventConfirmedStatus } from "../server/events-core";
 import {
   SORTE_KIND_LABELS,
@@ -2455,6 +2455,10 @@ admin.patch("/orders/:code", async (c) => {
         total_cents: order.total_cents,
       });
       await grantSorteCreditsForOrderWithDb(D, { id: order.id, user_id: order.user_id });
+    }
+    if (b.status === "refunded" || b.status === "cancelled") {
+      await revokeEventTicketsForOrderWithDb(D, order.id);
+      await revokeSorteCreditsForOrderWithDb(D, { id: order.id, user_id: order.user_id });
     }
     if (order.user_id) {
       const label = ORDER_STATUS_LABELS[b.status as keyof typeof ORDER_STATUS_LABELS] ?? b.status;

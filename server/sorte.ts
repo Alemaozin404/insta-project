@@ -374,6 +374,22 @@ export function grantSorteCreditsForOrder(order: { id: string; user_id?: string 
   }
 }
 
+/** Revoga os créditos Sorte de um pedido estornado/cancelado. Idempotente. */
+export function revokeSorteCreditsForOrder(order: { id: string; user_id?: string | null }) {
+  if (!order?.id) return;
+  const purchase = one<{ id: string; user_id: string; credits: number }>(
+    "SELECT id, user_id, credits FROM sorte_credits WHERE order_id = ? AND paid_at IS NOT NULL",
+    order.id,
+  );
+  if (!purchase) return;
+  const changed = run(
+    "UPDATE sorte_credits SET paid_at = NULL WHERE id = ? AND paid_at IS NOT NULL",
+    purchase.id,
+  );
+  if (!changed.changes) return;
+  addLedger(purchase.user_id, -Number(purchase.credits), "estorno", purchase.id);
+}
+
 export function sortePayload(userId: string) {
   const history = q<any>(
     "SELECT * FROM sorte_spins WHERE user_id = ? ORDER BY created_at DESC LIMIT 30",
